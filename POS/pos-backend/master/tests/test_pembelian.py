@@ -474,6 +474,22 @@ class FakturManualTest(Dasar):
         self.assertEqual(MutasiStok.objects.count(), 0)
         self.assertTrue(Log.objects.filter(objek="faktur_manual").exists())
 
+    def test_supplier_dari_panel_dan_pesanan_baru(self):
+        """30 Nov 2026: Tambah supplier lewat tombol atas (panel); dari Pesanan baru kembali dengan supplier terpilih."""
+        from master.models import Supplier
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse("master:supplier"))
+        self.assertContains(r, 'data-buka-laci="laci-supplier"'); self.assertContains(r, 'id="laci-supplier"')
+        r = self.client.post(reverse("master:supplier"), {"aksi": "tambah", "nama": "CV Baru Jaya", "pkp": "0",
+                                                         "kembali": "pembelian_baru"})
+        baru = Supplier.objects.get(nama="CV Baru Jaya")
+        self.assertRedirects(r, reverse("master:pembelian_baru") + f"?supplier={baru.id}", fetch_redirect_response=False)
+        h = self.client.get(reverse("master:pembelian_baru") + f"?supplier={baru.id}")
+        self.assertContains(h, f'value="{baru.id}" selected'); self.assertContains(h, "+ Supplier baru")
+        r = self.client.post(reverse("master:supplier"), {"aksi": "tambah", "nama": "CV Baru Jaya", "kembali": "pembelian_baru"})
+        self.assertIn("tambah=laci-supplier", r["Location"])                                   # gagal: panel dibuka lagi
+        self.assertContains(self.client.get(reverse("master:supplier") + f"?buka={baru.id}"), "Ubah CV Baru Jaya")
+
     def test_supplier_baru_dibuat_otomatis(self):
         from master.layanan import faktur
         from master.models import Supplier

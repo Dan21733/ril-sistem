@@ -71,6 +71,7 @@ def baru(request):
     return render(request, "master/pembelian_baru.html", {
         "menu": "pembelian", "daftar_supplier": Supplier.objects.filter(aktif=True),
         "hari_ini": timezone.localdate(),
+        "pilih_supplier": int(request.GET["supplier"]) if (request.GET.get("supplier") or "").isdigit() else None,
     })
 
 

@@ -1,0 +1,39 @@
+<style>.pilih-cari{width:100%;margin-bottom:4px}.pilih-cari.kosong{border-color:var(--bahaya,#a12b2b)!important}</style>
+<script>
+/* Dropdown panjang (select[data-cari]): kotak cari di atasnya. Cocok di bagian mana saja,
+   jadi "kuda" ketemu "PT Kuda" / "CV Kuda Mas", juga nama lain (alias) yang ikut tampil di pilihan.
+   Mengetik hanya memilih yang cocok pertama; event change baru dikirim saat Enter atau keluar dari kotak,
+   supaya filter yang otomatis kirim saat berubah tidak terkirim di tengah ketikan. */
+(() => {
+  const rapi = t => (t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+  const pasang = sel => {
+    if (sel.dataset.cariPasang) return; sel.dataset.cariPasang = '1';
+    const i = document.createElement('input');
+    i.type = 'search'; i.className = 'pilih-cari'; i.autocomplete = 'off';
+    i.placeholder = sel.dataset.cari || 'Ketik untuk cari…'; i.setAttribute('aria-label', i.placeholder);
+    sel.before(i);
+    let terkirim = sel.value;
+    const kirim = () => { if (sel.value !== terkirim) { terkirim = sel.value; sel.dispatchEvent(new Event('change', {bubbles: true})); } };
+    sel.addEventListener('change', () => { terkirim = sel.value; });
+    i.addEventListener('input', () => {
+      const kata = rapi(i.value).split(' ').filter(Boolean);
+      let pertama = null;
+      [...sel.options].forEach(o => {
+        const cocok = !o.value || kata.every(k => rapi(o.text).includes(k));
+        o.hidden = !cocok;
+        if (cocok && o.value && !pertama) pertama = o;
+      });
+      if (kata.length && pertama) sel.value = pertama.value;
+      if (!kata.length) sel.value = terkirim;
+      i.classList.toggle('kosong', kata.length > 0 && !pertama);
+    });
+    i.addEventListener('keydown', e => {
+      if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return;
+      e.preventDefault(); kirim(); sel.focus();
+    });
+    i.addEventListener('blur', kirim);
+  };
+  const semua = () => document.querySelectorAll('select[data-cari]').forEach(pasang);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', semua); else semua();
+})();
+</script>

@@ -1,0 +1,20 @@
+{# Panel samping Tambah / Ubah supplier (30 Nov 2026). Dipakai menu Supplier dan Pesanan baru (kembali=...). #}
+<aside class="laci" id="laci-supplier" hidden aria-label="{% if dibuka %}Ubah supplier{% else %}Tambah supplier{% endif %}">
+<form method="post" action="{% url 'master:supplier' %}">{% csrf_token %}
+  <input type="hidden" name="aksi" value="{% if dibuka %}simpan{% else %}tambah{% endif %}">{% if dibuka %}<input type="hidden" name="id" value="{{ dibuka.id }}">{% endif %}
+  {% if kembali %}<input type="hidden" name="kembali" value="{{ kembali }}">{% endif %}
+  <div class="laci-kepala"><h3>{% if dibuka %}Ubah {{ dibuka.nama }}{% else %}Tambah supplier{% endif %}</h3><button type="button" class="tombol kecil" data-tutup-laci aria-label="Tutup">×</button></div>
+  <div class="laci-isi" style="display:grid;gap:12px">
+    <div><label>Nama supplier</label><input type="text" name="nama" value="{% if dibuka %}{{ dibuka.nama }}{% endif %}" required></div>
+    <div><label>Nama lain <span class="redup">(pisah koma)</span></label><input type="text" name="alias" value="{% if dibuka %}{{ dibuka.alias }}{% endif %}" placeholder="Ko Ahong, SJ, Pak Budi sales"></div>
+    <div><label>Nama sales atau kontak</label><input type="text" name="kontak" value="{% if dibuka %}{{ dibuka.kontak }}{% endif %}"></div>
+    <div><label>Telepon</label><input type="text" name="telepon" value="{% if dibuka %}{{ dibuka.telepon }}{% endif %}"></div>
+    <div><label>Status pajak</label><select name="pkp"><option value="0">Bukan PKP / belum tahu</option><option value="1" {% if dibuka.pkp %}selected{% endif %}>PKP (memberi faktur pajak)</option></select></div>
+    <div><label>NPWP</label><input type="text" name="npwp" value="{% if dibuka %}{{ dibuka.npwp }}{% endif %}"></div>
+    <div><label>Alamat</label><input type="text" name="alamat" value="{% if dibuka %}{{ dibuka.alamat }}{% endif %}"></div>
+    <div><label>Catatan</label><input type="text" name="catatan" value="{% if dibuka %}{{ dibuka.catatan }}{% endif %}"></div>
+  </div>
+  <div class="laci-kaki"><button class="tombol utama" type="submit">{% if dibuka %}Simpan{% else %}Tambah{% endif %}</button>
+    <button type="button" class="tombol" data-tutup-laci>Batal</button>{% if not dibuka and not kembali %}<span class="pintas kecil redup">Ctrl+Enter = tambah lagi</span>{% endif %}</div>
+</form>
+</aside>

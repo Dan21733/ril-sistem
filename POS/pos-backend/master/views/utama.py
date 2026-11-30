@@ -918,9 +918,14 @@ def supplier(request):
                 if Supplier.objects.filter(nama__iexact=nama).exists():
                     raise Tolak("Supplier dengan nama itu sudah ada.")
                 svc_supplier.cek_bentrok(nama, data["alias"])
-                Supplier.objects.create(nama=nama, **data)
+                baru = Supplier.objects.create(nama=nama, **data)
                 layanan.catat(request.user, aksi="tambah", objek="supplier", kolom="supplier", baru=nama)
                 messages.success(request, f"Supplier {nama} ditambahkan.")
+                # 30 Nov 2026: ditambah dari Pesanan baru -> kembali ke sana dengan supplier itu terpilih.
+                if request.POST.get("kembali") == "pembelian_baru":
+                    return redirect(f"{reverse('master:pembelian_baru')}?supplier={baru.pk}")
+                if request.POST.get("lanjut") == "1":
+                    return redirect(f"{reverse('master:supplier')}?tambah=laci-supplier")
             else:
                 objek = get_object_or_404(Supplier, pk=request.POST.get("id"))
                 if aksi == "simpan":
@@ -944,6 +949,8 @@ def supplier(request):
                     messages.success(request, f"{objek.nama} sekarang {'aktif' if objek.aktif else 'nonaktif'}.")
         except Tolak as tolak:
             messages.error(request, str(tolak))
+            if request.POST.get("kembali") == "pembelian_baru":
+                return redirect(f"{reverse('master:pembelian_baru')}?tambah=laci-supplier")
         return redirect("master:supplier")
     buka = request.GET.get("buka")
     daftar = Supplier.objects.all()
