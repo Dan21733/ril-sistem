@@ -819,6 +819,45 @@ class HitungPosisiTest(Dasar):
         svc_tiket.tolak(self.admin, t2, "nanti saja", hak=SEMUA_HAK)
         t2.refresh_from_db(); self.assertEqual(t2.status, "ditolak")
 
+    def test_urutkan_ruangan(self):
+        """30 Nov 2026: ruangan bisa dinaikkan / diturunkan di menu Rak."""
+        from master.models import Ruang
+        a, b, c = (Ruang.objects.create(lokasi=self.ga, nama=n, urutan=i) for i, n in enumerate("ABC"))
+        self.client.force_login(self.admin)
+        self.client.post(reverse("master:rak") + f"?lokasi={self.ga.id}", {"aksi": "ruang_geser", "id": c.id, "arah": "naik"})
+        self.assertEqual(list(Ruang.objects.filter(lokasi=self.ga).order_by("urutan").values_list("nama", flat=True)),
+                         ["A", "C", "B"])
+        self.client.post(reverse("master:rak"), {"aksi": "ruang_geser", "id": a.id, "arah": "naik"})   # sudah paling atas
+        self.assertEqual(Ruang.objects.get(pk=a.pk).urutan, 0)
+
+    def test_pindah_isi_cell_ke_lokasi_lain_ikut_stok(self):
+        """30 Nov 2026: centang isi cell gudang -> cell di toko (display): rak dan stok ikut pindah."""
+        from datetime import timedelta
+        from master.layanan import lokasi, tiket as svc_tiket
+        from master.models import TiketBaris
+        Rak.objects.create(kode="TD-1", nama="TD-1", tempat=self.toko)
+        t = svc_tiket.buka(self.admin, untuk=self.gudang, tujuan="Turunkan ke display", jenis="lokasi", hak=SEMUA_HAK,
+                           batas=timezone.now() + timedelta(hours=1))
+        self.client.force_login(self.gudang)
+        url = reverse("gudang:tiket_isi", args=[t.id])
+        r = self.client.get(url + "?asal=GA-1")
+        self.assertContains(r, f'name="jumlah_{self.kecil.id}"'); self.assertContains(r, 'data-tempat-id=')
+        # Kosong = semua stok di gudang A (7, tidak ditampilkan ke karyawan).
+        self.client.post(url, {"aksi": "rak_banyak", "rak_dari": "GA-1", "rak": "TD-1", "varian": [self.kecil.id],
+                               f"jumlah_{self.kecil.id}": ""})
+        p = TiketBaris.objects.get(tiket=t, jenis="pindah")
+        self.assertEqual((p.dari_id, p.ke_id, p.jumlah), (self.ga.id, self.toko.id, 7))
+        # Diulang dengan jumlah: baris yang sama diganti, tidak dobel.
+        self.client.post(url, {"aksi": "rak_banyak", "rak_dari": "GA-1", "rak": "TD-1", "varian": [self.kecil.id],
+                               f"jumlah_{self.kecil.id}": "5"})
+        self.assertEqual(list(TiketBaris.objects.filter(tiket=t, jenis="pindah").values_list("jumlah", flat=True)), [5])
+        svc_tiket.kirim(self.gudang, t, "")
+        t.refresh_from_db()
+        svc_tiket.terapkan(self.admin, t, {"pilih": [str(b.id) for b in t.baris.all()]}, hak=SEMUA_HAK)
+        self.kecil.refresh_from_db()
+        self.assertEqual((self.kecil.rak_id, lokasi.stok_di(self.kecil, self.toko), lokasi.stok_di(self.kecil, self.ga)),
+                         ("TD-1", 8, 2))
+
     def test_pindah_isi_cell(self):
         """21 Nov 2026: karyawan pindahkan isi satu cell / hasil cari yang dicentang; ACC pemilik menerapkan."""
         from master.layanan import tiket as svc_tiket

@@ -223,7 +223,7 @@ html[data-ukuran="110"] body{zoom:1.1}
       {% if 'lihat_modal' in hak and ada_titipan %}<a href="{% url 'master:titipan' %}" class="{% if menu == 'titipan' %}aktif{% endif %}">Setoran titipan</a>{% endif %}
     </div></details>
     {% endif %}
-    <details{% if menu|dalam:"barang kategori brand harga impor sampah" %} open{% endif %}><summary>Barang</summary><div class="isi-grup">
+    <details{% if menu|dalam:"barang kategori brand harga impor sampah nama_rusak" %} open{% endif %}><summary>Barang</summary><div class="isi-grup">
       <a href="{% url 'master:barang' %}" class="{% if menu == 'barang' %}aktif{% endif %}">Daftar barang</a>
       {% if 'ubah_harga' in hak %}
         <a href="{% url 'master:harga' %}" class="{% if menu == 'harga' %}aktif{% endif %}">Harga &amp; modal</a>
@@ -235,6 +235,9 @@ html[data-ukuran="110"] body{zoom:1.1}
       {% endif %}
       {% if 'hapus_barang' in hak %}
         <a href="{% url 'master:sampah' %}" class="{% if menu == 'sampah' %}aktif{% endif %}">Barang dihapus</a>
+      {% endif %}
+      {% if 'ganti_nama' in hak %}
+        <a href="{% url 'master:nama_rusak' %}" class="{% if menu == 'nama_rusak' %}aktif{% endif %}">Nama rusak</a>
       {% endif %}
     </div></details>
     <details{% if menu|dalam:"stok stok_lokasi ambil buka_dus transfer opname hitung_acak lokasi rak" %} open{% endif %}><summary>Stok &amp; gudang{% if "lihat_stok" in hak and jumlah_ambil %}<span class="angka-menu">{{ jumlah_ambil }}</span>{% endif %}</summary><div class="isi-grup">

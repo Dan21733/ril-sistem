@@ -1,0 +1,21 @@
+{% extends "master/base.html" %}
+{% block judul %}Nama rusak{% endblock %}
+{% block isi %}
+<h2>Nama barang dengan karakter rusak</h2>
+<p class="sub">Biasanya dari impor data lama (mis. "4ï¿½½" yang harusnya "4½"). Periksa usulannya, ubah kalau perlu, centang, lalu betulkan. Nama di nota lama, kunci, dan alias kasir ikut diperbarui.</p>
+{% if daftar %}
+<form method="post">{% csrf_token %}
+<div class="gulir"><table>
+  <tr><th style="width:34px"><input type="checkbox" checked style="width:auto" onchange="this.closest('form').querySelectorAll('input[name=pilih]').forEach(c => c.checked = this.checked)" aria-label="Pilih semua"></th>
+    <th>Jenis</th><th>Barang</th><th>Nama sekarang</th><th>Dibetulkan jadi</th></tr>
+  {% for d in daftar %}<tr>
+    <td><input type="checkbox" name="pilih" value="{{ d.jenis }}:{{ d.id }}" checked style="width:auto"></td>
+    <td class="kecil redup">{% if d.jenis == "item" %}nama barang{% else %}varian{% endif %}</td>
+    <td>{{ d.nama }}</td>
+    <td><code>{{ d.lama }}</code></td>
+    <td><input type="text" name="baru_{{ d.jenis }}:{{ d.id }}" value="{{ d.usulan }}" style="min-width:240px"></td></tr>{% endfor %}
+</table></div>
+<button class="tombol utama" type="submit" style="margin-top:14px">Betulkan yang dicentang ({{ daftar|length }})</button>
+</form>
+{% else %}<div class="kartu"><b>Tidak ada nama yang rusak.</b> <span class="redup">Semua nama barang dan varian bersih.</span></div>{% endif %}
+{% endblock %}

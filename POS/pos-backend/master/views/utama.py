@@ -1218,7 +1218,7 @@ def rak(request):
                 t = ubah["tempat"]
                 return redirect(f"{reverse('master:rak')}?lokasi={t.pk if t else 'tanpa'}&buka={kode}")
             return redirect(f"{reverse('master:rak')}?lokasi={request.GET.get('lokasi', '')}&buka={kode}")
-        elif aksi in ("ruang_tambah", "ruang_ubah", "ruang_hapus"):
+        elif aksi in ("ruang_tambah", "ruang_ubah", "ruang_hapus", "ruang_geser"):
             from master.models import Lokasi, Ruang
             try:
                 if aksi == "ruang_tambah":
@@ -1227,7 +1227,9 @@ def rak(request):
                     messages.success(request, f"Ruangan {r.nama} ditambahkan. Pilih ruangannya di tiap rak.")
                 else:
                     r = get_object_or_404(Ruang, pk=request.POST.get("id") or 0)
-                    if aksi == "ruang_ubah":
+                    if aksi == "ruang_geser":
+                        svc_rak.geser_ruang(request.user, r, request.POST.get("arah"))
+                    elif aksi == "ruang_ubah":
                         svc_rak.ubah_ruang(request.user, r, request.POST.get("nama"))
                         messages.success(request, "Nama ruangan tersimpan.")
                     else:

@@ -65,7 +65,16 @@ def nota(request):
                 .values_list("sync_id", flat=True))
     for n in daftar:
         n["ada_bukti"] = n["sync_id"] in bukti
-    return render(request, "master/nota.html", {
+    # 30 Nov 2026: nota toko titipan tidak tampil di sini; beri tahu jumlahnya supaya tidak terlewat.
+    titipan = []
+    toko = toko_aktif(request)
+    if toko is not None:
+        mulai, selesai = laporan.rentang(periode["awal"], periode["akhir"])
+        for t in toko.titipan.filter(aktif=True):
+            n_t, _ = laporan.ambil(mulai, selesai, toko=t)
+            if n_t:
+                titipan.append({"toko": t, "jumlah": len(n_t), "total": sum(x["total_amount"] or 0 for x in n_t)})
+    return render(request, "master/nota.html", {"titipan": titipan,
         "menu": "nota", "periode": periode, "daftar": _tandai_retur(daftar[:400]), "terpotong": len(daftar) > 400,
         "ringkas": laporan.ringkas(daftar, request._kembali), "kembali": request._kembali, "g": request.GET, **_konteks_filter(),
     })

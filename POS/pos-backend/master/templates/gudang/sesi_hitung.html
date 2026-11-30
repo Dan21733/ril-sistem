@@ -127,6 +127,7 @@
       if (o.dataset.r === undefined || !o.value) return;
       const asli = o.dataset.teks || (o.dataset.teks = o.textContent), k = keadaanSelesai(o.value);
       o.textContent = asli + (k ? ' ✓ selesai' : '');
+      if (k) o.dataset.selesai = '1'; else delete o.dataset.selesai;
     });
   }
   function tampilSelesai(){

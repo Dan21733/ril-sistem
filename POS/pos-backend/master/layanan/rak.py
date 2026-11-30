@@ -388,6 +388,19 @@ def ubah_ruang(pengguna, ruang, nama):
     layanan.catat(pengguna, objek="ruang", kolom="nama", lama=lama, baru=nama)
 
 
+def geser_ruang(pengguna, ruang, arah):
+    """Naik/turunkan urutan ruangan di lokasinya (30 Nov 2026). Urutan dirapikan jadi 0..n-1."""
+    semua = list(Ruang.objects.filter(lokasi=ruang.lokasi).order_by("urutan", "id"))
+    i = next(i for i, r in enumerate(semua) if r.pk == ruang.pk)
+    j = i - 1 if arah == "naik" else i + 1
+    if 0 <= j < len(semua):
+        semua[i], semua[j] = semua[j], semua[i]
+    for n, r in enumerate(semua):
+        if r.urutan != n:
+            Ruang.objects.filter(pk=r.pk).update(urutan=n)
+    layanan.catat(pengguna, objek="ruang", kolom="urutan", baru=" > ".join(r.nama for r in semua))
+
+
 def hapus_ruang(pengguna, ruang):
     """Rak di dalamnya tidak ikut terhapus; hanya jadi "tanpa ruangan"."""
     n = ruang.rak.count()

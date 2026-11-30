@@ -478,8 +478,10 @@ def tiket_isi(request, tiket_id):
                                      catatan=p.get("catatan", ""))
                 messages.success(request, "Usulan ganti rak ditambahkan.")
             elif aksi == "rak_banyak":
-                n = svc_tiket.tambah_rak_banyak(request.user, t, varian_ids=p.getlist("varian"), rak=p.get("rak"),
-                                                rak_dari=p.get("rak_dari", ""), catatan=p.get("catatan", ""))
+                n = svc_tiket.tambah_rak_banyak(
+                    request.user, t, varian_ids=p.getlist("varian"), rak=p.get("rak"), rak_dari=p.get("rak_dari", ""),
+                    catatan=p.get("catatan", ""),
+                    jumlah={k[7:]: v for k, v in p.items() if k.startswith("jumlah_") and v.strip()})
                 messages.success(request, f"{n} barang masuk usulan pindah rak.")
                 return redirect(f"{request.path}#usulan")
             elif aksi == "ganti_tujuan":

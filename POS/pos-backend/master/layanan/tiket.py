@@ -390,10 +390,13 @@ def isi_cell(kode):
     return list(VarianInfo.objects.filter(pk__in=ids, aktif=True, sampah__isnull=True).order_by("item_name", "variant"))
 
 
-def tambah_rak_banyak(pengguna, t, *, varian_ids, rak, rak_dari="", catatan=""):
+def tambah_rak_banyak(pengguna, t, *, varian_ids, rak, rak_dari="", catatan="", jumlah=None):
     """Usulan ganti rak untuk banyak barang sekaligus (21 Nov 2026): isi satu cell atau hasil cari yang dicentang.
 
     Satu barang + cell asal hanya satu usulan: kalau diusulkan lagi, tujuannya yang diganti (bukan dobel).
+    30 Nov 2026: kalau cell asal dan tujuan ada di lokasi berbeda (display <-> gudang), stoknya ikut diusulkan
+    pindah. `jumlah` {varian_id: teks}; kosong = semua stok yang tercatat di lokasi asal (tidak ditampilkan ke
+    karyawan; pemilik bisa mengoreksi saat ACC).
     """
     _harus_lokasi(pengguna, t, HAK_RAK)
     ke = Rak.objects.filter(kode=rak).first() if rak else None
@@ -408,6 +411,18 @@ def tambah_rak_banyak(pengguna, t, *, varian_ids, rak, rak_dari="", catatan=""):
         raise Tolak("Centang dulu barang yang mau dipindah.")
     cek_rak_beku({ke.kode, rak_dari} | ({v.rak_id for v in barang} if dari is None else set()))
     catatan = rapikan_teks(catatan)[:300]
+    asal_lok, tuju_lok = (dari.tempat if dari else None), ke.tempat
+    pindah_stok = bool(asal_lok and tuju_lok and asal_lok.pk != tuju_lok.pk)
+    stok_asal = {}
+    if pindah_stok:
+        from master.akun.akses import hak_pengguna
+        if HAK_PINDAH not in hak_pengguna(pengguna):
+            raise Tolak(f"Cell tujuan ada di {tuju_lok.nama}: perlu hak mengusulkan pindah stok.")
+        _lokasi_beda(asal_lok, tuju_lok)
+        if asal_lok.jenis == "gudang":
+            stok_asal = {v: d.get(asal_lok.id, 0) for v, d in jumlah_gudang(c.id for c in barang).items()}
+        else:
+            stok_asal = {c.id: stok_di(c, asal_lok) for c in barang}
     n = 0
     with transaction.atomic():
         for v in barang:
@@ -418,6 +433,21 @@ def tambah_rak_banyak(pengguna, t, *, varian_ids, rak, rak_dari="", catatan=""):
             else:
                 TiketBaris.objects.create(tiket=t, jenis="rak", varian=v, rak=ke, rak_dari=dari, catatan=catatan)
             n += 1
+            if not pindah_stok:
+                continue
+            teks = str((jumlah or {}).get(str(v.id)) or "").strip()
+            qty = baca_qty(teks, v, nama=v.item_name) if teks else stok_asal.get(v.id, 0)
+            p = TiketBaris.objects.filter(tiket=t, jenis="pindah", varian=v, dari=asal_lok).first()
+            if qty <= 0:
+                if p:
+                    p.delete()
+                continue
+            if p:
+                p.ke, p.jumlah, p.catatan = tuju_lok, qty, catatan or p.catatan
+                p.save(update_fields=["ke", "jumlah", "catatan"])
+            else:
+                TiketBaris.objects.create(tiket=t, jenis="pindah", varian=v, dari=asal_lok, ke=tuju_lok, jumlah=qty,
+                                          catatan=catatan)
     return n
 
 

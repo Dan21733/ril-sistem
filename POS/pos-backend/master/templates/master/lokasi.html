@@ -40,4 +40,30 @@
 <p class="kecil redup">Gudang yang masih menyimpan stok tidak bisa dinonaktifkan; pindahkan stoknya dulu.</p>
 <p class="kecil redup"><b>PIC</b> diatur di <a href="{% url 'master:lapangan' %}">Tim gudang</a> (per rak di menu Rak). PIC menerima barang datang untuk areanya, menjaga rak rapi dan berlabel, dan menjelaskan selisih. Saat opname, PIC tidak menghitung lokasinya sendiri.</p>
 {% endif %}
+<div id="simpan-semua" class="atur-alat" hidden style="position:sticky;bottom:12px;top:auto;margin-top:12px">
+  <b id="n-ubah">0 baris berubah</b><button type="button" class="tombol utama kecil" id="tombol-simpan-semua">Simpan semua (Enter)</button></div>
+<script>
+// 30 Nov 2026: ubah beberapa baris lalu Enter / Simpan -> semua baris yang berubah tersimpan sekaligus
+// (dulu hanya baris itu, dan isian baris lain hilang karena halaman dimuat ulang).
+(function(){
+  const forms = [...document.querySelectorAll('form[id^="lok-"]')];
+  const berubah = new Set();
+  const kotak = document.getElementById('simpan-semua');
+  const tandai = () => { kotak.hidden = !berubah.size; document.getElementById('n-ubah').textContent = berubah.size + ' baris berubah';
+    forms.forEach(f => { const tr = f.closest('tr'); if (tr) tr.style.background = berubah.has(f) ? 'var(--awas-lembut)' : ''; }); };
+  forms.forEach(f => { f.elements && [...document.querySelectorAll(`[form="${f.getAttribute('id')}"]`)].forEach(i =>
+    ['input', 'change'].forEach(ev => i.addEventListener(ev, () => { berubah.add(f); tandai(); }))); });
+  async function simpanSemua(e){
+    if (e) e.preventDefault();
+    const daftar = [...berubah]; if (!daftar.length) return;
+    kotak.querySelector('button').disabled = true;
+    for (const f of daftar){
+      try { await fetch(location.pathname, {method: 'POST', body: new FormData(f), credentials: 'same-origin'}); } catch (x) {}
+    }
+    location.reload();
+  }
+  forms.forEach(f => f.addEventListener('submit', e => { berubah.add(f); if (berubah.size > 1) simpanSemua(e); }));
+  document.getElementById('tombol-simpan-semua').addEventListener('click', simpanSemua);
+})();
+</script>
 {% endblock %}

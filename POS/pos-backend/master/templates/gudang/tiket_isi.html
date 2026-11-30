@@ -16,10 +16,12 @@
   <div class="baris" style="justify-content:space-between;align-items:center"><b>Isi cell {{ asal_pendek }} ({{ isi_asal|length }})</b>
     <label class="kecil" style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" checked style="width:auto" onchange="this.closest('form').querySelectorAll('input[name=varian]').forEach(c => c.checked = this.checked)"> semua</label></div>
   <div class="daftar">{% for v in isi_asal %}<label class="brs" style="gap:10px;font-weight:400"><input type="checkbox" name="varian" value="{{ v.id }}" checked style="width:22px;height:22px;flex:none">
-    <span class="nama">{{ v.item_name }}{% if v.variant != "N/A" %} / {{ v.variant }}{% endif %}</span></label>{% endfor %}</div>
+    <span class="nama">{{ v.item_name }}{% if v.variant != "N/A" %} / {{ v.variant }}{% endif %}</span>
+    {% if boleh_pindah %}<input class="jumlah-pindah" name="jumlah_{{ v.id }}" inputmode="decimal" placeholder="semua" style="width:84px;flex:none;text-align:right" title="Jumlah yang dibawa kalau cell tujuan di lokasi lain. Kosong = semua." hidden>{% endif %}</label>{% endfor %}</div>
   <div class="kartu" style="position:sticky;bottom:8px;margin-top:10px">
   <label>Pindahkan yang dicentang ke cell</label>
-  <select data-pilih-rak name="rak" required><option value="">pilih cell tujuan…</option>{% include "gudang/_opsi_rak.html" with pilih="" %}</select>
+  <select data-pilih-rak name="rak" required data-lokasi-asal="{{ asal.tempat_id|default:'' }}" id="tujuan-banyak"><option value="">pilih cell tujuan…</option>{% include "gudang/_opsi_rak.html" with pilih="" %}</select>
+  <p class="kecil" id="info-pindah-lokasi" style="color:var(--aksen);margin:6px 0 0" hidden>Cell tujuan di lokasi lain: <b>stoknya ikut pindah</b>. Isi jumlah yang dibawa di samping barang; kosong = semua.</p>
   <button class="tombol utama" type="submit" style="margin-top:8px;width:100%">Pindahkan yang dicentang</button>
   </div>
   {% else %}<p class="redup">Belum ada barang yang tercatat di cell {{ asal_pendek }}.</p>{% endif %}
@@ -100,4 +102,17 @@
   <button class="tombol utama" type="submit">Kirim ke pemilik</button>
 </form>
 {% endif %}
+<script>
+// 30 Nov 2026: cell tujuan di lokasi lain -> tampilkan isian jumlah (stok ikut pindah).
+(function(){
+  const sel = document.getElementById('tujuan-banyak'); if (!sel) return;
+  const atur = () => {
+    const o = sel.selectedOptions[0], asal = sel.dataset.lokasiAsal || '';
+    const beda = !!(o && o.value && asal && o.dataset.tempatId && o.dataset.tempatId !== asal);
+    document.querySelectorAll('.jumlah-pindah').forEach(i => { i.hidden = !beda; if (!beda) i.value = ''; });
+    const info = document.getElementById('info-pindah-lokasi'); if (info) info.hidden = !beda;
+  };
+  sel.addEventListener('change', atur); atur();
+})();
+</script>
 {% endblock %}

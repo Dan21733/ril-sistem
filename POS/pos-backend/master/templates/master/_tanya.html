@@ -46,6 +46,16 @@ window.tanya = function (pesan, opsi) {
     setTimeout(function () { d[buka](); (opsi.isian ? isi : ya).focus(); }, 0);
   });
 };
+/* 30 Nov 2026: Enter = Ya (juga dari isian; dulu Enter di isian menekan tombol pertama = Batal), Esc = Batal
+   (bawaan dialog). Enter saat fokus di tombol Batal tetap Batal. */
+(function () {
+  var d = document.getElementById('dialog-tanya');
+  if (!d) return;
+  d.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter' || e.target.matches('[data-tidak]')) return;
+    e.preventDefault(); d.close('ya');
+  });
+})();
 /* Untuk formulir: tahan kiriman, tanya dulu, lalu kirim ulang kalau setuju. Hasil true = biarkan terkirim. */
 window.tanyaKirim = function (e, pesan, opsi, setelahYa) {
   var f = e.target;

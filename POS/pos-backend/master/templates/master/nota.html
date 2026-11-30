@@ -8,6 +8,7 @@ th a{color:inherit}th a.kini{color:var(--aksen)}</style>
 <h2>Nota kasir</h2>
 {% if jumlah_retur %}<div class="pesan error"><a href="{% url 'master:retur' %}" style="color:inherit"><b>{{ jumlah_retur }} retur/void</b> dari kasir belum diterima barangnya. Stok belum bertambah sampai diterima →</a></div>{% endif %}
 <p class="sub">{{ periode.awal|date:"d M Y" }}{% if periode.awal != periode.akhir %} sampai {{ periode.akhir|date:"d M Y" }}{% endif %}. Klik nota untuk melihat isinya.</p>
+{% for x in titipan %}<div class="pesan info">Ada <b>{{ x.jumlah }} nota {{ x.toko.nama }}</b> (barang titipan, total {{ x.total|ribuan }}) di periode ini. Tidak tampil di sini; pindah toko di menu samping ke <b>{{ x.toko.nama }}</b> untuk melihatnya. Kas dan cek transfer harian sudah menggabungkannya.</div>{% endfor %}
 <form method="get" class="kartu baris" style="margin-bottom:18px" id="form-periode">
   {% if jenis %}<input type="hidden" name="lap" value="{{ jenis }}">{% endif %}
   <div><label>Periode</label><button type="button" class="tombol pilih-rentang" data-rentang data-pilih="{{ periode.pilih }}" data-awal="{{ periode.awal|date:'Y-m-d' }}" data-akhir="{{ periode.akhir|date:'Y-m-d' }}" data-maks="{% now 'Y-m-d' %}">📅 <span data-label>{{ periode.awal|date:'j M Y' }} – {{ periode.akhir|date:'j M Y' }}</span> <span class="redup">▾</span></button>

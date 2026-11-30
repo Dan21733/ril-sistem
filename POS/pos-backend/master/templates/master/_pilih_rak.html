@@ -223,6 +223,8 @@ tr:hover td .pr-tombol.sel,td .pr-tombol.sel:focus{border-color:var(--garis-kuat
         const b = document.createElement('button'); b.type = 'button'; b.textContent = teks;
         b.title = x.kode + (x.nama ? ' · ' + x.nama : ''); b.setAttribute('aria-label', 'Rak ' + x.kode);
         if (x.kode === sel.value) b.classList.add('aktif');
+        // Rak selesai dihitung di sesi opname (30 Nov 2026): ditandai di denah juga, bukan hanya di teks pilihan.
+        if (x.o && x.o.dataset.selesai === '1'){ b.textContent = teks + ' ✓'; b.style.borderColor = 'var(--baik, #2f6b3f)'; b.style.color = 'var(--baik, #2f6b3f)'; b.title += ' · selesai dihitung'; }
         b.addEventListener('click', () => pilih(sel, x.kode));
         return b;
       };

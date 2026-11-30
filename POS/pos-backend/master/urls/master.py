@@ -15,6 +15,7 @@ from master.views import nota_manual as views_nota_manual
 from master.views import opname as views_opname
 from master.views import lokasi as views_lokasi
 from master.views import pembelian as views_pembelian
+from master.views import nama_rusak as views_nama_rusak
 from master.views import sampah as views_sampah
 from master.views import toko as views_toko
 from master.views import titipan as views_titipan
@@ -115,6 +116,7 @@ urlpatterns = [
     path("rak/cetak/", views_rak_cetak.cetak, name="rak_cetak"),
     path("hapus-uji/", views_hapus_uji.halaman, name="hapus_uji"),
     path("sampah/", views_sampah.daftar, name="sampah"),
+    path("barang/nama-rusak/", views_nama_rusak.halaman, name="nama_rusak"),
     path("impor/", views.impor, name="impor"),
     path("impor/<uuid:impor_id>/", views.impor_pratinjau, name="impor_pratinjau"),
     path("log/", views.log, name="log"),
