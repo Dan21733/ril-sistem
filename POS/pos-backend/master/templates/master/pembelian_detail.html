@@ -30,11 +30,11 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
 <form method="post" class="kartu" id="form-datang">{% csrf_token %}<input type="hidden" name="aksi" value="datang">
   <p style="margin-top:0">Isi jumlah yang benar-benar datang dan harga seperti tertulis di faktur. Stok dan hutang baru berubah setelah di-ACC.</p>
   <div class="gulir" style="margin-bottom:16px"><table>
-    <tr><th>Barang</th><th>Varian</th><th class="angka">Dipesan</th><th class="angka">Datang</th><th class="angka">Harga satuan di faktur</th><th class="angka kol-berat" title="Berat kira-kira per satuan, untuk membagi ongkir">Berat (kg)</th><th class="angka kol-manual">Ongkir baris</th>{% if pilihan_lokasi %}<th>Ditaruh di</th>{% endif %}</tr>
+    <tr><th>Barang</th><th>Varian</th><th class="angka">Dipesan</th><th class="angka">Datang</th><th class="angka">Harga satuan di faktur</th><th class="angka">Disc %</th><th class="angka">Jumlah</th><th class="angka kol-berat" title="Berat kira-kira per satuan, untuk membagi ongkir">Berat (kg)</th><th class="angka kol-manual">Ongkir baris</th>{% if pilihan_lokasi %}<th>Ditaruh di</th>{% endif %}</tr>
     {% for h in hasil.baris %}
     <tr><td>{{ h.objek.item_name }}</td><td>{{ h.objek.variant|varian }}</td><td class="angka redup">{{ h.objek.jumlah_pesan|qty:h.objek }}</td>
       <td class="angka"><input class="kotak" style="width:90px" name="terima_{{ h.objek.id }}" value="{{ h.objek.jumlah_pesan|qty_isi:h.objek }}" data-pesan="{{ h.objek.jumlah_pesan|qty_isi:h.objek }}" inputmode="numeric"></td>
-      <td class="angka"><input class="kotak" name="harga_{{ h.objek.id }}" value="{{ h.objek.harga|harga_qty:h.objek|ribuan }}" inputmode="numeric" title="{% if h.objek|berkoma %}harga per {{ h.objek|nama_satuan }}{% endif %}"></td>
+      {% include "master/_po_harga_sel.html" with b=h.objek %}
       {% include "master/_po_biaya_sel.html" with b=h.objek %}
       {% if pilihan_lokasi %}{% include "master/_po_lokasi_sel.html" with b=h.objek %}{% endif %}</tr>
     {% endfor %}
@@ -96,6 +96,7 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
   {% endfor %}
   {% if hasil.ongkir %}<tr><td colspan="8">Ongkir <span class="redup kecil">· {% if po.ongkir_ke_supplier %}ditagih supplier, ikut hutang{% else %}dibayar sendiri ke ekspedisi, tidak ikut hutang{% endif %}</span></td><td class="angka">{{ hasil.ongkir|ribuan }}</td><td></td></tr>{% endif %}
   {% if hasil.bongkar %}<tr><td colspan="8">Ongkos bongkar <span class="redup kecil">· dibayar sendiri, tidak ikut hutang</span></td><td class="angka">{{ hasil.bongkar|ribuan }}</td><td></td></tr>{% endif %}
+  {% if hasil.pembulatan %}<tr><td colspan="8">Pembulatan sesuai total di faktur <span class="redup kecil">· hitungan kita {{ hasil.total_hitung|ribuan }}, faktur {{ po.total_faktur|ribuan }}; selisih masuk modal</span></td><td class="angka">{{ hasil.pembulatan|ribuan }}</td><td></td></tr>{% endif %}
   <tr><td colspan="6"><b>Total{% if hasil.ongkir and not po.ongkir_ke_supplier %} hutang ke supplier{% endif %}</b></td><td class="angka">{{ hasil.total_dpp|ribuan }}</td><td class="angka">{{ hasil.total_ppn|ribuan }}</td><td class="angka"><b>{{ hasil.total|ribuan }}</b></td><td></td></tr>
 </table></div>
 {% if hasil.ongkir or hasil.bongkar %}<p class="redup kecil">Ongkir{% if hasil.bongkar %} dan bongkar{% endif %} dibagi ke tiap barang {{ po.get_cara_bagi_display|lower }} dan sudah termasuk di kolom modal per satuan (angka kecil: harga barang + bagian kirim).</p>
@@ -108,9 +109,9 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
 <form method="post" class="kartu">{% csrf_token %}<input type="hidden" name="aksi" value="faktur">
   <p style="margin-top:0">Periksa sebelum ACC. Kalau barang datang dicatat kepala gudang, harga masih harga pesanan dan data faktur masih kosong.</p>
   <div class="gulir" style="margin-bottom:16px"><table>
-    <tr><th>Barang</th><th>Varian</th><th class="angka">Datang</th><th class="angka">Harga satuan di faktur</th><th class="angka kol-berat" title="Berat kira-kira per satuan, untuk membagi ongkir">Berat (kg)</th><th class="angka kol-manual">Ongkir baris</th>{% if pilihan_lokasi %}<th>Ditaruh di</th>{% endif %}</tr>
-    {% for h in hasil.baris %}<tr><td>{{ h.objek.item_name }}</td><td>{{ h.objek.variant|varian }}</td><td class="angka">{{ h.qty }}</td>
-      <td class="angka"><input class="kotak" name="harga_{{ h.objek.id }}" value="{{ h.objek.harga|harga_qty:h.objek|ribuan }}" inputmode="numeric" title="{% if h.objek|berkoma %}harga per {{ h.objek|nama_satuan }}{% endif %}"></td>
+    <tr><th>Barang</th><th>Varian</th><th class="angka">Datang</th><th class="angka">Harga satuan di faktur</th><th class="angka">Disc %</th><th class="angka">Jumlah</th><th class="angka kol-berat" title="Berat kira-kira per satuan, untuk membagi ongkir">Berat (kg)</th><th class="angka kol-manual">Ongkir baris</th>{% if pilihan_lokasi %}<th>Ditaruh di</th>{% endif %}</tr>
+    {% for h in hasil.baris %}<tr data-qty="{{ h.qty|qty_isi:h.objek }}"><td>{{ h.objek.item_name }}</td><td>{{ h.objek.variant|varian }}</td><td class="angka">{{ h.qty }}</td>
+      {% include "master/_po_harga_sel.html" with b=h.objek %}
       {% include "master/_po_biaya_sel.html" with b=h.objek %}
       {% if pilihan_lokasi %}{% include "master/_po_lokasi_sel.html" with b=h.objek %}{% endif %}</tr>{% endfor %}
   </table></div>
@@ -223,4 +224,39 @@ document.querySelectorAll('select[data-cara-bagi]').forEach(sel => {
 });
 </script>
 {% if po.status == "dibuat" %}{% include "master/_barang_baru_laci.html" %}{% endif %}
+<script>
+// Faktur berkoma (3 Des 2026): jumlah tiap baris = jumlah x harga x (1 - diskon) tanpa dibulatkan;
+// total dibulatkan sekali. Dibandingkan dengan "Total akhir di faktur" kalau diisi.
+(() => {
+  const TARIF = parseFloat("{{ tarif_sekarang|default_if_none:0|stringformat:'s' }}".replace(',', '.')) || 0;
+  const des = t => { const x = String(t || '').replace(/[^0-9,.-]/g, '').replace(/\./g, '').replace(',', '.'); const n = parseFloat(x); return isNaN(n) ? null : n; };
+  const tulis = n => { const b = Math.round(n * 100) / 100, [u, k] = b.toFixed(2).split('.'); return ribuan(u) + (k === '00' ? '' : ',' + k.replace(/0$/, '')); };
+  function segar(form){
+    let total = 0;
+    form.querySelectorAll('[data-harga-faktur]').forEach(h => {
+      const tr = h.closest('tr'), q = tr.querySelector('input[name^="terima_"]');
+      const qty = des(q ? q.value : tr.dataset.qty) || 0, harga = des(h.value) || 0;
+      let bersih = harga;
+      String(tr.querySelector('[data-diskon]').value || '').split(/[+;\/\s]+/).forEach(d => { const p = des(d); if (p) bersih *= (1 - p / 100); });
+      const j = qty * bersih; total += j;
+      tr.querySelector('[data-jumlah-baris]').textContent = tulis(j);
+    });
+    const tf = form.querySelector('[data-total-faktur]'); if (!tf) return;
+    const mode = (form.querySelector('[name=mode_ppn]') || {}).value;
+    let hitung = Math.round(total);
+    if (mode === 'terpisah') hitung += Math.round(total * TARIF / 100);
+    const ong = form.querySelector('[name=ongkir]'), ke = form.querySelector('[name=ongkir_tagihan]');
+    if (ong && (!ke || ke.value !== 'terpisah')) hitung += des(ong.value) || 0;
+    const isi = angka(tf.querySelector('input').value), ket = tf.querySelector('[data-hitungan]');
+    ket.style.color = '';
+    if (isi === null){ ket.textContent = 'Hitungan kita Rp' + ribuan(hitung); return; }
+    const beda = isi - hitung;
+    ket.textContent = beda === 0 ? 'Sama dengan hitungan kita.' : 'Hitungan kita Rp' + ribuan(hitung) + ' · selisih ' + (beda > 0 ? '+' : '−') + ribuan(Math.abs(beda));
+    if (Math.abs(beda) > 1000) ket.style.color = 'var(--bahaya)';
+  }
+  const forms = [...document.querySelectorAll('form')].filter(f => f.querySelector('[data-harga-faktur]'));
+  forms.forEach(f => { f.addEventListener('input', () => segar(f)); f.addEventListener('change', () => segar(f)); });
+  document.addEventListener('DOMContentLoaded', () => forms.forEach(segar));
+})();
+</script>
 {% endblock %}

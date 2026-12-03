@@ -69,6 +69,68 @@ def pisah_pajak(jumlah, mode, persen):
     return jumlah, ppn
 
 
+def pisah_pajak_total(jumlah, mode, persen):
+    """(dpp, ppn) untuk total satu faktur; `jumlah` boleh berkoma, dibulatkan sekali di sini (3 Des 2026)."""
+    from decimal import ROUND_HALF_UP
+    satu = Decimal("1")
+    jumlah = Decimal(jumlah)
+    total = int(jumlah.quantize(satu, ROUND_HALF_UP))
+    if mode == "tanpa" or not persen:
+        return total, 0
+    r = Decimal(persen) / Decimal(100)
+    if mode == "termasuk":
+        dpp = int((jumlah / (1 + r)).quantize(satu, ROUND_HALF_UP))
+        return dpp, total - dpp
+    return total, int((jumlah * r).quantize(satu, ROUND_HALF_UP))
+
+
+def baca_desimal(teks, label="Angka"):
+    """Angka gaya Indonesia: titik = ribuan, koma = desimal ("331.455,2" -> 331455.2). Kosong -> None."""
+    t = str(teks if teks is not None else "").strip().replace(" ", "").replace("Rp", "").replace("%", "")
+    if not t:
+        return None
+    try:
+        return Decimal(t.replace(".", "").replace(",", "."))
+    except Exception:
+        raise Tolak(f"{label} tidak terbaca: {teks}")
+
+
+def baca_diskon(teks):
+    """Diskon bertingkat: "53+5", "52,65", "53 5" -> [53, 5] (persen)."""
+    import re
+    hasil = []
+    for x in re.split(r"[+;/\s]+", str(teks or "").replace("%", "").strip()):
+        if not x:
+            continue
+        d = baca_desimal(x, "Diskon")
+        if d < 0 or d >= 100:
+            raise Tolak("Diskon harus antara 0 dan 100%.")
+        hasil.append(d)
+    return hasil
+
+
+def _isi_harga_faktur(b, data):
+    """Harga satuan di faktur (boleh koma) + diskon bertingkat -> harga bersih tanpa pembulatan."""
+    from decimal import ROUND_HALF_UP
+    nama = f"{b.item_name} {'' if b.variant == 'N/A' else b.variant}".strip()
+    h = baca_desimal(data.get(f"harga_{b.id}"), f"{nama}: harga")
+    if h is None:
+        raise Tolak(f"{nama}: harga wajib diisi.")
+    if h < 0:
+        raise Tolak(f"{nama}: harga tidak boleh minus.")
+    diskon = rapikan_teks(data.get(f"diskon_{b.id}"))[:40]
+    bersih = h
+    for d in baca_diskon(diskon):
+        bersih = bersih * (1 - d / 100)
+    k = satuan_dari(b)[1] or 1
+    per_kel = (bersih / k).quantize(Decimal("0.00000001"), ROUND_HALF_UP)
+    b.harga_faktur = h.quantize(Decimal("0.0001"), ROUND_HALF_UP)
+    b.diskon = diskon
+    b.harga = int(per_kel.quantize(Decimal("1"), ROUND_HALF_UP))
+    b.harga_tepat = None if per_kel == b.harga else per_kel
+    return ["harga", "harga_faktur", "diskon", "harga_tepat"]
+
+
 def hitung(po, *, tarif=None, toko_pkp=None):
     """Hitung baris dan total PO tanpa menyimpan. Dipakai untuk pratinjau dan ACC."""
     tanggal = po.tanggal_faktur or po.tanggal_terima or po.tanggal_pesan
@@ -78,16 +140,28 @@ def hitung(po, *, tarif=None, toko_pkp=None):
         toko_pkp = po.toko_pkp if po.status == "diterima" else _toko(po).pkp_pada(tanggal)
     baris = []
     total_dpp = total_ppn = 0
+    # 3 Des 2026: harga boleh berkoma (diskon %), jadi nilai baris tidak dibulatkan. Faktur dibulatkan sekali
+    # di total (DPP & PPN), lalu dibagi kembali ke baris sebanding nilainya supaya jumlah baris = total faktur.
     for b in po.baris.select_related("varian"):
         qty = b.jumlah_terima if b.jumlah_terima is not None else b.jumlah_pesan
-        dpp, ppn = pisah_pajak(b.harga * qty, po.mode_ppn, tarif)
-        # PKP boleh mengkreditkan PPN berfaktur, jadi PPN bukan modal. Belum PKP: PPN ikut modal.
-        dasar_modal = dpp if toko_pkp else dpp + ppn
-        baris.append({"objek": b, "qty": qty, "dpp": dpp, "ppn": ppn, "jumlah": dpp + ppn, "dasar_modal": dasar_modal,
+        harga = b.harga_tepat if b.harga_tepat is not None else Decimal(b.harga)
+        baris.append({"objek": b, "qty": qty, "kotor": harga * qty, "dpp": 0, "ppn": 0, "pembulatan": 0,
                       "ongkir": 0, "bongkar": 0,
                       "berubah": b.jumlah_terima is not None and b.jumlah_terima != b.jumlah_pesan})
-        total_dpp += dpp
-        total_ppn += ppn
+    total_dpp, total_ppn = pisah_pajak_total(sum((h["kotor"] for h in baris), Decimal(0)), po.mode_ppn, tarif)
+    ongkir_hutang = (po.ongkir or 0) if po.ongkir_ke_supplier else 0
+    pembulatan = 0
+    if po.total_faktur is not None and baris:
+        # Total akhir di faktur dipakai apa adanya (pembulatan cara supplier); selisihnya masuk DPP / modal.
+        pembulatan = po.total_faktur - ongkir_hutang - total_dpp - total_ppn
+        total_dpp += pembulatan
+    bobot = [h["kotor"] for h in baris]
+    _bagi(baris, total_dpp, bobot, "dpp")
+    _bagi(baris, total_ppn, bobot, "ppn")
+    for h in baris:
+        h["jumlah"] = h["dpp"] + h["ppn"]
+        # PKP boleh mengkreditkan PPN berfaktur, jadi PPN bukan modal. Belum PKP: PPN ikut modal.
+        h["dasar_modal"] = h["dpp"] if toko_pkp else h["dpp"] + h["ppn"]
     kurang_berat = _bagi_biaya(baris, po)
     for h in baris:
         kirim = h["ongkir"] + h["bongkar"]
@@ -95,8 +169,8 @@ def hitung(po, *, tarif=None, toko_pkp=None):
         h["modal_satuan"] = int(round((h["dasar_modal"] + kirim) / h["qty"])) if h["qty"] > 0 else 0
         h["modal_barang"] = int(round(h["dasar_modal"] / h["qty"])) if h["qty"] > 0 else 0
         h["kirim_satuan"] = h["modal_satuan"] - h["modal_barang"]
-    ongkir_hutang = (po.ongkir or 0) if po.ongkir_ke_supplier else 0
     return {"baris": baris, "total_dpp": total_dpp, "total_ppn": total_ppn, "ongkir": po.ongkir or 0,
+            "pembulatan": pembulatan, "total_hitung": total_dpp - pembulatan + total_ppn + ongkir_hutang,
             "bongkar": po.bongkar or 0, "kurang_berat": kurang_berat,
             "ongkir_hutang": ongkir_hutang, "total": total_dpp + total_ppn + ongkir_hutang,
             "tarif": tarif, "toko_pkp": toko_pkp}
@@ -192,6 +266,11 @@ def _isi_biaya(po, data):
     po.bongkar = angka("bongkar")
     po.ongkir_ke_supplier = data.get("ongkir_tagihan") != "terpisah"
     po.nomor_surat_jalan = rapikan_teks(data.get("nomor_surat_jalan"))[:60]
+    if "total_faktur" in data:
+        t = baca_angka(data.get("total_faktur"), boleh_kosong=True)
+        if t is not None and t <= 0:
+            raise Tolak("Total akhir di faktur harus lebih dari nol, atau kosongkan.")
+        po.total_faktur = t
 
 
 def _nomor_baru(tanggal):
@@ -590,8 +669,7 @@ def catat_datang(pengguna, po, data):
         for b in po.baris.select_related("varian"):
             terima = baca_qty(data.get(f"terima_{b.id}"), b, nama=b.item_name)
             b.jumlah_terima = terima
-            b.harga = baca_harga_qty(data.get(f"harga_{b.id}"), b)
-            b.save(update_fields=["jumlah_terima", "harga"])
+            b.save(update_fields=["jumlah_terima"] + _isi_harga_faktur(b, data))
             _isi_lokasi(po, b, data)
             ada_beda = ada_beda or terima != b.jumlah_pesan
             ada_isi = ada_isi or terima > 0
@@ -754,8 +832,7 @@ def lengkapi_faktur(pengguna, po, data):
         raise Tolak("Tarif PPN untuk tanggal itu belum diisi di Pengaturan.")
     with transaction.atomic():
         for b in po.baris.select_related("varian"):
-            b.harga = baca_harga_qty(data.get(f"harga_{b.id}"), b)
-            b.save(update_fields=["harga"])
+            b.save(update_fields=_isi_harga_faktur(b, data))
             if f"lokasi_{b.id}" in data:
                 _isi_lokasi(po, b, data)
         po.nomor_faktur = rapikan_teks(data.get("nomor_faktur"))[:60]

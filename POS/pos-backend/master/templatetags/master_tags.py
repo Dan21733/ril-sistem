@@ -147,3 +147,29 @@ def rak_pendek(kode):
         return kode
     from master.layanan.rak import peta_pendek
     return peta_pendek([kode]).get(kode, kode)
+
+
+@register.filter
+def harga_isi(b):
+    """Nilai awal isian harga di faktur: harga tertulis berkoma kalau ada ("331.455,2"), selain itu harga biasa."""
+    from decimal import Decimal
+    from master.layanan.satuan import satuan_dari
+    h = getattr(b, "harga_faktur", None)
+    if h is None:
+        s, k = satuan_dari(b)
+        return ribuan(b.harga * k if k > 1 else b.harga)
+    h = Decimal(h).normalize()
+    bulat, _, koma = f"{h:f}".partition(".")
+    return ribuan(int(bulat)) + ("," + koma if koma else "")
+
+
+@register.filter
+def rp_koma(nilai):
+    """Rupiah dengan sampai 2 angka di belakang koma (nilai baris faktur yang belum dibulatkan)."""
+    from decimal import ROUND_HALF_UP, Decimal
+    if nilai is None:
+        return ""
+    d = Decimal(nilai).quantize(Decimal("0.01"), ROUND_HALF_UP)
+    bulat, _, koma = f"{d:f}".partition(".")
+    koma = koma.rstrip("0")
+    return ribuan(int(bulat)) + ("," + koma if koma else "")

@@ -1,0 +1,4 @@
+{% load master_tags %}{# Harga satuan di faktur (boleh koma) + diskon bertingkat + jumlah baris tanpa pembulatan (3 Des 2026). #}
+<td class="angka"><input class="kotak" name="harga_{{ b.id }}" value="{{ b|harga_isi }}" inputmode="decimal" data-harga-faktur title="Boleh pakai koma, mis. 331.455,2{% if b|berkoma %} · harga per {{ b|nama_satuan }}{% endif %}"></td>
+<td class="angka"><input class="kotak" style="width:96px" name="diskon_{{ b.id }}" value="{{ b.diskon }}" inputmode="decimal" placeholder="-" data-diskon title="Diskon %, bertingkat pakai +, mis. 53+5 atau 52,65"></td>
+<td class="angka" data-jumlah-baris style="white-space:nowrap"></td>

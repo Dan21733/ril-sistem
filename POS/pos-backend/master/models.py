@@ -466,6 +466,9 @@ class Pembelian(models.Model):
     lanjutan_dari = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="lanjutan")
     # Tanda terima (TT) dari supplier yang merangkum faktur ini (3 Des 2026).
     tt = models.ForeignKey("TandaTerima", null=True, blank=True, on_delete=models.SET_NULL, related_name="pembelian")
+    # Total akhir yang tertulis di faktur (opsional). Kalau beda sedikit dari hitungan (pembulatan supplier),
+    # hutang memakai angka ini dan selisihnya dibagi ke modal barang.
+    total_faktur = models.BigIntegerField(null=True, blank=True)
 
     # Dibekukan saat ACC
     acc_oleh = models.CharField(max_length=150, blank=True, default="")
@@ -506,6 +509,12 @@ class PembelianBaris(models.Model):
     jumlah_terima = models.IntegerField(null=True, blank=True)
     # Harga satuan seperti tertulis di faktur (arti PPN-nya mengikuti mode_ppn).
     harga = models.IntegerField()
+    # Faktur dengan koma (3 Des 2026): harga tertulis + diskon bertingkat ("53+5", "52,65").
+    # harga_tepat = harga bersih per satuan tanpa pembulatan; dibulatkan sekali di total faktur.
+    # `harga` tetap harga bersih yang dibulatkan (dipakai tampilan dan harga beli terakhir).
+    harga_faktur = models.DecimalField(max_digits=20, decimal_places=4, null=True, blank=True)
+    diskon = models.CharField(max_length=40, blank=True, default="")
+    harga_tepat = models.DecimalField(max_digits=24, decimal_places=8, null=True, blank=True)
     # Lokasi tempat barang ditaruh saat datang (null = Toko/display).
     lokasi = models.ForeignKey("Lokasi", null=True, blank=True, on_delete=models.PROTECT, related_name="baris_beli")
     # 25 Nov 2026: sebagian barang yang datang ditaruh di tempat lain (mis. 25 di toko, 75 di gudang).

@@ -1,3 +1,4 @@
+from decimal import Decimal
 """Uji: Supplier, pembelian (PO), retur, ongkir, faktur tanpa PO."""
 from datetime import date
 
@@ -217,6 +218,35 @@ class PembelianTest(Dasar):
         svc.kembalikan(self.admin, po)
         po.refresh_from_db()
         svc.tambah_baris(po, varian_id=self.info("Kikir").id, jumlah=1, harga=500)
+
+    def test_faktur_berkoma_dibulatkan_di_akhir(self):
+        # 3 Des 2026: harga x diskon berkoma tidak dibulatkan per baris; total faktur dibulatkan sekali.
+        from master.layanan import pembelian as svc
+        po = self._po((("Palu", "Kecil", 10, 634000), ("Kikir", "N/A", 15, 507000)))
+        data = {"mode_ppn": "terpisah", "tanggal_terima": "2026-10-02"}
+        for b in po.baris.all():
+            data.update({f"terima_{b.id}": b.jumlah_pesan, f"harga_{b.id}": "634.000" if b.item_name == "Palu" else "507.000",
+                         f"diskon_{b.id}": "47,72"})
+        svc.catat_datang(self.admin, po, data)
+        po.refresh_from_db()
+        palu = po.baris.get(item_name="Palu")
+        self.assertEqual((palu.harga, str(palu.harga_tepat), palu.diskon), (331455, "331455.20000000", "47,72"))
+        h = svc.hitung(po, tarif=11, toko_pkp=False)
+        self.assertEqual((h["total_dpp"], h["total_ppn"], h["total"]), (7290446, 801949, 8092395))   # per baris: 7290450
+        self.assertEqual(sum(x["jumlah"] for x in h["baris"]), h["total"])
+        # Total akhir di faktur beda Rp1 (pembulatan supplier): hutang ikut faktur, selisih ke modal.
+        data2 = {"mode_ppn": "terpisah", "total_faktur": "8.092.396"}
+        for b in po.baris.all():
+            data2.update({f"harga_{b.id}": str(b.harga_faktur).replace(".", ","), f"diskon_{b.id}": b.diskon})
+        svc.lengkapi_faktur(self.admin, po, data2)
+        po.refresh_from_db()
+        h = svc.hitung(po, tarif=11, toko_pkp=False)
+        self.assertEqual((h["total"], h["pembulatan"]), (8092396, 1))
+        # diskon bertingkat 53+5 dan harga berkoma
+        self.assertEqual(svc.baca_diskon("53+5"), [53, 5])
+        self.assertEqual(svc.baca_desimal("331.455,2"), Decimal("331455.2"))
+        with self.assertRaises(Tolak):
+            svc.baca_diskon("120")
 
     def test_harga_jual_dari_po_langsung_berlaku(self):
         # 3 Des 2026: harga jual bisa diisi di tabel PO dan langsung berlaku di kasir (perlu hak ubah_harga).
