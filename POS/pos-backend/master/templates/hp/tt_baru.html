@@ -11,7 +11,7 @@
 <div class="ubin"><div class="lebar"><div class="lbl">Hitungan kita · <span id="n">0</span> faktur</div><div class="angka" id="total">Rp0</div><div class="ket" id="selisih">&nbsp;</div></div></div>
 <div class="kepala-grup"><h2>Faktur belum dibayar</h2><span class="redup kecil">{{ daftar|length }}</span></div>
 <div class="grup">
-  {% for x in daftar %}<label class="sel cek"><input type="checkbox" name="nota" value="{{ x.jenis }}:{{ x.id }}" data-sisa="{{ x.sisa }}"><div class="utama"><div class="nama">{{ x.nomor }}</div>
+  {% for x in daftar %}<label class="sel cek"><input type="checkbox" name="nota" value="{{ x.jenis }}:{{ x.id }}" data-sisa="{{ x.sisa }}" data-faktur="{{ x.kunci_faktur }}"><div class="utama"><div class="nama">{{ x.nomor }}</div>
     <div class="sub">{{ x.tanggal|date:"d M Y" }}{% if x.sub %} · {{ x.sub }}{% endif %}{% if x.jatuh_tempo %} · tempo {{ x.jatuh_tempo|date:"d M" }}{% endif %}</div></div>
     <div class="nilai"><b style="color:var(--teks)">{{ x.sisa|rupiah }}</b></div></label>
   {% empty %}<div class="kosong">Tidak ada faktur belum dibayar yang bisa masuk TT.</div>{% endfor %}
@@ -40,7 +40,11 @@
     const beda = t - total; s.textContent = beda === 0 ? 'Cocok dengan lembar TT' : 'Selisih ' + (beda > 0 ? '+' : '−') + rp(Math.abs(beda)) + ' dari lembar TT';
     s.style.color = beda === 0 ? 'var(--hijau)' : 'var(--merah)';
   }
-  f.addEventListener('change', segar);
+  f.addEventListener('change', e => {
+    const fk = e.target.dataset && e.target.dataset.faktur;
+    if (fk) f.querySelectorAll('input[name=nota]').forEach(k => { if (k.dataset.faktur === fk) k.checked = e.target.checked; });
+    segar();
+  });
   document.getElementById('total-tt').addEventListener('input', e => { const n = angka(e.target.value); e.target.value = n === null ? '' : ribuan(n); segar(); });
   const foto = document.getElementById('foto'), p = document.getElementById('pratinjau');
   foto.addEventListener('change', () => { p.innerHTML = ''; [...foto.files].forEach(x => { if (x.type === 'application/pdf'){ p.insertAdjacentHTML('beforeend', '<div class="pdf">PDF</div>'); return; }

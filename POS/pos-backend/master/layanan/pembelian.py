@@ -262,7 +262,10 @@ def _isi_biaya(po, data):
             b.save(update_fields=ubah)
         total_manual += b.ongkir_isi or 0
     po.cara_bagi = cara
+    lama = po.ongkir
     po.ongkir = total_manual if cara == "manual" else angka("ongkir")
+    if po.ongkir != lama:
+        po.ongkir_ket = ""
     po.bongkar = angka("bongkar")
     po.ongkir_ke_supplier = data.get("ongkir_tagihan") != "terpisah"
     po.nomor_surat_jalan = rapikan_teks(data.get("nomor_surat_jalan"))[:60]
@@ -687,6 +690,7 @@ def catat_datang(pengguna, po, data):
         po.mode_ppn = mode
         po.nomor_faktur_pajak = rapikan_teks(data.get("nomor_faktur_pajak"))[:60]
         _isi_biaya(po, data)
+        bagi_ongkir_bersama(pengguna, po, data.getlist("ongkir_bersama") if hasattr(data, "getlist") else (data.get("ongkir_bersama") or []))
         po.save()
         layanan.catat(pengguna, sumber="pembelian", objek="pembelian", kolom="status",
                       lama="Dipesan", baru="Menunggu ACC", catatan=po.nomor)
@@ -797,10 +801,99 @@ def _buat_lanjutan(pengguna, po, sisa):
         lokasi=po.lokasi, penerima=po.penerima, penerima_manual=po.penerima_manual)
     for b, n in sisa:
         PembelianBaris.objects.create(pembelian=baru, varian=b.varian, item_name=b.item_name, variant=b.variant,
-                                      jumlah_pesan=n, harga=b.harga)
+                                      jumlah_pesan=n, harga=b.harga, harga_faktur=b.harga_faktur, diskon=b.diskon,
+                                      harga_tepat=b.harga_tepat)
     layanan.catat(pengguna, aksi="tambah", sumber="pembelian", objek="pembelian", kolom="pembelian",
                   baru=f"{baru.nomor} - sisa dari {po.nomor} ({len(sisa)} barang)")
     return baru
+
+
+# ---------------------------------------------------------------------------
+# Kiriman bertahap & ongkir gabungan (3 Des 2026)
+# ---------------------------------------------------------------------------
+
+
+def rantai(po):
+    """PO asal + semua PO lanjutannya (kiriman sebagian), urut nomor."""
+    akar = po
+    lihat = {po.pk}
+    while akar.lanjutan_dari_id and akar.lanjutan_dari_id not in lihat:
+        akar = akar.lanjutan_dari
+        lihat.add(akar.pk)
+    hasil, antre = [], [akar]
+    while antre:
+        x = antre.pop(0)
+        hasil.append(x)
+        antre.extend(x.lanjutan.all().order_by("id"))
+    return hasil
+
+
+def riwayat_kedatangan(po):
+    """Ringkasan kiriman bertahap satu pesanan: tiap kedatangan (tanggal, faktur, barang, ongkir, bongkar)
+    dan per barang: dipesan vs sudah datang. None kalau PO ini tidak punya lanjutan."""
+    daftar = rantai(po)
+    if len(daftar) < 2:
+        return None
+    akar = daftar[0]
+    pesan = {}
+    for b in akar.baris.all():
+        if not b.di_luar_pesanan:
+            pesan.setdefault(b.varian_id, {"nama": b.item_name, "varian": b.variant, "objek": b, "pesan": 0, "datang": 0})
+            pesan[b.varian_id]["pesan"] += b.jumlah_pesan
+    kedatangan = []
+    for x in daftar:
+        if x.status not in ("menunggu", "diterima"):
+            continue
+        isi = []
+        for b in x.baris.all():
+            n = b.jumlah_terima or 0
+            if n <= 0:
+                continue
+            r = pesan.setdefault(b.varian_id, {"nama": b.item_name, "varian": b.variant, "objek": b, "pesan": 0, "datang": 0})
+            r["datang"] += n
+            isi.append((b, n))
+        kedatangan.append({"po": x, "isi": isi, "ongkir": x.ongkir or 0, "bongkar": x.bongkar or 0})
+    tunggu = [x for x in daftar if x.status == "dibuat"]
+    return {"akar": akar, "kedatangan": kedatangan, "barang": list(pesan.values()), "tunggu": tunggu,
+            "ongkir": sum(k["ongkir"] for k in kedatangan), "bongkar": sum(k["bongkar"] for k in kedatangan)}
+
+
+def calon_ongkir_bersama(po):
+    """PO lain dari supplier yang sama yang belum di-ACC: bisa ikut menanggung satu ongkir."""
+    return list(Pembelian.objects.filter(supplier_id=po.supplier_id, status__in=("dibuat", "menunggu"))
+                .exclude(pk=po.pk).order_by("-tanggal_pesan", "-id")[:30])
+
+
+def _nilai_barang(x):
+    total = Decimal(0)
+    for b in x.baris.all():
+        qty = b.jumlah_terima if b.jumlah_terima is not None else b.jumlah_pesan
+        total += (b.harga_tepat if b.harga_tepat is not None else Decimal(b.harga)) * (qty or 0)
+    return total
+
+
+def bagi_ongkir_bersama(pengguna, po, ids):
+    """Ongkir PO ini (po.ongkir, sudah diisi total kiriman) dibagi ke PO lain dari supplier yang sama
+    sebanding nilai barang. PO ini menyimpan bagiannya sendiri; PO lain ongkirnya diganti bagiannya."""
+    total = po.ongkir or 0
+    ids = {int(i) for i in ids if str(i).isdigit()} - {po.pk}
+    if not ids or not total:
+        return
+    lain = list(Pembelian.objects.filter(pk__in=ids, supplier_id=po.supplier_id, status__in=("dibuat", "menunggu")))
+    if len(lain) != len(ids):
+        raise Tolak("Ongkir hanya bisa dibagi ke PO supplier yang sama yang belum di-ACC.")
+    semua = [po] + lain
+    isi = [{"po": x, "bagian": 0} for x in semua]
+    _bagi(isi, total, [_nilai_barang(x) or Decimal(1) for x in semua], "bagian")
+    nomor = ", ".join(x.nomor for x in semua)
+    for r in isi:
+        x = r["po"]
+        x.ongkir, x.ongkir_ke_supplier = r["bagian"], po.ongkir_ke_supplier
+        x.ongkir_ket = f"bagian ongkir gabungan Rp{total:,} ({nomor})".replace(",", ".")[:200]
+        if x is not po:
+            x.save(update_fields=["ongkir", "ongkir_ke_supplier", "ongkir_ket"])
+    layanan.catat(pengguna, sumber="pembelian", objek="pembelian", kolom="ongkir", baru=total,
+                  catatan=f"ongkir gabungan dibagi ke {nomor}")
 
 
 def rincian_modal(pasangan):
@@ -841,6 +934,7 @@ def lengkapi_faktur(pengguna, po, data):
         po.mode_ppn = mode
         po.nomor_faktur_pajak = rapikan_teks(data.get("nomor_faktur_pajak"))[:60]
         _isi_biaya(po, data)
+        bagi_ongkir_bersama(pengguna, po, data.getlist("ongkir_bersama") if hasattr(data, "getlist") else (data.get("ongkir_bersama") or []))
         po.save()
 
 

@@ -21,6 +21,21 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
   <span class="{% if po.lunas %}kini{% endif %}">4. Lunas</span>
 </div>{% endif %}
 
+{% if riwayat %}
+<details class="lipat" open style="margin-top:0"><summary>Kiriman bertahap</summary>
+<div class="kartu" style="margin-bottom:16px">
+  <div class="baris" style="gap:8px 18px;margin-bottom:12px">{% for b in riwayat.barang %}<div><b>{{ b.nama }}</b> {{ b.varian|varian }}: <b style="color:{% if b.datang >= b.pesan %}var(--baik){% else %}var(--aksen){% endif %}">{{ b.datang|qty:b.objek }}</b> / {{ b.pesan|qty:b.objek }} datang</div>{% endfor %}</div>
+  <div class="gulir"><table>
+    <tr><th>Datang</th><th>PO</th><th>Faktur</th><th>Barang</th><th class="angka">Ongkir</th><th class="angka">Bongkar</th><th>Status</th></tr>
+    {% for k in riwayat.kedatangan %}<tr{% if k.po.id == po.id %} style="background:var(--aksen-lembut)"{% endif %}><td>{{ k.po.tanggal_terima|date:"d M Y" }}</td><td><a href="{% url 'master:pembelian_detail' k.po.id %}">{{ k.po.nomor }}</a></td><td>{{ k.po.nomor_faktur|default:"-" }}</td>
+      <td>{% for b, n in k.isi %}{{ b.item_name }} {{ n|qty:b }}{% if not forloop.last %}, {% endif %}{% endfor %}</td>
+      <td class="angka">{% if k.ongkir %}{{ k.ongkir|ribuan }}{% else %}<span style="color:var(--awas)">belum ada</span>{% endif %}</td><td class="angka">{% if k.bongkar %}{{ k.bongkar|ribuan }}{% else %}<span class="redup">-</span>{% endif %}</td>
+      <td>{{ k.po.get_status_display }}</td></tr>{% endfor %}
+    {% for t in riwayat.tunggu %}<tr{% if t.id == po.id %} style="background:var(--aksen-lembut)"{% endif %}><td class="redup">belum datang</td><td><a href="{% url 'master:pembelian_detail' t.id %}">{{ t.nomor }}</a></td><td class="redup">-</td><td class="redup">{% for b in t.baris.all %}{{ b.item_name }} {{ b.jumlah_pesan|qty:b }}{% if not forloop.last %}, {% endif %}{% endfor %}</td><td></td><td></td><td>Menunggu kiriman</td></tr>{% endfor %}
+    <tr><td colspan="4"><b>Total ongkir &amp; bongkar</b></td><td class="angka"><b>{{ riwayat.ongkir|ribuan }}</b></td><td class="angka"><b>{{ riwayat.bongkar|ribuan }}</b></td><td></td></tr>
+  </table></div></div></details>
+{% endif %}
+
 {# ---------------------------------------------------------------- DIPESAN #}
 {% if po.status == "dibuat" %}
 {% include "master/_po_editor.html" %}
@@ -41,7 +56,7 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
   </table></div>
   <div class="kisi">
     <div><label>Tanggal barang datang</label><input type="date" name="tanggal_terima" value="{{ hari_ini|date:'Y-m-d' }}" required></div>
-    <div><label>Nomor faktur</label><input type="text" name="nomor_faktur"></div>
+    <div><label>Nomor faktur</label><input type="text" name="nomor_faktur">{% if po.lanjutan_dari and po.lanjutan_dari.nomor_faktur %}<button type="button" class="tombol kecil" style="margin-top:6px" data-faktur-sama data-nomor="{{ po.lanjutan_dari.nomor_faktur }}" data-tanggal="{{ po.lanjutan_dari.tanggal_faktur|date:'Y-m-d' }}" data-tempo="{{ po.lanjutan_dari.jatuh_tempo|date:'Y-m-d' }}" data-ppn="{{ po.lanjutan_dari.mode_ppn }}">Faktur sama: {{ po.lanjutan_dari.nomor_faktur }}</button>{% endif %}</div>
     <div><label>Tanggal faktur</label><input type="date" name="tanggal_faktur"></div>
     <div><label>Jatuh tempo</label><input type="date" name="jatuh_tempo"></div>
     <div><label>PPN di faktur</label><select name="mode_ppn">{% for k, l in mode_ppn %}<option value="{{ k }}" {% if po.mode_ppn == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
@@ -257,6 +272,22 @@ document.querySelectorAll('select[data-cara-bagi]').forEach(sel => {
   const forms = [...document.querySelectorAll('form')].filter(f => f.querySelector('[data-harga-faktur]'));
   forms.forEach(f => { f.addEventListener('input', () => segar(f)); f.addEventListener('change', () => segar(f)); });
   document.addEventListener('DOMContentLoaded', () => forms.forEach(segar));
+})();
+</script>
+<script>
+(() => {
+  document.addEventListener('click', e => { const b = e.target.closest('[data-faktur-sama]'); if (!b) return;
+    const f = b.closest('form'), set = (n, v) => { if (f.elements[n] && v) f.elements[n].value = v; };
+    set('nomor_faktur', b.dataset.nomor); set('tanggal_faktur', b.dataset.tanggal); set('jatuh_tempo', b.dataset.tempo); set('mode_ppn', b.dataset.ppn);
+    kabar('Data faktur disalin dari kedatangan sebelumnya.', false); });
+  // Supaya ongkir tidak lupa: kiriman tanpa ongkir & bongkar ditanya dulu.
+  const datang = document.getElementById('form-datang');
+  if (datang) datang.addEventListener('submit', e => {
+    if (e.defaultPrevented) return;
+    const ong = datang.elements.ongkir, bkr = datang.elements.bongkar, cara = datang.elements.cara_bagi;
+    if ((cara && cara.value === 'manual') || (ong && ong.value.trim()) || (bkr && bkr.value.trim())) return;
+    if (!confirm('Kiriman ini tanpa ongkir dan tanpa bongkar? (OK = memang tidak ada, Batal = isi dulu)')){ e.preventDefault(); ong && ong.focus(); }
+  });
 })();
 </script>
 {% endblock %}

@@ -1,8 +1,9 @@
-from decimal import Decimal
 """Uji: Supplier, pembelian (PO), retur, ongkir, faktur tanpa PO."""
 from datetime import date
+from decimal import Decimal
 
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.http import QueryDict
 from django.test import override_settings
 from django.urls import reverse
 
@@ -247,6 +248,36 @@ class PembelianTest(Dasar):
         self.assertEqual(svc.baca_desimal("331.455,2"), Decimal("331455.2"))
         with self.assertRaises(Tolak):
             svc.baca_diskon("120")
+
+    def test_kiriman_bertahap_dan_ongkir_gabungan(self):
+        # 3 Des 2026: satu pesanan datang bertahap (PO lanjutan) + satu ongkir untuk beberapa PO.
+        from master.layanan import pembelian as svc
+        po = self._po((("Palu", "Kecil", 600, 1000),))
+        b = po.baris.get()
+        svc.catat_datang(self.admin, po, {"mode_ppn": "tanpa", "tanggal_terima": "2026-10-02", "catatan_terima": "truk 1",
+                                          f"terima_{b.id}": 250, f"harga_{b.id}": "1.000", f"diskon_{b.id}": "5",
+                                          "ongkir": "450.000", "bongkar": "100.000"})
+        po.refresh_from_db()
+        hasil = svc.acc(self.admin, po, sisa="tunggu")
+        lanjut = hasil.lanjutan_baru
+        lb = lanjut.baris.get()
+        self.assertEqual((lb.jumlah_pesan, lb.diskon, lb.harga), (350, "5", 950))
+        r = svc.riwayat_kedatangan(lanjut)
+        self.assertEqual((r["barang"][0]["pesan"], r["barang"][0]["datang"], r["ongkir"], len(r["tunggu"])), (600, 250, 450000, 1))
+        # kedatangan ke-2 ongkirnya dibagi dengan PO lain dari supplier yang sama
+        lain = self._po((("Kikir", "N/A", 10, 15000),))                                  # nilai 150.000
+        data = {"mode_ppn": "tanpa", "tanggal_terima": "2026-10-05", "catatan_terima": "truk 2",
+                f"terima_{lb.id}": 150, f"harga_{lb.id}": "1.000", f"diskon_{lb.id}": "5", "ongkir": "300.000"}
+        q = QueryDict(mutable=True); q.update(data); q.setlist("ongkir_bersama", [str(lain.id)])
+        svc.catat_datang(self.admin, lanjut, q)
+        lanjut.refresh_from_db(); lain.refresh_from_db()
+        self.assertEqual(lanjut.ongkir + lain.ongkir, 300000)
+        self.assertEqual((lanjut.ongkir, lain.ongkir), (146154, 153846))                # 142.500 : 150.000
+        self.assertIn("ongkir gabungan", lain.ongkir_ket)
+        r = svc.riwayat_kedatangan(po)
+        self.assertEqual((r["barang"][0]["datang"], r["ongkir"], len(r["kedatangan"])), (400, 450000 + 146154, 2))
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("master:pembelian_detail", args=[po.id])), "Kiriman bertahap")
 
     def test_harga_jual_dari_po_langsung_berlaku(self):
         # 3 Des 2026: harga jual bisa diisi di tabel PO dan langsung berlaku di kasir (perlu hak ubah_harga).

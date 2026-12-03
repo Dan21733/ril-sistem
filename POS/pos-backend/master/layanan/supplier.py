@@ -138,6 +138,14 @@ def nota(*, supplier=None, saring=None, cari=""):
             "tt": f.tt if f.tt_id and f.tt.status != "batal" else None,
             "bisa_tt": st == "belum_bayar" and not (f.tt_id and f.tt.status == "belum"),
         })
+    # Satu faktur untuk beberapa kedatangan (kiriman bertahap): tandai supaya mudah dicari & masuk TT bersama.
+    from collections import Counter
+    kunci = lambda x: (x["supplier"].pk, x["nomor"].strip().lower()) if x["jenis"] == "po" and x["sub"] else None
+    n = Counter(k for k in map(kunci, hasil) if k)
+    for x in hasil:
+        k = kunci(x)
+        x["faktur_sama"] = n[k] if k and n[k] > 1 else 0
+        x["kunci_faktur"] = f"{k[0]}|{k[1]}" if k else ""
     hasil.sort(key=lambda x: (x["tanggal"], x["id"]), reverse=True)
     return hasil
 

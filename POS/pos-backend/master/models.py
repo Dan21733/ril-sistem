@@ -469,6 +469,8 @@ class Pembelian(models.Model):
     # Total akhir yang tertulis di faktur (opsional). Kalau beda sedikit dari hitungan (pembulatan supplier),
     # hutang memakai angka ini dan selisihnya dibagi ke modal barang.
     total_faktur = models.BigIntegerField(null=True, blank=True)
+    # Asal ongkir kalau ongkir ini bagian dari ongkir gabungan beberapa PO (3 Des 2026).
+    ongkir_ket = models.CharField(max_length=200, blank=True, default="")
 
     # Dibekukan saat ACC
     acc_oleh = models.CharField(max_length=150, blank=True, default="")
