@@ -920,6 +920,10 @@ def supplier(request):
                 svc_supplier.cek_bentrok(nama, data["alias"])
                 baru = Supplier.objects.create(nama=nama, **data)
                 layanan.catat(request.user, aksi="tambah", objek="supplier", kolom="supplier", baru=nama)
+                # 3 Des 2026: dari halaman pesanan lewat fetch -> halaman tidak ditinggal, isian tidak hilang.
+                if request.headers.get("X-Panel"):
+                    return JsonResponse({"ok": True, "id": baru.pk, "nama": baru.nama_lengkap + (" · PKP" if baru.pkp else ""),
+                                         "pesan": f"Supplier {nama} ditambahkan."})
                 messages.success(request, f"Supplier {nama} ditambahkan.")
                 # 30 Nov 2026: ditambah dari Pesanan baru -> kembali ke sana dengan supplier itu terpilih.
                 if request.POST.get("kembali") == "pembelian_baru":
@@ -948,6 +952,8 @@ def supplier(request):
                                   baru=f"{objek.nama}: {'aktif' if objek.aktif else 'nonaktif'}")
                     messages.success(request, f"{objek.nama} sekarang {'aktif' if objek.aktif else 'nonaktif'}.")
         except Tolak as tolak:
+            if request.headers.get("X-Panel"):
+                return JsonResponse({"ok": False, "pesan": str(tolak)})
             messages.error(request, str(tolak))
             if request.POST.get("kembali") == "pembelian_baru":
                 return redirect(f"{reverse('master:pembelian_baru')}?tambah=laci-supplier")

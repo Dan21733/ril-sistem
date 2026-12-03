@@ -70,11 +70,13 @@ def _baris_editor(po):
     harga = svc.harga_jual_baris(po)
     rp = lambda x: "" if not x else f"{x:,}".replace(",", ".")
     hasil = []
-    for b in po.baris.select_related("varian").order_by("id"):
+    baris = list(po.baris.select_related("varian").order_by("id"))
+    id_item = dict(ItemInfo.objects.filter(item_name__in={b.item_name for b in baris}).values_list("item_name", "pk"))
+    for b in baris:
         sat, k = satuan_dari(b)
         h = harga.get(b.id) or {}
         hasil.append({
-            "varian_id": b.varian_id, "nama": b.item_name, "varian": "" if b.variant == "N/A" else b.variant,
+            "varian_id": b.varian_id, "item": id_item.get(b.item_name), "nama": b.item_name, "varian": "" if b.variant == "N/A" else b.variant,
             "satuan": sat if k > 1 else "", "qty": str(qty_isi(b.jumlah_pesan, b)),
             "harga": rp(harga_qty(b.harga, b)), "jual": rp(harga_qty(h.get("jual"), b)),
             "floor": rp(harga_qty(h.get("floor"), b)), "kunci": bool(h.get("kunci")),
@@ -222,6 +224,7 @@ def cari_barang(request):
     if not harga:
         barang = barang[:25]
     info = {(v.item_name, v.variant): v for v in VarianInfo.objects.filter(item_name__in={b["item_name"] for b in barang})}
+    id_item = dict(ItemInfo.objects.filter(item_name__in={b["item_name"] for b in barang}).values_list("item_name", "pk"))
     hasil = []
     for b in barang:
         v = info.get((b["item_name"], b["variant"]))
@@ -231,7 +234,7 @@ def cari_barang(request):
         from master.layanan.satuan import format_jumlah, satuan_dari
         sat, k = satuan_dari(v)
         hasil.append({
-            "id": v.id, "nama": b["item_name"], "varian": "" if b["variant"] == "N/A" else b["variant"],
+            "id": v.id, "item": id_item.get(b["item_name"]), "nama": b["item_name"], "varian": "" if b["variant"] == "N/A" else b["variant"],
             # Barang per meter/kg: stok & harga beli per satuan (isian PO juga per satuan).
             "stok": b["in_stock"] if k <= 1 else format_jumlah(b["in_stock"] or 0, sat, k),
             "harga": hb if (hb is None or k <= 1) else hb * k, "satuan": sat if k > 1 else "", "t": b["t"],

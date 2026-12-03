@@ -256,6 +256,15 @@ class PembelianTest(Dasar):
         self.assertContains(r, "Harga jual/floor 1 barang diperbarui")
         self.assertEqual(Item.objects.get(item_name="Kikir").max_price, 1500)
 
+    def test_supplier_baru_lewat_panel_tanpa_pindah_halaman(self):
+        from master.models import Supplier
+        self.client.force_login(self.admin)
+        r = self.client.post(reverse("master:supplier"), {"aksi": "tambah", "nama": "PT Panel Jaya", "pkp": "1"}, HTTP_X_PANEL="1")
+        d = r.json()
+        self.assertEqual((d["ok"], d["id"], d["nama"]), (True, Supplier.objects.get(nama="PT Panel Jaya").id, "PT Panel Jaya · PKP"))
+        r = self.client.post(reverse("master:supplier"), {"aksi": "tambah", "nama": "PT Panel Jaya"}, HTTP_X_PANEL="1")
+        self.assertEqual(r.json()["ok"], False)
+
     def test_halaman_pesanan_satu_kali_simpan(self):
         # 3 Des 2026: pesanan baru + barang + harga jual/floor + PIC disimpan sekali; tanpa draf kosong.
         import json

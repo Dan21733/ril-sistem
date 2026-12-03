@@ -11,6 +11,7 @@
 .po-kepala input:not([type=file]),.po-kepala select{height:42px}
 #po-tabel{width:100%}#po-tabel td{vertical-align:top}#po-tabel td input{width:110px;text-align:right;padding:8px 10px;border:1px solid var(--garis-kuat);border-radius:7px;font:inherit;font-variant-numeric:tabular-nums}
 #po-tabel td input.qty{width:80px}#po-tabel td input#cari-barang{width:100%;text-align:left;padding:10px 12px}#po-tabel .ket{font-size:12px;margin-top:2px;text-align:right}
+#po-tabel .nama-barang{color:inherit;cursor:pointer;border-bottom:1px dashed var(--garis-kuat)}#hasil-cari .ubah-hasil{float:right;margin:-3px 0 0 8px}
 #po-tabel .hapus{border:0;background:none;color:var(--redup);font-size:18px;cursor:pointer;padding:6px}#po-tabel .hapus:hover{color:var(--bahaya)}
 #po-tabel tfoot td{border-bottom:0}.po-cari{position:relative}
 #hasil-cari{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:30;border:1px solid var(--garis-kuat);border-radius:8px;max-height:300px;overflow:auto;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,.12)}#hasil-cari:empty{display:none}
@@ -39,6 +40,7 @@
       </div></div>
   </div>
 
+  <div class="pesan info" id="po-draf" hidden style="margin:14px 0 0">Draf yang belum disimpan dipulihkan<span id="po-draf-waktu"></span>. Simpan kalau sudah benar. <button type="button" class="tombol kecil" id="po-draf-buang">Buang draf</button></div>
   <div class="kartu gulir" style="padding:0;margin-top:14px;overflow:visible"><table id="po-tabel">
     <thead><tr><th>Barang</th><th class="angka">Jumlah</th><th class="angka">Harga beli</th><th class="angka" title="Harga jual di kasir. Diubah di sini langsung berlaku saat disimpan.">Harga jual</th><th class="angka" title="Harga terendah yang boleh diberikan kasir.">Floor</th><th class="angka">Subtotal</th><th></th></tr></thead>
     <tbody id="po-baris"></tbody>
@@ -53,10 +55,11 @@
     <div><button class="tombol utama" type="submit">{% if po %}Simpan pesanan{% else %}Buat pesanan{% endif %}</button>
       <button class="tombol" type="submit" name="lanjut" value="datang" id="po-sampai">Barang sudah sampai</button></div>
   </div>
-  <p class="redup kecil" style="margin:8px 0 0">Enter: pindah kotak · Ctrl+Enter: simpan{% if boleh_harga %} · harga jual dan floor yang diubah langsung berlaku di kasir saat disimpan{% endif %}. Harga beli terisi dari pembelian terakhir.</p>
+  <p class="redup kecil" style="margin:8px 0 0">Enter: pindah kotak · Ctrl+Enter: simpan · klik nama barang / "Ubah" di hasil cari: tambah varian, ubah barang · isian tersimpan sebagai draf kalau halaman ditinggal{% if boleh_harga %} · harga jual dan floor yang diubah langsung berlaku di kasir saat disimpan{% endif %}. Harga beli terisi dari pembelian terakhir.</p>
 </form>
 {% if po and rincian_pic|length > 1 %}<form method="post" id="form-pecah" data-tanya="Pecah PO ini jadi satu PO per PIC? Supplier dan harga tetap sama.">{% csrf_token %}<input type="hidden" name="aksi" value="pecah"></form>{% endif %}
 <div id="po-lihat" hidden><img alt="Foto nota"></div>
+<aside class="laci-barang" id="po-laci" hidden></aside><div class="laci-latar" id="po-laci-latar" hidden></div>
 {{ baris_awal|json_script:"po-baris-awal" }}
 <script>
 (function(){
@@ -64,6 +67,8 @@
   const form = document.getElementById('po-editor'), tb = document.getElementById('po-baris');
   const kotak = document.getElementById('cari-barang'), wadah = document.getElementById('hasil-cari');
   let baris = JSON.parse(document.getElementById('po-baris-awal').textContent), kotor = {{ kirim|yesno:"true,false" }};
+  // Harga jual/floor hanya dikirim kalau diubah di sini, supaya perubahan dari panel barang tidak tertimpa.
+  baris.forEach(r => { if (!('_jual0' in r)){ r._jual0 = r.jual; r._floor0 = r.floor; } });
   const angka = v => +String(v || '').replace(/\D/g, '');
   const jml = v => parseFloat(String(v || '').replace(/\./g, '').replace(',', '.')) || 0;
   const rp = n => ribuan(Math.round(n));
@@ -88,7 +93,7 @@
   }
   function gambar(){
     tb.innerHTML = baris.map((r, i) => '<tr>' +
-      '<td>' + esc(r.nama) + (r.varian ? ' <span class="redup">' + esc(r.varian) + '</span>' : '') + (r.satuan ? '<div class="kecil redup">per ' + esc(r.satuan) + '</div>' : '') + '</td>' +
+      '<td>' + (r.item ? '<a class="nama-barang" data-buka-barang="' + r.item + '" title="Buka barang: tambah varian, ubah harga">' + esc(r.nama) + '</a>' : esc(r.nama)) + (r.varian ? ' <span class="redup">' + esc(r.varian) + '</span>' : '') + (r.satuan ? '<div class="kecil redup">per ' + esc(r.satuan) + '</div>' : '') + '</td>' +
       '<td class="angka"><input class="qty" data-i="' + i + '" data-k="qty" value="' + esc(r.qty) + '" inputmode="' + (r.satuan ? 'decimal' : 'numeric') + '"></td>' +
       '<td class="angka"><input data-i="' + i + '" data-k="harga" value="' + esc(r.harga) + '" inputmode="numeric"></td>' +
       selHarga(r, i, 'jual') + selHarga(r, i, 'floor') +
@@ -131,8 +136,9 @@
   function masuk(h){
     const ada = baris.findIndex(r => r.varian_id === h.id);
     if (ada < 0){
-      baris.push({varian_id: h.id, nama: h.nama, varian: h.varian || '', satuan: h.satuan || '', qty: '',
-        harga: h.harga ? ribuan(h.harga) : '', jual: h.jual ? ribuan(h.jual) : '', floor: h.floor ? ribuan(h.floor) : '', kunci: !!h.kunci});
+      const jual = h.jual ? ribuan(h.jual) : '', floor = h.floor ? ribuan(h.floor) : '';
+      baris.push({varian_id: h.id, item: h.item, nama: h.nama, varian: h.varian || '', satuan: h.satuan || '', qty: '',
+        harga: h.harga ? ribuan(h.harga) : '', jual, floor, _jual0: jual, _floor0: floor, kunci: !!h.kunci});
       kotor = true; gambar();
     } else kabar(h.nama + ' sudah ada di daftar. Ubah jumlahnya.', false);
     kotak.value = ''; wadah.innerHTML = '';
@@ -141,7 +147,10 @@
   function tampil(daftar){
     wadah.innerHTML = '';
     daftar.forEach((h, i) => { const d = document.createElement('div'); d.dataset.i = i;
-      d.textContent = h.nama + (h.varian ? ' / ' + h.varian : '') + '  ·  stok ' + (h.stok == null ? '-' : h.stok); wadah.appendChild(d); });
+      d.textContent = h.nama + (h.varian ? ' / ' + h.varian : '') + '  ·  stok ' + (h.stok == null ? '-' : h.stok);
+      if (h.item){ const u = document.createElement('button'); u.type = 'button'; u.className = 'tombol kecil ubah-hasil';
+        u.dataset.bukaBarang = h.item; u.textContent = 'Ubah'; u.title = 'Buka barang ini: tambah varian, ubah harga'; d.prepend(u); }
+      wadah.appendChild(d); });
   }
   kotak.addEventListener('input', () => {
     clearTimeout(t); t = setTimeout(async () => {
@@ -154,7 +163,8 @@
     }, 200);
   });
   wadah.addEventListener('mousedown', e => e.preventDefault());
-  wadah.addEventListener('click', e => { const d = e.target.closest('[data-i]'); if (d) masuk(hasil[d.dataset.i]);
+  wadah.addEventListener('click', e => { if (e.target.closest('[data-buka-barang]')) return;
+    const d = e.target.closest('[data-i]'); if (d) masuk(hasil[d.dataset.i]);
     if (e.target.closest('[data-baru]')) barangBaru(); });
   kotak.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== kotak) wadah.innerHTML = ''; }, 150));
   function barangBaru(){
@@ -210,11 +220,94 @@
     if (kosong >= 0){ e.preventDefault(); kabar(baris[kosong].nama + ': jumlah belum diisi.', true);
       tb.querySelector('[data-i="' + kosong + '"][data-k="qty"]').focus(); return; }
     document.getElementById('po-json').value = JSON.stringify(baris.map(r => ({varian_id: r.varian_id, qty: r.qty, harga: r.harga,
-      jual: BOLEH ? r.jual : '', floor: BOLEH && !r.kunci ? r.floor : ''})));
-    kotor = false;
+      jual: BOLEH && r.jual !== r._jual0 ? r.jual : '', floor: BOLEH && !r.kunci && r.floor !== r._floor0 ? r.floor : ''})));
+    kotor = false; buangDraf();
   });
-  window.addEventListener('beforeunload', e => { if (kotor){ e.preventDefault(); e.returnValue = ''; } });
+  // Foto yang dipilih tidak bisa ikut draf, jadi hanya itu yang diperingatkan saat halaman ditinggal.
+  window.addEventListener('beforeunload', e => { if (kotor && isiFoto.files.length){ e.preventDefault(); e.returnValue = ''; } });
+
+  // ---------- draf (3 Des 2026): isian disimpan di browser ini, dipulihkan saat halaman dibuka lagi ----------
+  const KUNCI = 'po-draf:{% if po %}{{ po.id }}{% else %}baru:{{ toko_aktif.id }}{% endif %}';
+  const kepala = () => Object.fromEntries(['supplier', 'tanggal_pesan', 'penerima', 'catatan'].map(n => [n, form.elements[n].value]));
+  let drafT = null;
+  function simpanDraf(){ clearTimeout(drafT); drafT = setTimeout(() => { if (!kotor) return;
+    try { localStorage.setItem(KUNCI, JSON.stringify({baris, kepala: kepala(), waktu: Date.now()})); } catch (e) {} }, 400); }
+  function buangDraf(){ clearTimeout(drafT); try { localStorage.removeItem(KUNCI); } catch (e) {} }
+  form.addEventListener('input', simpanDraf); form.addEventListener('change', simpanDraf); tb.addEventListener('click', simpanDraf);
+  function pulihkanDraf(){
+    if (kotor) return;   // halaman dibuka ulang dengan isian dari server (gagal simpan): itu yang dipakai
+    let d = null; try { d = JSON.parse(localStorage.getItem(KUNCI) || 'null'); } catch (e) {}
+    if (!d || !Array.isArray(d.baris)) return;
+    const sama = JSON.stringify(d.baris.map(r => [r.varian_id, r.qty, r.harga, r.jual, r.floor])) === JSON.stringify(baris.map(r => [r.varian_id, r.qty, r.harga, r.jual, r.floor]))
+      && Object.entries(d.kepala || {}).every(([k, v]) => form.elements[k].value === v);
+    if (sama){ buangDraf(); return; }
+    baris = d.baris; kotor = true;
+    Object.entries(d.kepala || {}).forEach(([k, v]) => { const el = form.elements[k]; if (el && v !== undefined){ el.value = v; el.dispatchEvent(new Event('change', {bubbles: true})); } });
+    const w = new Date(d.waktu || Date.now());
+    document.getElementById('po-draf-waktu').textContent = ' (' + w.toLocaleDateString('id-ID', {day: 'numeric', month: 'short'}) + ' ' + w.toLocaleTimeString('id-ID', {hour: '2-digit', minute: '2-digit'}) + ')';
+    document.getElementById('po-draf').hidden = false;
+  }
+  document.getElementById('po-draf-buang').addEventListener('click', () => { buangDraf(); kotor = false; location.reload(); });
+
+  // ---------- panel barang: tambah varian / ubah barang tanpa meninggalkan pesanan ----------
+  const laciB = document.getElementById('po-laci'), latarB = document.getElementById('po-laci-latar');
+  const DASAR = "{% url 'master:barang' %}item/";
+  let idLaci = null;
+  async function bukaBarang(id, opsi = {}){
+    idLaci = id; wadah.innerHTML = '';
+    if (!opsi.diam){ laciB.hidden = false; latarB.hidden = false; laciB.innerHTML = '<p class="redup">Memuat...</p>'; }
+    const gulir = laciB.scrollTop;
+    try { const r = await fetch(DASAR + id + '/panel/?kembali=' + encodeURIComponent(location.pathname)); if (!r.ok) throw 0;
+      laciB.innerHTML = await r.text(); laciB.scrollTop = opsi.diam ? gulir : 0;
+      (opsi.pesan || []).forEach(p => { const k = document.createElement('div'); k.className = 'pesan ' + p.jenis; k.textContent = p.teks; laciB.prepend(k); });
+      if (opsi.fokus) laciB.querySelector(opsi.fokus)?.focus();
+    } catch (x) { laciB.innerHTML = '<p class="pesan error">Barang tidak bisa dimuat.</p>'; }
+  }
+  async function tutupBarang(){
+    const tadi = idLaci; laciB.hidden = true; latarB.hidden = true; laciB.innerHTML = ''; idLaci = null;
+    if (!tadi) return;
+    // Harga jual/floor mungkin diganti di panel: baris yang belum diubah di sini ikut angka terbaru.
+    const r = baris.find(x => String(x.item) === String(tadi));
+    if (r){ try { const d = await (await fetch(URL_CARI + '?q=' + encodeURIComponent(r.nama))).json();
+      d.hasil.forEach(h => baris.forEach(x => { if (x.varian_id !== h.id) return;
+        const j = h.jual ? ribuan(h.jual) : '', f = h.floor ? ribuan(h.floor) : '';
+        if (x.jual === x._jual0){ x.jual = x._jual0 = j; } if (x.floor === x._floor0){ x.floor = x._floor0 = f; } }));
+      gambar(); } catch (e) {} }
+    if (kotak.value.trim()) kotak.dispatchEvent(new Event('input'));
+    kotak.focus();
+  }
+  document.addEventListener('click', e => { const b = e.target.closest('[data-buka-barang]'); if (b){ e.preventDefault(); bukaBarang(b.dataset.bukaBarang); } });
+  latarB.addEventListener('click', tutupBarang);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !laciB.hidden){ e.preventDefault(); tutupBarang(); } });
+  laciB.addEventListener('click', e => { if (e.target.closest('[data-tutup-laci],[data-tutup-panel],.tutup-panel')){ e.preventDefault(); tutupBarang(); } });
+  window.addEventListener('submit', async e => {
+    const f = e.target;
+    if (e.defaultPrevented || !idLaci || !(laciB.contains(f) || (f.id && laciB.querySelector('[form="' + f.id + '"]')))) return;
+    if ((f.getAttribute('method') || '').toLowerCase() !== 'post') return;
+    e.preventDefault();
+    const data = new FormData(f);
+    if (e.submitter && e.submitter.name) data.append(e.submitter.name, e.submitter.value);
+    laciB.querySelectorAll('.uang-varian').forEach(i => { if (i.form === f) data.set(i.name, String(i.value || '').replace(/\D/g, '')); });
+    if (e.submitter) e.submitter.disabled = true;
+    try { const d = await (await fetch(f.action, {method: 'POST', body: data, headers: {'X-Panel': '1'}})).json();
+      if (d.hilang){ tutupBarang(); kabar((d.pesan[0] || {}).teks || 'Barang dihapus.', false); return; }
+      await bukaBarang(idLaci, {diam: true, pesan: d.pesan, fokus: d.aksi === 'tambah_varian' && d.ok ? '.varian-baru input' : null});
+    } catch (err) { kabar('Gagal menyimpan. Periksa koneksi lalu coba lagi.', true); if (e.submitter) e.submitter.disabled = false; }
+  }, true);
+
+  // ---------- supplier baru dari panel samping: lewat fetch, halaman tidak ditinggal ----------
+  // Didengar di document: panel supplier ada di bawah skrip ini.
+  document.addEventListener('submit', async e => {
+    const laciS = e.target.closest('#laci-supplier form'); if (!laciS) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    const data = new FormData(laciS); data.delete('kembali'); data.delete('lanjut');
+    try { const d = await (await fetch(laciS.action, {method: 'POST', body: data, headers: {'X-Panel': '1'}})).json();
+      if (!d.ok){ kabar(d.pesan, true); return; }
+      const sel = form.elements.supplier, o = new Option(d.nama, d.id, true, true); sel.add(o); sel.value = String(d.id);
+      sel.dispatchEvent(new Event('change', {bubbles: true})); laciS.reset(); tutupLaci(); kabar(d.pesan, false); simpanDraf(); kotak.focus();
+    } catch (err) { kabar('Gagal menyimpan supplier. Periksa koneksi lalu coba lagi.', true); }
+  }, true);
   // ribuan() & kabar() dari base.html baru ada setelah isi halaman, jadi gambar setelah halaman siap.
-  document.addEventListener('DOMContentLoaded', gambar);
+  document.addEventListener('DOMContentLoaded', () => { pulihkanDraf(); gambar(); });
 })();
 </script>
