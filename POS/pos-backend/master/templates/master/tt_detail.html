@@ -1,0 +1,70 @@
+{% extends "master/base.html" %}{% load master_tags %}
+{% block judul %}TT {{ tt.nomor|default:tt.id }}{% endblock %}
+{% block isi %}
+<style>.st{display:inline-block;font-size:13px;padding:3px 10px;border-radius:999px;background:var(--netral);color:var(--redup)}
+.st.baik{background:var(--baik-lembut);color:var(--baik)}.st.bahaya{background:var(--bahaya-lembut);color:var(--bahaya)}
+.foto-kecil{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.foto-kecil a{width:56px;height:56px;border-radius:8px;border:1px solid var(--garis-kuat);overflow:hidden;display:grid;place-items:center;font-size:12px;font-weight:600;background:#fff}
+.foto-kecil img{width:100%;height:100%;object-fit:cover}
+#lihat{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:90;display:grid;place-items:center;cursor:zoom-out}#lihat[hidden]{display:none}#lihat img{max-width:94vw;max-height:92vh;background:#fff;border-radius:6px}</style>
+<p class="kecil"><a href="{% url 'master:supplier_nota_semua' %}">Nota supplier</a> / <a href="{% url 'master:supplier_nota' tt.supplier.id %}">{{ tt.supplier.nama }}</a> /</p>
+<h2>Tanda terima {{ tt.nomor|default:"(tanpa nomor)" }} · {{ tt.supplier.nama }}</h2>
+<p class="sub">Diterima {{ tt.tanggal|date:"d M Y" }} oleh {{ tt.dibuat_oleh }}{% if tt.tanggal_tagih %} · tagih {{ tt.tanggal_tagih|date:"d M Y" }}{% endif %}{% if tt.catatan %} · {{ tt.catatan }}{% endif %}
+  · {% if tt.status == 'lunas' %}<span class="st baik">Lunas {{ tt.tanggal_bayar|date:"d M Y" }} · {{ tt.dibayar_oleh }}</span>{% elif tt.status == 'batal' %}<span class="st">Batal</span>{% else %}<span class="st bahaya">Belum dibayar</span>{% endif %}</p>
+
+<div class="kisi" style="margin-bottom:16px">
+  <div class="kartu"><div class="redup kecil">Total di lembar TT</div><div style="font-size:24px;font-weight:600">{% if tt.total_tt is not None %}{{ tt.total_tt|rupiah }}{% else %}<span class="redup">belum diisi</span>{% endif %}</div></div>
+  <div class="kartu"><div class="redup kecil">{% if tt.status == 'belum' %}Harus dibayar (hitungan kita){% else %}Nilai faktur{% endif %}</div><div style="font-size:24px;font-weight:600">{% if tt.status == 'belum' %}{{ h.sisa|rupiah }}{% else %}{{ h.total|rupiah }}{% endif %}</div><div class="kecil redup">{{ h.daftar|length }} faktur</div></div>
+  {% if h.selisih is not None %}<div class="kartu"><div class="redup kecil">Selisih</div><div style="font-size:24px;font-weight:600;color:{% if h.selisih == 0 %}var(--baik){% else %}var(--bahaya){% endif %}">{% if h.selisih == 0 %}Cocok{% else %}{{ h.selisih|rupiah }}{% endif %}</div>
+    {% if h.selisih %}<div class="kecil redup">{% if h.selisih > 0 %}TT lebih besar: ada faktur yang belum kita catat / belum dimasukkan?{% else %}TT lebih kecil: ada faktur yang tidak ada di lembar TT, atau retur sudah dipotong?{% endif %}</div>{% endif %}</div>{% endif %}
+</div>
+
+<div class="gulir"><table>
+  <tr><th>Faktur</th><th>Tanggal</th><th class="angka">Nilai</th><th class="angka">Sisa</th><th></th></tr>
+  {% for n in h.daftar %}{% if n.jenis == 'po' %}{% url 'master:pembelian_detail' n.id as alamat %}{% else %}{% url 'master:faktur_detail' n.id as alamat %}{% endif %}
+  <tr><td><a href="{{ alamat }}"><b>{{ n.nomor }}</b></a>{% if n.sub %}<div class="kecil redup">{{ n.sub }}</div>{% endif %}</td>
+    <td>{% if n.tanggal %}{{ n.tanggal|date:"d M Y" }}{% endif %}</td>
+    <td class="angka">{{ n.nilai|ribuan }}</td>
+    <td class="angka">{% if n.sisa > 0 %}<b>{{ n.sisa|ribuan }}</b>{% else %}<span class="st baik">lunas</span>{% endif %}</td>
+    <td>{% if tt.status == 'belum' %}<form method="post" style="margin:0">{% csrf_token %}<input type="hidden" name="aksi" value="keluarkan"><input type="hidden" name="nota" value="{{ n.jenis }}:{{ n.id }}"><button class="tombol kecil" type="submit" title="Tidak ada di lembar TT">Keluarkan</button></form>{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="5" class="redup" style="padding:20px;text-align:center">Tidak ada faktur.</td></tr>{% endfor %}
+</table></div>
+
+{% if tt.status == 'belum' and lain %}
+<form method="post" class="baris" style="margin-top:12px">{% csrf_token %}<input type="hidden" name="aksi" value="tambahkan">
+  <div style="flex:1;min-width:260px"><label>Tambah faktur yang ada di lembar TT</label><select name="nota" data-cari="Ketik nomor faktur">{% for x in lain %}<option value="{{ x.jenis }}:{{ x.id }}">{{ x.nomor }} · {{ x.tanggal|date:"d M Y" }} · sisa {{ x.sisa|ribuan }}</option>{% endfor %}</select></div>
+  <div><button class="tombol" type="submit">Tambahkan</button></div></form>
+{% endif %}
+
+<h3>Foto lembar TT</h3>
+<div class="foto-kecil" id="foto-tt">{% for x in foto %}<a href="{% url 'master:tt_foto' x.id %}" target="_blank" {% if x.content_type != 'application/pdf' %}data-lihat{% endif %}>{% if x.content_type == 'application/pdf' %}PDF{% else %}<img src="{% url 'master:tt_foto' x.id %}" alt="Foto TT">{% endif %}</a>{% empty %}<span class="redup">Belum ada foto.</span>{% endfor %}
+  <form method="post" enctype="multipart/form-data" style="margin:0">{% csrf_token %}<input type="hidden" name="aksi" value="foto"><label class="tombol kecil" style="margin:0">+ Foto<input type="file" name="foto" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden onchange="this.form.submit()"></label></form></div>
+
+{% if tt.status == 'belum' %}
+<h3>Bayar TT</h3>
+<form method="post" class="kartu baris" data-tanya="Bayar {{ h.sisa|rupiah }} untuk {{ h.daftar|length }} faktur di TT ini? Semua faktur jadi lunas.">{% csrf_token %}<input type="hidden" name="aksi" value="bayar">
+  <div><label>Tanggal bayar</label><input type="date" name="tanggal" value="{{ hari_ini|date:'Y-m-d' }}" required></div>
+  <div><label>Cara bayar</label><select name="cara">{% for k, l in cara_bayar %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+  <div style="flex:1;min-width:200px"><label>Catatan</label><input type="text" name="catatan" placeholder="mis. no. giro / bukti transfer"></div>
+  <div><button class="tombol utama" type="submit">Bayar {{ h.sisa|rupiah }}</button></div>
+</form>
+{% if h.selisih %}<p class="kecil" style="color:var(--bahaya)">Total di lembar TT beda {{ h.selisih|rupiah }} dari hitungan kita. Yang dibayar adalah hitungan kita (sisa tiap faktur). Cek dulu sebelum bayar.</p>{% endif %}
+
+<details class="lipat"><summary>Ubah data TT</summary>
+<form method="post" class="kartu kisi">{% csrf_token %}<input type="hidden" name="aksi" value="ubah">
+  <div><label>Nomor TT</label><input type="text" name="nomor" value="{{ tt.nomor }}"></div>
+  <div><label>Total di lembar TT</label><input type="text" name="total_tt" value="{% if tt.total_tt is not None %}{{ tt.total_tt|ribuan }}{% endif %}" inputmode="numeric"></div>
+  <div><label>Tanggal TT</label><input type="date" name="tanggal" value="{{ tt.tanggal|date:'Y-m-d' }}" required></div>
+  <div><label>Tanggal tagih</label><input type="date" name="tanggal_tagih" value="{% if tt.tanggal_tagih %}{{ tt.tanggal_tagih|date:'Y-m-d' }}{% endif %}"></div>
+  <div><label>Catatan</label><input type="text" name="catatan" value="{{ tt.catatan }}"></div>
+  <div style="align-self:end"><button class="tombol" type="submit">Simpan</button></div>
+</form></details>
+<details class="lipat" style="margin-top:20px"><summary class="kecil" style="color:var(--bahaya)">Batalkan TT</summary>
+<form method="post" data-tanya="Batalkan TT ini? Faktur di dalamnya tetap belum dibayar dan bisa masuk TT lain.">{% csrf_token %}<input type="hidden" name="aksi" value="batal"><button class="tombol bahaya" type="submit">Batalkan TT</button></form></details>
+{% endif %}
+<div id="lihat" hidden><img alt="Foto TT"></div>
+<script>
+(() => { const l = document.getElementById('lihat');
+  document.getElementById('foto-tt').addEventListener('click', e => { const a = e.target.closest('[data-lihat]'); if (!a) return; e.preventDefault(); l.querySelector('img').src = a.href; l.hidden = false; });
+  l.addEventListener('click', () => l.hidden = true); document.addEventListener('keydown', e => { if (e.key === 'Escape') l.hidden = true; }); })();
+</script>
+{% endblock %}

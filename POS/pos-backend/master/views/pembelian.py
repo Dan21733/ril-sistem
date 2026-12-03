@@ -110,6 +110,91 @@ def _sesudah_simpan(request, po):
 
 
 @perlu("pembelian")
+def supplier_nota(request, supplier_id=None):
+    """Semua nota satu supplier (atau semua supplier): PO + faktur catat langsung, per status (3 Des 2026)."""
+    from master.layanan import supplier as svc_sup
+    sup = get_object_or_404(Supplier, pk=supplier_id) if supplier_id else None
+    if sup is None and (request.GET.get("supplier") or "").isdigit():
+        return redirect("master:supplier_nota", supplier_id=int(request.GET["supplier"]))
+    cari = request.GET.get("q") or ""
+    semua = svc_sup.nota(supplier=sup, saring=lambda qs: saring_toko(qs, request), cari=cari)
+    status = request.GET.get("status") or ""
+    daftar = svc_sup.saring_status(semua, status)
+    from master.layanan import tt as svc_tt
+    return render(request, "master/supplier_nota.html", {
+        "tt_buka": svc_tt.terbuka(sup, saring=lambda qs: saring_toko(qs, request)), "hari_ini": timezone.localdate(),
+        "menu": "supplier_nota", "sup": sup, "daftar": daftar[:300], "lebih": max(len(daftar) - 300, 0),
+        "ringkas": svc_sup.ringkas(semua), "status": status, "cari": cari, "pilihan_status": svc_sup.STATUS_NOTA,
+        "daftar_supplier": Supplier.objects.filter(aktif=True),
+    })
+
+
+@perlu("pembelian")
+def tt_baru(request, supplier_id):
+    """Buat tanda terima (TT) dari faktur yang dicentang di Nota per supplier."""
+    from master.layanan import tt as svc_tt
+    from master.layanan.toko import toko_aktif
+    sup = get_object_or_404(Supplier, pk=supplier_id)
+    if request.method != "POST":
+        return redirect("master:supplier_nota", supplier_id=sup.id)
+    try:
+        tt = svc_tt.buat(request.user, sup, request.POST, request.FILES.getlist("foto"), toko=toko_aktif(request))
+    except Tolak as tolak:
+        messages.error(request, str(tolak))
+        return redirect("master:supplier_nota", supplier_id=sup.id)
+    messages.success(request, f"TT {tt.nomor or ''} dibuat.".replace("  ", " "))
+    return redirect("master:tt_detail", tt_id=tt.id)
+
+
+@perlu("pembelian")
+def tt_detail(request, tt_id):
+    from master.layanan import supplier as svc_sup
+    from master.layanan import tt as svc_tt
+    from master.models import TandaTerima
+    tt = get_object_or_404(TandaTerima.objects.select_related("supplier"), pk=tt_id)
+    if request.method == "POST":
+        aksi = request.POST.get("aksi")
+        try:
+            if aksi == "bayar":
+                n = svc_tt.bayar(request.user, tt, tanggal=request.POST.get("tanggal"), cara=request.POST.get("cara"),
+                                 catatan=request.POST.get("catatan"))
+                messages.success(request, f"TT dibayar Rp{n:,}. Semua faktur di dalamnya lunas.".replace(",", "."))
+            elif aksi == "keluarkan":
+                svc_tt.keluarkan(request.user, tt, request.POST.get("nota"))
+                messages.info(request, "Faktur dikeluarkan dari TT.")
+            elif aksi == "tambahkan":
+                svc_tt.tambahkan(request.user, tt, request.POST.get("nota"))
+                messages.success(request, "Faktur ditambahkan ke TT.")
+            elif aksi == "ubah":
+                svc_tt.ubah(request.user, tt, request.POST)
+                messages.success(request, "Tersimpan.")
+            elif aksi == "foto":
+                svc_tt.tambah_foto(request.user, tt, request.FILES.getlist("foto"))
+                messages.success(request, "Foto ditambahkan.")
+            elif aksi == "batal":
+                svc_tt.batal(request.user, tt)
+                messages.info(request, "TT dibatalkan. Faktur di dalamnya kembali belum masuk TT.")
+        except Tolak as tolak:
+            messages.error(request, str(tolak))
+        return redirect("master:tt_detail", tt_id=tt.id)
+    lain = [x for x in svc_sup.nota(supplier=tt.supplier) if x["bisa_tt"]] if tt.status == "belum" else []
+    return render(request, "master/tt_detail.html", {
+        "menu": "supplier_nota", "tt": tt, "h": svc_tt.hitung(tt), "lain": lain, "foto": list(tt.foto.all()),
+        "cara_bayar": Pembayaran.CARA, "hari_ini": timezone.localdate()})
+
+
+@perlu("pembelian")
+def tt_foto(request, foto_id):
+    from django.core.files.storage import default_storage
+    from django.http import FileResponse, Http404
+    from master.models import FotoTT
+    berkas = get_object_or_404(FotoTT, pk=foto_id)
+    if not default_storage.exists(berkas.object_key):
+        raise Http404("Berkas foto tidak ada di server ini.")
+    return FileResponse(default_storage.open(berkas.object_key, "rb"), content_type=berkas.content_type)
+
+
+@perlu("pembelian")
 def baru(request):
     """Pesanan baru = halaman pesanan yang sama dengan PO yang belum datang (3 Des 2026).
     PO baru dibuat saat disimpan, jadi tidak ada draf kosong."""

@@ -58,3 +58,101 @@ def cari_persis(nama):
 def q_cari(kata, awalan=""):
     """Q untuk mencari supplier berdasarkan nama atau alias (awalan mis. 'supplier__')."""
     return Q(**{f"{awalan}nama__icontains": kata}) | Q(**{f"{awalan}alias__icontains": kata})
+
+
+# ---------------------------------------------------------------------------
+# Nota per supplier (3 Des 2026): PO dan faktur catat langsung dalam satu daftar,
+# supaya gampang mencari semua nota satu perusahaan.
+# ---------------------------------------------------------------------------
+
+STATUS_NOTA = [
+    ("dipesan", "Dipesan"),
+    ("datang", "Datang, tunggu ACC"),
+    ("belum_bayar", "Belum bayar"),
+    ("lunas", "Lunas"),
+    ("batal", "Batal"),
+]
+
+
+def _status_po(p):
+    if p.status == "dibuat":
+        return "dipesan"
+    if p.status == "menunggu":
+        return "datang"
+    if p.status == "batal":
+        return "batal"
+    return "lunas" if p.sisa <= 0 else "belum_bayar"
+
+
+def nota(*, supplier=None, saring=None, cari=""):
+    """Semua nota supplier, terbaru dulu: [dict(jenis, id, nomor, sub, tanggal, supplier, status, label,
+    total, sisa, jatuh_tempo, terlambat, foto)].
+
+    jenis "po" = pembelian lewat pesanan, "faktur" = faktur yang dicatat langsung.
+    `saring(qs)` membatasi ke toko yang sedang dibuka (lihat layanan.toko.saring).
+    Total PO yang belum datang = perkiraan dari jumlah pesan x harga.
+    """
+    from django.db.models import Count, F, Sum
+    from django.utils import timezone
+    from master.models import FakturManual, Pembelian
+    hari_ini = timezone.localdate()
+    label = dict(STATUS_NOTA)
+    po = Pembelian.objects.select_related("supplier", "tt")
+    fk = FakturManual.objects.select_related("supplier", "tt")
+    if supplier is not None:
+        po, fk = po.filter(supplier=supplier), fk.filter(supplier=supplier)
+    if saring:
+        po, fk = saring(po), saring(fk)
+    cari = rapikan_teks(cari)
+    if cari:
+        qp = Q(nomor__icontains=cari) | Q(nomor_faktur__icontains=cari) | Q(catatan__icontains=cari) | q_cari(cari, "supplier__")
+        qf = Q(nomor_faktur__icontains=cari) | Q(keterangan__icontains=cari) | Q(catatan__icontains=cari) | q_cari(cari, "supplier__")
+        po, fk = po.filter(qp), fk.filter(qf)
+    from django.db.models.functions import Coalesce
+    perkiraan = dict(Pembelian.objects.filter(pk__in=po.filter(status__in=("dibuat", "menunggu")).values("pk")).annotate(
+        n=Sum(Coalesce(F("baris__jumlah_terima"), F("baris__jumlah_pesan")) * F("baris__harga"))).values_list("pk", "n"))
+    foto_po = dict(po.annotate(n=Count("foto")).values_list("pk", "n"))
+    foto_fk = dict(fk.annotate(n=Count("foto")).values_list("pk", "n"))
+    hasil = []
+    for p in po:
+        st = _status_po(p)
+        total = (perkiraan.get(p.pk) or 0) if st in ("dipesan", "datang") else p.total - p.diretur
+        sisa = p.sisa if st in ("belum_bayar", "lunas") else 0
+        hasil.append({
+            "jenis": "po", "id": p.pk, "nomor": p.nomor_faktur or p.nomor, "sub": p.nomor if p.nomor_faktur else "",
+            "tanggal": p.tanggal_faktur or p.tanggal_terima or p.tanggal_pesan, "supplier": p.supplier,
+            "status": st, "label": label[st], "total": total, "sisa": max(sisa, 0), "jatuh_tempo": p.jatuh_tempo,
+            "terlambat": bool(st == "belum_bayar" and p.jatuh_tempo and p.jatuh_tempo < hari_ini),
+            "foto": foto_po.get(p.pk, 0), "perkiraan": st in ("dipesan", "datang"),
+            "tt": p.tt if p.tt_id and p.tt.status != "batal" else None,
+            "bisa_tt": st == "belum_bayar" and not (p.tt_id and p.tt.status == "belum"),
+        })
+    for f in fk:
+        st = "lunas" if f.lunas else "belum_bayar"
+        hasil.append({
+            "jenis": "faktur", "id": f.pk, "nomor": f.nomor_faktur, "sub": "catat langsung",
+            "tanggal": f.tanggal_faktur, "supplier": f.supplier, "status": st, "label": label[st],
+            "total": f.total, "sisa": max(f.sisa, 0), "jatuh_tempo": f.jatuh_tempo,
+            "terlambat": bool(st == "belum_bayar" and f.jatuh_tempo and f.jatuh_tempo < hari_ini),
+            "foto": foto_fk.get(f.pk, 0), "perkiraan": False,
+            "tt": f.tt if f.tt_id and f.tt.status != "batal" else None,
+            "bisa_tt": st == "belum_bayar" and not (f.tt_id and f.tt.status == "belum"),
+        })
+    hasil.sort(key=lambda x: (x["tanggal"], x["id"]), reverse=True)
+    return hasil
+
+
+def ringkas(daftar):
+    """Jumlah per status + total hutang dari hasil nota()."""
+    n = {k: 0 for k, _ in STATUS_NOTA}
+    for x in daftar:
+        n[x["status"]] += 1
+    hutang = sum(x["sisa"] for x in daftar if x["status"] == "belum_bayar")
+    return {"n": n, "semua": len(daftar) - n["batal"], "hutang": hutang,
+            "terlambat": sum(1 for x in daftar if x["terlambat"])}
+
+
+def saring_status(daftar, status):
+    if status in dict(STATUS_NOTA):
+        return [x for x in daftar if x["status"] == status]
+    return [x for x in daftar if x["status"] != "batal"]

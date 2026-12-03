@@ -1049,6 +1049,132 @@ def po_detail(request, po_id):
         "rincian": svc.rincian_pic(p) if p.status == "dibuat" else []})
 
 
+def _saring_hp(request):
+    """Batas toko untuk daftar nota supplier di HP: toko yang dibuka, atau semua kalau beranda "Semua toko"."""
+    from master.layanan.toko import saring
+    _, semua = _toko_hp(request)
+    return None if semua else (lambda qs: saring(qs, request))
+
+
+@perlu_hp("pembelian")
+def supplier(request):
+    """Daftar supplier + hutang masing-masing; buka satu supplier untuk lihat semua notanya (3 Des 2026)."""
+    from master.layanan import supplier as svc_sup
+    from master.models import Supplier
+    semua = svc_sup.nota(saring=_saring_hp(request))
+    per = {}
+    for x in semua:
+        r = per.setdefault(x["supplier"].pk, {"hutang": 0, "belum": 0, "dipesan": 0, "terakhir": None})
+        if x["status"] == "belum_bayar":
+            r["hutang"] += x["sisa"]; r["belum"] += 1
+        if x["status"] in ("dipesan", "datang"):
+            r["dipesan"] += 1
+        r["terakhir"] = max(r["terakhir"] or x["tanggal"], x["tanggal"])
+    daftar = []
+    for s in Supplier.objects.filter(aktif=True):
+        s.info = per.get(s.pk, {"hutang": 0, "belum": 0, "dipesan": 0, "terakhir": None})
+        daftar.append(s)
+    daftar.sort(key=lambda s: (-s.info["hutang"], -(s.info["terakhir"].toordinal() if s.info["terakhir"] else 0), s.nama.lower()))
+    return _tampil(request, "hp/supplier.html", {"tab": "", "daftar": daftar, "ringkas": svc_sup.ringkas(semua)})
+
+
+@perlu_hp("pembelian")
+def supplier_nota(request, supplier_id=None):
+    from master.layanan import supplier as svc_sup
+    from master.models import Supplier
+    sup = get_object_or_404(Supplier, pk=supplier_id) if supplier_id else None
+    cari = request.GET.get("q") or ""
+    semua = svc_sup.nota(supplier=sup, saring=_saring_hp(request), cari=cari)
+    status = request.GET.get("status") or ""
+    daftar = svc_sup.saring_status(semua, status)
+    from master.layanan import tt as svc_tt
+    return _tampil(request, "hp/supplier_nota.html", {
+        "tt_buka": svc_tt.terbuka(sup, saring=_saring_hp(request)), "hari_ini": timezone.localdate(),
+        "tab": "", "sup": sup, "daftar": daftar[:200], "lebih": max(len(daftar) - 200, 0), "cari": cari,
+        "status": status, "ringkas": svc_sup.ringkas(semua), "pilihan_status": svc_sup.STATUS_NOTA})
+
+
+@perlu_hp("pembelian")
+def nota_supplier(request, jenis, nota_id):
+    """Satu nota supplier (PO atau faktur catat langsung): isi, status, foto. Foto bisa ditambah kapan saja,
+    termasuk yang sudah lunas."""
+    from master.layanan import faktur as svc_faktur
+    from master.layanan import pembelian as svc_po
+    from master.layanan import supplier as svc_sup
+    from master.models import FakturManual, Pembelian
+    if jenis == "po":
+        n = get_object_or_404(Pembelian.objects.select_related("supplier"), pk=nota_id)
+    else:
+        n = get_object_or_404(FakturManual.objects.select_related("supplier"), pk=nota_id)
+    if request.method == "POST":
+        berkas = request.FILES.getlist("foto")
+        try:
+            if not berkas:
+                raise Tolak("Pilih foto dulu.")
+            if jenis == "po":
+                svc_po.tambah_foto(request.user, n, berkas)
+            else:
+                svc_faktur.tambah_foto(request.user, n, berkas)
+        except Tolak as e:
+            return _jawab(False, str(e), 400)
+        return _jawab(pesan=f"{len(berkas)} foto ditambahkan.")
+    st = svc_sup._status_po(n) if jenis == "po" else ("lunas" if n.lunas else "belum_bayar")
+    isi = {"tab": "", "jenis": jenis, "n": n, "status": st, "label": dict(svc_sup.STATUS_NOTA)[st],
+           "foto": list(n.foto.all()), "hari_ini": timezone.localdate()}
+    if jenis == "po":
+        hasil = svc_po.hitung(n)
+        isi.update({"baris": hasil["baris"], "total": (sum(h["jumlah"] for h in hasil["baris"]) if st in ("dipesan", "datang") else n.total - n.diretur),
+                    "sisa": max(n.sisa, 0) if st in ("belum_bayar", "lunas") else 0,
+                    "pembayaran": list(n.pembayaran.all()) if n.status == "diterima" else []})
+    else:
+        isi.update({"total": n.total, "sisa": max(n.sisa, 0), "pembayaran": list(n.pembayaran.all()) if hasattr(n, "pembayaran") else []})
+    return _tampil(request, "hp/nota_supplier.html", isi)
+
+
+@perlu_hp("pembelian")
+def tt_baru(request, supplier_id):
+    """Buat TT dari HP: centang faktur yang tertulis di lembar TT, isi total & foto (3 Des 2026)."""
+    from master.layanan import supplier as svc_sup
+    from master.layanan import tt as svc_tt
+    from master.layanan.toko import toko_aktif
+    from master.models import Supplier
+    sup = get_object_or_404(Supplier, pk=supplier_id)
+    if request.method == "POST":
+        try:
+            tt = svc_tt.buat(request.user, sup, request.POST, request.FILES.getlist("foto"), toko=toko_aktif(request))
+        except Tolak as e:
+            return _jawab(False, str(e), 400)
+        from django.urls import reverse
+        return _jawab(pesan="TT tersimpan.", ke=reverse("hp:tt_detail", args=[tt.id]))
+    daftar = [x for x in svc_sup.nota(supplier=sup, saring=_saring_hp(request)) if x["bisa_tt"]]
+    return _tampil(request, "hp/tt_baru.html", {"tab": "", "sup": sup, "daftar": daftar, "hari_ini": timezone.localdate()})
+
+
+@perlu_hp("pembelian")
+def tt_detail(request, tt_id):
+    from master.layanan import tt as svc_tt
+    from master.models import Pembayaran, TandaTerima
+    tt = get_object_or_404(TandaTerima.objects.select_related("supplier"), pk=tt_id)
+    if request.method == "POST":
+        aksi = request.POST.get("aksi")
+        try:
+            if aksi == "bayar":
+                n = svc_tt.bayar(request.user, tt, tanggal=request.POST.get("tanggal") or timezone.localdate().isoformat(),
+                                 cara=request.POST.get("cara"), catatan=request.POST.get("catatan"))
+                return _jawab(pesan=f"Dibayar Rp{n:,}. Semua faktur lunas.".replace(",", "."))
+            if aksi == "foto":
+                svc_tt.tambah_foto(request.user, tt, request.FILES.getlist("foto"))
+                return _jawab(pesan="Foto ditambahkan.")
+            if aksi == "keluarkan":
+                svc_tt.keluarkan(request.user, tt, request.POST.get("nota"))
+                return _jawab(pesan="Faktur dikeluarkan dari TT.")
+        except Tolak as e:
+            return _jawab(False, str(e), 400)
+        return _jawab(False, "Permintaan tidak dikenali.", 400)
+    return _tampil(request, "hp/tt_detail.html", {"tab": "", "tt": tt, "h": svc_tt.hitung(tt), "foto": list(tt.foto.all()),
+                                                  "cara_bayar": Pembayaran.CARA})
+
+
 @perlu_hp("piutang")
 def piutang(request):
     """Pesanan (termasuk COD), Titipan, Piutang & invoice: tiga halaman dari Menu (12 Nov 2026).

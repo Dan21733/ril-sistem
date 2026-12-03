@@ -1,0 +1,33 @@
+{% extends "hp/base.html" %}{% load master_tags %}
+{% block judul %}Supplier · DB Toko{% endblock %}
+{% block judul_kecil %}Supplier & faktur{% endblock %}
+{% block kiri %}<a href="{% url 'hp:menu' %}" data-kembali-akar>‹ Menu</a>{% endblock %}
+{% block isi %}
+<h1 class="judul-besar">Supplier & faktur</h1>
+<div class="ubin">
+  <div><a class="ubin-link" href="{% url 'hp:supplier_nota_semua' %}?status=belum_bayar"><div class="lbl">Hutang belum lunas</div><div class="angka">{{ ringkas.hutang|rupiah }}</div>
+    <div class="ket">{{ ringkas.n.belum_bayar }} nota{% if ringkas.terlambat %} · <span class="turun">{{ ringkas.terlambat }} lewat tempo</span>{% endif %}</div></a></div>
+  <div><a class="ubin-link" href="{% url 'hp:supplier_nota_semua' %}?status=dipesan"><div class="lbl">Dipesan / di jalan</div><div class="angka">{{ ringkas.n.dipesan }}</div>
+    <div class="ket">{{ ringkas.n.datang }} datang, tunggu ACC</div></a></div>
+</div>
+<div class="grup" style="margin-top:12px"><a class="sel panah" href="{% url 'hp:supplier_nota_semua' %}"><div class="utama"><div class="nama">Semua nota & faktur</div><div class="sub">Cari nomor faktur dari semua supplier</div></div></a></div>
+<div class="cari" style="margin:12px 0"><input type="search" id="cari-sup" placeholder="Cari supplier, mis. kuda" autocomplete="off" enterkeyhint="search"></div>
+<div class="grup" id="daftar-sup">
+  {% for s in daftar %}<a class="sel panah" href="{% url 'hp:supplier_nota' s.id %}" data-nama="{{ s.nama_lengkap|lower }}"><div class="utama"><div class="nama">{{ s.nama }}</div>
+    <div class="sub">{% if s.info.belum %}{{ s.info.belum }} belum bayar{% endif %}{% if s.info.belum and s.info.dipesan %} · {% endif %}{% if s.info.dipesan %}{{ s.info.dipesan }} dipesan{% endif %}{% if not s.info.belum and not s.info.dipesan %}{% if s.info.terakhir %}terakhir {{ s.info.terakhir|date:"d M Y" }}{% else %}belum ada nota{% endif %}{% endif %}</div></div>
+    {% if s.info.hutang %}<div class="nilai"><b style="color:var(--teks)">{{ s.info.hutang|rupiah }}</b></div>{% endif %}</a>
+  {% empty %}<div class="kosong">Belum ada supplier.</div>{% endfor %}
+  <div class="kosong" id="sup-kosong" hidden>Tidak ada yang cocok.</div>
+</div>
+<div style="height:16px"></div>
+<script>
+(() => {
+  const c = document.getElementById('cari-sup'), sel = [...document.querySelectorAll('#daftar-sup [data-nama]')];
+  c.addEventListener('input', () => {
+    const kata = c.value.toLowerCase().split(/\s+/).filter(Boolean); let ada = 0;
+    sel.forEach(a => { const ok = kata.every(k => a.dataset.nama.includes(k)); a.hidden = !ok; ada += ok; });
+    document.getElementById('sup-kosong').hidden = !!ada;
+  });
+})();
+</script>
+{% endblock %}

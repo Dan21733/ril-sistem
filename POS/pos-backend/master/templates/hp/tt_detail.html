@@ -1,0 +1,61 @@
+{% extends "hp/base.html" %}{% load master_tags %}
+{% block judul %}TT {{ tt.nomor|default:tt.id }} · DB Toko{% endblock %}
+{% block judul_kecil %}TT {{ tt.nomor|default:tt.id }}{% endblock %}
+{% block kiri %}<a href="{% url 'hp:supplier_nota' tt.supplier.id %}">‹ {{ tt.supplier.nama|truncatechars:18 }}</a>{% endblock %}
+{% block isi %}
+<style>.foto-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 16px}
+.foto-grid a{aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--isi);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--teks2)}
+.foto-grid img{width:100%;height:100%;object-fit:cover;display:block}
+#lihat{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:80;display:grid;place-items:center}#lihat[hidden]{display:none}#lihat img{max-width:100vw;max-height:100vh}</style>
+<h1 class="judul-besar">TT {{ tt.nomor|default:"(tanpa nomor)" }}</h1>
+<p class="anak-judul">{{ tt.supplier.nama }} · {{ tt.tanggal|date:"d M Y" }}{% if tt.tanggal_tagih %} · tagih {{ tt.tanggal_tagih|date:"d M Y" }}{% endif %}</p>
+<div class="ubin">
+  <div><div class="lbl">{% if tt.status == 'belum' %}Harus dibayar{% else %}Nilai faktur{% endif %}</div><div class="angka">{% if tt.status == 'belum' %}{{ h.sisa|rupiah }}{% else %}{{ h.total|rupiah }}{% endif %}</div><div class="ket">{{ h.daftar|length }} faktur</div></div>
+  <div><div class="lbl">Lembar TT</div><div class="angka{% if h.selisih %} turun{% endif %}">{% if tt.total_tt is not None %}{{ tt.total_tt|rupiah }}{% else %}-{% endif %}</div>
+    <div class="ket">{% if tt.status == 'lunas' %}lunas {{ tt.tanggal_bayar|date:"d M" }}{% elif tt.status == 'batal' %}batal{% elif h.selisih is None %}total belum diisi{% elif h.selisih == 0 %}cocok{% else %}selisih {{ h.selisih|rupiah }}{% endif %}</div></div>
+</div>
+
+<div class="kepala-grup"><h2>Faktur</h2></div>
+<div class="grup">{% for n in h.daftar %}<a class="sel panah" href="{% url 'hp:nota_supplier' n.jenis n.id %}"><div class="utama"><div class="nama">{{ n.nomor }}</div>
+  <div class="sub">{% if n.tanggal %}{{ n.tanggal|date:"d M Y" }}{% endif %}{% if n.sub %} · {{ n.sub }}{% endif %}</div></div>
+  <div class="nilai">{% if n.sisa %}<b style="color:var(--teks)">{{ n.sisa|rupiah }}</b>{% else %}<span class="lencana hijau">lunas</span>{% endif %}</div></a>
+  {% empty %}<div class="kosong">Tidak ada faktur.</div>{% endfor %}</div>
+
+<div class="kepala-grup"><h2>Foto lembar TT</h2><span class="redup kecil">{{ foto|length }}</span></div>
+<div class="grup">
+  {% if foto %}<div class="foto-grid">{% for x in foto %}{% url 'master:tt_foto' x.id as u %}{% if x.content_type == 'application/pdf' %}<a href="{{ u }}" target="_blank">PDF</a>{% else %}<a href="{{ u }}" data-lihat><img src="{{ u }}" alt="Foto TT" loading="lazy"></a>{% endif %}{% endfor %}</div>{% endif %}
+  <label class="sel" style="cursor:pointer"><div class="utama" style="color:var(--tint)">📷 Tambah foto</div><input type="file" id="foto" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden></label>
+</div>
+
+{% if tt.status == 'belum' %}
+<div class="kepala-grup"><h2>Bayar</h2></div>
+<div class="grup">
+  <label class="isian"><span>Cara</span><select id="cara">{% for k, l in cara_bayar %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></label>
+  <label class="isian"><span>Catatan</span><input id="catatan" placeholder="no. giro / transfer"></label>
+</div>
+<button class="tombol penuh" id="bayar" style="margin-top:10px">Bayar {{ h.sisa|rupiah }} sekarang</button>
+{% if h.selisih %}<p class="kecil turun" style="padding:8px 16px">Lembar TT beda {{ h.selisih|rupiah }} dari hitungan kita. Cek dulu sebelum bayar.</p>{% endif %}
+{% endif %}
+<div style="height:16px"></div>
+<div id="lihat" hidden><img alt="Foto TT"></div>
+<script>
+(() => {
+  const lihat = document.getElementById('lihat');
+  document.addEventListener('click', e => { const a = e.target.closest('[data-lihat]'); if (!a) return; e.preventDefault(); lihat.querySelector('img').src = a.href; lihat.hidden = false; });
+  lihat.addEventListener('click', () => { lihat.hidden = true; });
+  const foto = document.getElementById('foto');
+  foto.addEventListener('change', async () => {
+    if (!foto.files.length) return;
+    const d = new FormData(); d.append('aksi', 'foto'); [...foto.files].forEach(f => d.append('foto', f)); kabar('Mengirim foto...', false);
+    try { const r = await kirim(location.pathname, d, true); kabar(r.pesan, false); setTimeout(() => location.reload(), 600); } catch (err) { kabar(err.message, true); foto.value = ''; }
+  });
+  const b = document.getElementById('bayar');
+  if (b) b.addEventListener('click', async () => {
+    if (!confirm(b.textContent.trim() + '? Semua faktur di TT ini jadi lunas.')) return;
+    const d = new FormData(); d.append('aksi', 'bayar'); d.append('cara', document.getElementById('cara').value); d.append('catatan', document.getElementById('catatan').value);
+    b.disabled = true;
+    try { const r = await kirim(location.pathname, d, true); kabar(r.pesan, false); setTimeout(() => location.reload(), 700); } catch (err) { kabar(err.message, true); b.disabled = false; }
+  });
+})();
+</script>
+{% endblock %}

@@ -256,11 +256,12 @@ html[data-ukuran="110"] body{zoom:1.1}
       <a href="{% url 'master:rak' %}" class="{% if menu == 'rak' %}aktif{% endif %}">Rak</a>
     </div></details>
     {% if 'pembelian' in hak or 'kelola_supplier' in hak %}
-    <details{% if menu|dalam:"pembelian faktur hutang supplier" %} open{% endif %}><summary>Pembelian</summary><div class="isi-grup">
+    <details{% if menu|dalam:"pembelian faktur hutang supplier supplier_nota" %} open{% endif %}><summary>Pembelian</summary><div class="isi-grup">
       {% if 'pembelian' in hak %}
         <a href="{% url 'master:pembelian' %}" class="{% if menu == 'pembelian' %}aktif{% endif %}">Pembelian barang</a>
         <a href="{% url 'master:faktur' %}" class="{% if menu == 'faktur' %}aktif{% endif %}">Catat faktur saja</a>
         <a href="{% url 'master:hutang' %}" class="{% if menu == 'hutang' %}aktif{% endif %}">Hutang supplier</a>
+        <a href="{% url 'master:supplier_nota_semua' %}" class="{% if menu == 'supplier_nota' %}aktif{% endif %}">Nota per supplier</a>
       {% endif %}
       {% if 'kelola_supplier' in hak %}
         <a href="{% url 'master:supplier' %}" class="{% if menu == 'supplier' %}aktif{% endif %}">Supplier</a>

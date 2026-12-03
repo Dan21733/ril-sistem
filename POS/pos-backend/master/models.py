@@ -464,6 +464,8 @@ class Pembelian(models.Model):
     # True = penerima dipilih pemilik (atau sengaja dikosongkan); False = otomatis dari PIC barangnya.
     penerima_manual = models.BooleanField(default=False)
     lanjutan_dari = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="lanjutan")
+    # Tanda terima (TT) dari supplier yang merangkum faktur ini (3 Des 2026).
+    tt = models.ForeignKey("TandaTerima", null=True, blank=True, on_delete=models.SET_NULL, related_name="pembelian")
 
     # Dibekukan saat ACC
     acc_oleh = models.CharField(max_length=150, blank=True, default="")
@@ -580,6 +582,7 @@ class FakturManual(models.Model):
     catatan = models.TextField(blank=True, default="")
     dibuat_oleh = models.CharField(max_length=150, blank=True, default="")
     dibuat_waktu = models.DateTimeField(auto_now_add=True)
+    tt = models.ForeignKey("TandaTerima", null=True, blank=True, on_delete=models.SET_NULL, related_name="faktur")
 
     class Meta:
         db_table = "master_faktur_manual"
@@ -621,6 +624,46 @@ class BayarFaktur(models.Model):
     class Meta:
         db_table = "master_faktur_bayar"
         ordering = ["tanggal", "id"]
+
+
+class TandaTerima(models.Model):
+    """Tanda terima (TT) faktur dari supplier: satu lembar yang merangkum beberapa faktur belum bayar,
+    biasanya dibawa kolektor lalu dibayar sekaligus (3 Des 2026). Faktur terhubung lewat
+    Pembelian.tt dan FakturManual.tt."""
+
+    STATUS = [("belum", "Belum dibayar"), ("lunas", "Lunas"), ("batal", "Batal")]
+
+    supplier = models.ForeignKey(Supplier, on_delete=models.PROTECT, related_name="tt")
+    toko = models.ForeignKey(Toko, on_delete=models.PROTECT, related_name="tt", null=True, blank=True)
+    nomor = models.CharField(max_length=60, blank=True, default="")
+    tanggal = models.DateField()
+    tanggal_tagih = models.DateField(null=True, blank=True)
+    total_tt = models.BigIntegerField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS, default="belum", db_index=True)
+    catatan = models.TextField(blank=True, default="")
+    dibuat_oleh = models.CharField(max_length=150, blank=True, default="")
+    dibuat_waktu = models.DateTimeField(auto_now_add=True)
+    dibayar_oleh = models.CharField(max_length=150, blank=True, default="")
+    tanggal_bayar = models.DateField(null=True, blank=True)
+    cara_bayar = models.CharField(max_length=20, blank=True, default="")
+
+    class Meta:
+        db_table = "master_tanda_terima"
+        ordering = ["-tanggal", "-id"]
+
+
+class FotoTT(models.Model):
+    tt = models.ForeignKey(TandaTerima, on_delete=models.CASCADE, related_name="foto")
+    object_key = models.CharField(max_length=300, unique=True)
+    content_type = models.CharField(max_length=60)
+    nama_asli = models.CharField(max_length=200, blank=True, default="")
+    ukuran = models.IntegerField(default=0)
+    oleh = models.CharField(max_length=150, blank=True, default="")
+    waktu = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "master_tt_foto"
+        ordering = ["id"]
 
 
 class Retur(models.Model):

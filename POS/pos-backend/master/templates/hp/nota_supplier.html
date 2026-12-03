@@ -1,0 +1,75 @@
+{% extends "hp/base.html" %}{% load master_tags %}
+{% block judul %}{% if jenis == 'po' %}{{ n.nomor }}{% else %}{{ n.nomor_faktur }}{% endif %} · DB Toko{% endblock %}
+{% block judul_kecil %}{{ n.supplier.nama }}{% endblock %}
+{% block kiri %}<a href="{% url 'hp:supplier_nota' n.supplier.id %}">‹ {{ n.supplier.nama|truncatechars:18 }}</a>{% endblock %}
+{% block isi %}
+<style>.foto-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 16px}
+.foto-grid a,.foto-grid span{aspect-ratio:1;border-radius:10px;overflow:hidden;background:var(--isi);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--teks2)}
+.foto-grid img{width:100%;height:100%;object-fit:cover;display:block}
+#lihat{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:80;display:grid;place-items:center}#lihat[hidden]{display:none}
+#lihat img{max-width:100vw;max-height:100vh}</style>
+<h1 class="judul-besar">{% if jenis == 'po' %}{{ n.nomor_faktur|default:n.nomor }}{% else %}{{ n.nomor_faktur }}{% endif %}</h1>
+<p class="anak-judul">{{ n.supplier.nama }}{% if jenis == 'po' %}{% if n.nomor_faktur %} · pesanan {{ n.nomor }}{% endif %}{% else %} · catat langsung{% endif %}{% if n.toko %} · {{ n.toko.nama }}{% endif %}</p>
+<div class="ubin">
+  <div><div class="lbl">Total{% if status == 'dipesan' or status == 'datang' %} (perkiraan){% endif %}</div><div class="angka">{{ total|rupiah }}</div><div class="ket">{{ label }}</div></div>
+  <div><div class="lbl">Sisa hutang</div><div class="angka{% if status == 'belum_bayar' and n.jatuh_tempo and n.jatuh_tempo < hari_ini %} turun{% endif %}">{% if status == 'lunas' %}Lunas{% elif status == 'belum_bayar' %}{{ sisa|rupiah }}{% else %}-{% endif %}</div>
+    <div class="ket">{% if n.jatuh_tempo and status == 'belum_bayar' %}tempo {{ n.jatuh_tempo|date:"d M Y" }}{% else %}&nbsp;{% endif %}</div></div>
+</div>
+
+<div class="kepala-grup"><h2>Foto nota / faktur</h2><span class="redup kecil">{{ foto|length }} foto</span></div>
+<div class="grup">
+  {% if foto %}<div class="foto-grid">{% for x in foto %}{% if jenis == 'po' %}{% url 'master:pembelian_foto' x.id as u %}{% else %}{% url 'master:faktur_foto' x.id as u %}{% endif %}
+    {% if x.content_type == 'application/pdf' %}<a href="{{ u }}" target="_blank">PDF</a>{% else %}<a href="{{ u }}" data-lihat><img src="{{ u }}" alt="Foto nota" loading="lazy"></a>{% endif %}{% endfor %}</div>
+  {% else %}<div class="kosong">Belum ada foto.</div>{% endif %}
+  <label class="sel" style="cursor:pointer"><div class="utama" style="color:var(--tint)">📷 Foto / tambah foto nota</div>
+    <input type="file" id="foto-baru" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden></label>
+</div>
+
+<div class="kepala-grup"><h2>Rincian</h2></div>
+<div class="grup">
+  {% if jenis == 'po' %}
+    {% if n.tanggal_pesan %}<div class="sel"><div class="utama"><div class="nama">Dipesan</div></div><div class="nilai">{{ n.tanggal_pesan|date:"d M Y" }}</div></div>{% endif %}
+    {% if n.tanggal_terima %}<div class="sel"><div class="utama"><div class="nama">Barang datang</div>{% if n.diterima_oleh %}<div class="sub">{{ n.diterima_oleh }}</div>{% endif %}</div><div class="nilai">{{ n.tanggal_terima|date:"d M Y" }}</div></div>{% endif %}
+    {% if n.tanggal_faktur %}<div class="sel"><div class="utama"><div class="nama">Tanggal faktur</div></div><div class="nilai">{{ n.tanggal_faktur|date:"d M Y" }}</div></div>{% endif %}
+  {% else %}
+    <div class="sel"><div class="utama"><div class="nama">Tanggal faktur</div></div><div class="nilai">{{ n.tanggal_faktur|date:"d M Y" }}</div></div>
+  {% endif %}
+  {% if n.catatan %}<div class="sel"><div class="utama"><div class="nama">Catatan</div><div class="sub">{{ n.catatan }}</div></div></div>{% endif %}
+</div>
+
+{% if jenis == 'po' %}
+<div class="kepala-grup"><h2>Barang</h2><span class="redup kecil">{{ baris|length }}</span></div>
+<div class="grup">
+  {% for h in baris %}<div class="sel"><div class="utama"><div class="nama">{{ h.objek.item_name }}{% if h.objek.variant != 'N/A' %} <span class="redup">{{ h.objek.variant }}</span>{% endif %}</div>
+    <div class="sub">{{ h.qty|qty:h.objek }} × {{ h.objek.harga|harga_qty:h.objek|rupiah }}{% if h.berubah %} · dipesan {{ h.objek.jumlah_pesan|qty:h.objek }}{% endif %}</div></div>
+    <div class="nilai">{{ h.jumlah|rupiah }}</div></div>
+  {% empty %}<div class="kosong">Belum ada barang.</div>{% endfor %}
+</div>
+{% else %}
+<div class="kepala-grup"><h2>Isi faktur</h2></div>
+<div class="grup"><div class="sel"><div class="utama"><div class="sub" style="white-space:pre-line;color:var(--teks)">{{ n.keterangan }}</div></div></div></div>
+{% endif %}
+
+{% if pembayaran %}
+<div class="kepala-grup"><h2>Pembayaran</h2></div>
+<div class="grup">{% for b in pembayaran %}<div class="sel"><div class="utama"><div class="nama">{{ b.get_cara_display }}</div><div class="sub">{{ b.tanggal|date:"d M Y" }}{% if b.catatan %} · {{ b.catatan }}{% endif %}</div></div><div class="nilai">{{ b.jumlah|rupiah }}</div></div>{% endfor %}</div>
+{% endif %}
+<div style="height:16px"></div>
+<div id="lihat" hidden><img alt="Foto nota"></div>
+<script>
+(() => {
+  const lihat = document.getElementById('lihat');
+  document.addEventListener('click', e => { const a = e.target.closest('[data-lihat]'); if (!a) return;
+    e.preventDefault(); lihat.querySelector('img').src = a.href; lihat.hidden = false; });
+  lihat.addEventListener('click', () => { lihat.hidden = true; });
+  const isi = document.getElementById('foto-baru');
+  isi.addEventListener('change', async () => {
+    if (!isi.files.length) return;
+    const data = new FormData(); [...isi.files].forEach(f => data.append('foto', f));
+    kabar('Mengirim foto...', false);
+    try { const d = await kirim(location.pathname, data, true); kabar(d.pesan, false); setTimeout(() => location.reload(), 600); }
+    catch (err) { kabar(err.message, true); isi.value = ''; }
+  });
+})();
+</script>
+{% endblock %}

@@ -11,11 +11,11 @@
   <tr><th style="min-width:180px">Nama</th><th>Kontak</th><th>Telepon</th><th>PKP</th><th>NPWP</th><th></th></tr>
   {% for s in daftar %}
   <tr class="{% if not s.aktif %}nonaktif{% endif %}">
-    <td><b>{{ s.nama }}</b>{% if s.alias %}<div class="kecil redup">juga: {{ s.alias }}</div>{% endif %}{% if s.catatan %}<span class="masalah-teks" style="color:var(--redup)">{{ s.catatan }}</span>{% endif %}</td>
+    <td><a href="{% url 'master:supplier_nota' s.id %}" title="Lihat semua nota supplier ini"><b>{{ s.nama }}</b></a>{% if s.alias %}<div class="kecil redup">juga: {{ s.alias }}</div>{% endif %}{% if s.catatan %}<span class="masalah-teks" style="color:var(--redup)">{{ s.catatan }}</span>{% endif %}</td>
     <td>{{ s.kontak }}</td><td>{{ s.telepon }}</td>
     <td>{% if s.pkp %}<span class="label baik">PKP</span>{% else %}<span class="label netral">Bukan PKP</span>{% endif %}</td>
     <td>{{ s.npwp }}</td>
-    <td style="white-space:nowrap"><a class="tombol kecil" href="{% url 'master:barang' %}?supplier={{ s.id }}">Barangnya</a> <a class="tombol kecil" href="?buka={{ s.id }}">Ubah</a>
+    <td style="white-space:nowrap"><a class="tombol kecil" href="{% url 'master:supplier_nota' s.id %}">Nota</a> <a class="tombol kecil" href="{% url 'master:barang' %}?supplier={{ s.id }}">Barangnya</a> <a class="tombol kecil" href="?buka={{ s.id }}">Ubah</a>
       <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="aksi" value="aktif"><input type="hidden" name="id" value="{{ s.id }}"><button class="tombol kecil" type="submit">{{ s.aktif|yesno:"Nonaktifkan,Aktifkan" }}</button></form></td>
   </tr>
   {% empty %}<tr><td colspan="6" class="redup" style="padding:28px;text-align:center">{% if cari %}Tidak ada supplier yang cocok dengan "{{ cari }}".{% else %}Belum ada supplier.{% endif %}</td></tr>

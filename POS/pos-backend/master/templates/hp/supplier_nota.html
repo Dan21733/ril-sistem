@@ -1,0 +1,34 @@
+{% extends "hp/base.html" %}{% load master_tags %}
+{% block judul %}{% if sup %}{{ sup.nama }}{% else %}Semua nota{% endif %} · DB Toko{% endblock %}
+{% block judul_kecil %}{% if sup %}{{ sup.nama }}{% else %}Semua nota{% endif %}{% endblock %}
+{% block kiri %}<a href="{% url 'hp:supplier' %}">‹ Supplier</a>{% endblock %}
+{% block isi %}
+<style>.chip.aktif{background:var(--tint);color:#fff;border-color:var(--tint)}.gulir-chip{display:flex;overflow-x:auto;padding-bottom:2px}.gulir-chip .chip{flex:none;color:inherit;text-decoration:none}</style>
+<h1 class="judul-besar">{% if sup %}{{ sup.nama }}{% else %}Semua nota{% endif %}</h1>
+{% if sup %}<p class="anak-judul">{% if sup.kontak %}{{ sup.kontak }} · {% endif %}{% if sup.telepon %}<a href="tel:{{ sup.telepon }}">{{ sup.telepon }}</a> · {% endif %}{% if sup.pkp %}PKP{% else %}bukan PKP{% endif %}</p>{% endif %}
+<div class="ubin"><div class="lebar"><div class="lbl">Hutang belum lunas</div><div class="angka">{{ ringkas.hutang|rupiah }}</div>
+  <div class="ket">{{ ringkas.n.belum_bayar }} nota{% if ringkas.terlambat %} · <span class="turun">{{ ringkas.terlambat }} lewat tempo</span>{% endif %}</div></div></div>
+{% if sup %}<a class="tombol penuh" href="{% url 'hp:tt_baru' sup.id %}" style="margin-top:12px;display:block;text-align:center">Kolektor datang? Buat TT</a>{% endif %}
+{% if tt_buka %}
+<div class="kepala-grup"><h2>TT belum dibayar</h2><span class="redup kecil">{{ tt_buka|length }}</span></div>
+<div class="grup">{% for t in tt_buka %}<a class="sel panah" href="{% url 'hp:tt_detail' t.id %}"><div class="utama">
+  <div class="nama">TT {{ t.nomor|default:"(tanpa nomor)" }}{% if not sup %} · {{ t.supplier.nama }}{% endif %}{% if t.hitungan.selisih %} <span class="lencana merah">selisih</span>{% elif t.hitungan.selisih == 0 %} <span class="lencana hijau">cocok</span>{% endif %}</div>
+  <div class="sub">{{ t.hitungan.daftar|length }} faktur{% if t.tanggal_tagih %} · <span {% if t.tanggal_tagih <= hari_ini %}class="turun"{% endif %}>tagih {{ t.tanggal_tagih|date:"d M" }}</span>{% endif %}</div></div>
+  <div class="nilai"><b style="color:var(--teks)">{{ t.hitungan.sisa|rupiah }}</b></div></a>{% endfor %}</div>
+{% endif %}
+<form method="get" class="cari" style="margin:12px 0">{% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}<input type="search" name="q" value="{{ cari }}" placeholder="Nomor faktur, nomor PO, catatan{% if not sup %}, supplier{% endif %}" enterkeyhint="search"></form>
+<div class="gulir-chip">
+  <a class="chip {% if not status %}aktif{% endif %}" href="?{% if cari %}q={{ cari|urlencode }}{% endif %}">Semua {{ ringkas.semua }}</a>
+  {% for k, l in pilihan_status %}<a class="chip {% if status == k %}aktif{% endif %}" href="?status={{ k }}{% if cari %}&q={{ cari|urlencode }}{% endif %}">{{ l }} {{ ringkas.n|get:k }}</a>{% endfor %}
+</div>
+<div class="grup" style="margin-top:6px">
+  {% for x in daftar %}<a class="sel panah" href="{% url 'hp:nota_supplier' x.jenis x.id %}"><div class="utama">
+    <div class="nama">{% if not sup %}{{ x.supplier.nama }}{% else %}{{ x.nomor }}{% endif %}
+      <span class="lencana {% if x.status == 'belum_bayar' %}merah{% elif x.status == 'lunas' %}hijau{% elif x.status == 'datang' %}kuning{% elif x.status == 'dipesan' %}tint{% endif %}">{{ x.label }}</span></div>
+    <div class="sub">{{ x.tanggal|date:"d M Y" }}{% if not sup %} · {{ x.nomor }}{% endif %}{% if x.sub %} · {{ x.sub }}{% endif %}{% if x.tt %} · TT {{ x.tt.nomor|default:x.tt.id }}{% endif %}{% if x.jatuh_tempo and x.status == 'belum_bayar' %} · <span {% if x.terlambat %}class="turun"{% endif %}>tempo {{ x.jatuh_tempo|date:"d M" }}</span>{% endif %} · {% if x.foto %}{{ x.foto }} foto{% else %}<span class="turun">belum ada foto</span>{% endif %}</div></div>
+    <div class="nilai">{% if x.status == 'belum_bayar' %}<b style="color:var(--teks)">{{ x.sisa|rupiah }}</b>{% if x.sisa != x.total %}<div class="kecil redup">dari {{ x.total|rupiah }}</div>{% endif %}{% elif x.total %}<b style="color:var(--teks)">{{ x.total|rupiah }}</b>{% if x.perkiraan %}<div class="kecil redup">perkiraan</div>{% endif %}{% endif %}</div></a>
+  {% empty %}<div class="kosong">{% if cari %}Tidak ada yang cocok.{% else %}Tidak ada.{% endif %}</div>{% endfor %}
+</div>
+{% if lebih %}<p class="kecil redup" style="padding:8px 16px">{{ lebih }} nota lama lagi. Pakai pencarian.</p>{% endif %}
+<div style="height:16px"></div>
+{% endblock %}

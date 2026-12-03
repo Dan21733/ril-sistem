@@ -674,3 +674,138 @@ class FakturManualTest(Dasar):
             self.assertEqual(self.client.get(url).status_code, 403)
         self.client.force_login(self.gudang)
         self.assertRedirects(self.client.get(reverse("master:faktur")), reverse("gudang:beranda"))
+
+
+class NotaSupplierTest(Dasar):
+    """3 Des 2026: nota per supplier (PO + faktur catat langsung) di master dan HP; foto boleh ditambah walau lunas."""
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from master.models import Supplier
+        cls.supplier = Supplier.objects.create(nama="PT Sumber")
+
+    _data = FakturManualTest._data
+    _foto = FakturManualTest._foto
+
+    def _po(self, harga=1000):
+        from master.layanan import pembelian as svc
+        po = svc.buat(self.admin, supplier_id=self.supplier.id, tanggal_pesan="2026-10-01")
+        svc.tambah_baris(po, varian_id=self.info("Palu", "Kecil").id, jumlah=3, harga=harga)
+        return po
+
+    def test_daftar_gabungan_dan_status(self):
+        from master.layanan import faktur
+        from master.layanan import supplier as svc_sup
+        f = faktur.buat(self.admin, self._data())
+        po = self._po()
+        semua = svc_sup.nota(supplier=self.supplier)
+        st = {(x["jenis"], x["id"]): (x["status"], x["total"], x["sisa"]) for x in semua}
+        self.assertEqual(st[("faktur", f.id)], ("belum_bayar", 1250000, 1250000))
+        self.assertEqual(st[("po", po.id)], ("dipesan", 3000, 0))
+        r = svc_sup.ringkas(semua)
+        self.assertEqual((r["hutang"], r["n"]["dipesan"], r["semua"]), (1250000, 1, 2))
+        self.assertEqual([x["id"] for x in svc_sup.nota(supplier=self.supplier, cari="INV-001")], [f.id])
+        faktur.bayar(self.admin, f, tanggal="2026-10-02", jumlah="1.250.000", cara="transfer")
+        self.assertEqual(svc_sup.saring_status(svc_sup.nota(supplier=self.supplier), "lunas")[0]["id"], f.id)
+
+    def test_halaman_master_dan_hp(self):
+        from master.layanan import faktur
+        from master.tests.test_hp import masuk_hp
+        f = faktur.buat(self.admin, self._data())
+        faktur.bayar(self.admin, f, tanggal="2026-10-02", jumlah="1.250.000", cara="transfer")
+        po = self._po()
+        self.client.force_login(self.admin)
+        h = self.client.get(reverse("master:supplier_nota", args=[self.supplier.id]))
+        self.assertContains(h, "INV-001"); self.assertContains(h, po.nomor)
+        h = self.client.get(reverse("master:supplier_nota_semua") + "?status=lunas")
+        self.assertContains(h, "INV-001"); self.assertNotContains(h, po.nomor)
+        self.assertRedirects(self.client.get(reverse("master:supplier_nota_semua") + f"?supplier={self.supplier.id}"),
+                             reverse("master:supplier_nota", args=[self.supplier.id]))
+        masuk_hp(self.client, self.admin)
+        self.assertContains(self.client.get(reverse("hp:supplier")), "PT Sumber")
+        self.assertContains(self.client.get(reverse("hp:supplier_nota", args=[self.supplier.id])), "INV-001")
+        alamat = reverse("hp:nota_supplier", args=["faktur", f.id])
+        self.assertContains(self.client.get(alamat), "Lunas")
+        r = self.client.post(alamat, {"foto": self._foto()})                       # faktur lunas tetap bisa ditambah foto
+        self.assertEqual((r.status_code, r.json()["ok"]), (200, True))
+        self.assertEqual(f.foto.count(), 1)
+        alamat = reverse("hp:nota_supplier", args=["po", po.id])
+        self.assertContains(self.client.get(alamat), "Palu")
+        self.assertEqual(self.client.post(alamat, {"foto": self._foto()}).json()["ok"], True)
+        self.assertEqual(po.foto.count(), 1)
+        self.assertEqual(self.client.post(alamat, {}).status_code, 400)
+        masuk_hp(self.client, self.gudang)
+        self.assertNotEqual(self.client.get(reverse("hp:supplier")).status_code, 200)
+
+
+class TandaTerimaTest(Dasar):
+    """3 Des 2026: TT dari kolektor supplier: centang faktur, cocokkan total, bayar sekaligus."""
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from master.models import Supplier
+        cls.supplier = Supplier.objects.create(nama="PT Sumber")
+
+    _data, _foto, _po = FakturManualTest._data, FakturManualTest._foto, NotaSupplierTest._po
+
+    def _faktur(self, nomor, total):
+        from master.layanan import faktur
+        return faktur.buat(self.admin, self._data(nomor_faktur=nomor, total=total))
+
+    def test_buat_cocok_bayar(self):
+        from django.http import QueryDict
+        from master.layanan import tt as svc_tt
+        from master.models import Supplier
+        a, b = self._faktur("INV-A", "1.000.000"), self._faktur("INV-B", "500.000")
+        po = self._po()                                             # belum di-ACC: tidak boleh masuk TT
+        q = QueryDict(mutable=True); q.setlist("nota", [f"faktur:{a.id}", f"faktur:{b.id}"])
+        q.update({"nomor": "TT-77", "tanggal": "2026-12-03", "tanggal_tagih": "2026-12-10", "total_tt": "1.600.000"})
+        tt = svc_tt.buat(self.admin, self.supplier, q)
+        h = svc_tt.hitung(tt)
+        self.assertEqual((h["sisa"], h["selisih"], len(h["daftar"])), (1500000, 100000, 2))
+        q2 = QueryDict(mutable=True); q2.setlist("nota", [f"faktur:{a.id}"]); q2.update({"tanggal": "2026-12-03"})
+        with self.assertRaises(Tolak):                              # sudah ada di TT aktif
+            svc_tt.buat(self.admin, self.supplier, q2)
+        q2.setlist("nota", [f"po:{po.id}"])
+        with self.assertRaises(Tolak):
+            svc_tt.buat(self.admin, self.supplier, q2)
+        lain = Supplier.objects.create(nama="CV Lain")
+        q2.setlist("nota", [f"faktur:{b.id}"])
+        with self.assertRaises(Tolak):
+            svc_tt.buat(self.admin, lain, q2)
+        self.assertEqual(svc_tt.bayar(self.admin, tt, tanggal="2026-12-10", cara="transfer"), 1500000)
+        a.refresh_from_db(); b.refresh_from_db(); tt.refresh_from_db()
+        self.assertTrue(a.lunas and b.lunas)
+        self.assertEqual((tt.status, a.pembayaran.get().catatan.startswith("TT TT-77")), ("lunas", True))
+        with self.assertRaises(Tolak):
+            svc_tt.batal(self.admin, tt)
+
+    def test_layar_master_dan_hp(self):
+        from master.models import TandaTerima
+        from master.tests.test_hp import masuk_hp
+        a, b = self._faktur("INV-A", "1.000.000"), self._faktur("INV-B", "500.000")
+        self.client.force_login(self.admin)
+        h = self.client.get(reverse("master:supplier_nota", args=[self.supplier.id]))
+        self.assertContains(h, f'value="faktur:{a.id}"'); self.assertContains(h, 'id="form-tt"')
+        r = self.client.post(reverse("master:tt_baru", args=[self.supplier.id]),
+                             {"nota": [f"faktur:{a.id}", f"faktur:{b.id}"], "nomor": "TT-1", "tanggal": "2026-12-03",
+                              "total_tt": "1.500.000", "foto": self._foto()})
+        tt = TandaTerima.objects.get()
+        self.assertRedirects(r, reverse("master:tt_detail", args=[tt.id]))
+        h = self.client.get(reverse("master:tt_detail", args=[tt.id]))
+        self.assertContains(h, "Cocok"); self.assertContains(h, "INV-B")
+        self.client.post(reverse("master:tt_detail", args=[tt.id]), {"aksi": "keluarkan", "nota": f"faktur:{b.id}"})
+        self.assertEqual(tt.faktur.count(), 1)
+        self.client.post(reverse("master:tt_detail", args=[tt.id]), {"aksi": "tambahkan", "nota": f"faktur:{b.id}"})
+        self.assertEqual(tt.faktur.count(), 2)
+        self.assertContains(self.client.get(reverse("master:supplier_nota", args=[self.supplier.id])), "TT TT-1")
+        masuk_hp(self.client, self.admin)
+        self.assertContains(self.client.get(reverse("hp:supplier_nota", args=[self.supplier.id])), "TT belum dibayar")
+        self.assertContains(self.client.get(reverse("hp:tt_detail", args=[tt.id])), "INV-A")
+        r = self.client.post(reverse("hp:tt_detail", args=[tt.id]), {"aksi": "bayar", "cara": "transfer"})
+        self.assertEqual(r.json()["ok"], True)
+        tt.refresh_from_db(); self.assertEqual(tt.status, "lunas")
+        c = self._faktur("INV-C", "200.000")
+        self.assertContains(self.client.get(reverse("hp:tt_baru", args=[self.supplier.id])), "INV-C")
+        r = self.client.post(reverse("hp:tt_baru", args=[self.supplier.id]), {"nota": [f"faktur:{c.id}"], "tanggal": "2026-12-03"})
+        self.assertEqual(r.json()["ok"], True)

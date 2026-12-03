@@ -1,0 +1,57 @@
+{% extends "hp/base.html" %}{% load master_tags %}
+{% block judul %}Buat TT · DB Toko{% endblock %}
+{% block judul_kecil %}Buat TT{% endblock %}
+{% block kiri %}<a href="{% url 'hp:supplier_nota' sup.id %}">‹ {{ sup.nama|truncatechars:18 }}</a>{% endblock %}
+{% block isi %}
+<style>.cek{display:flex;align-items:center;gap:12px;cursor:pointer}.cek input{width:22px;height:22px;accent-color:var(--tint);flex:none}
+.foto-pratinjau{display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px}.foto-pratinjau img,.foto-pratinjau .pdf{width:64px;height:64px;object-fit:cover;border-radius:10px;background:var(--isi);display:grid;place-items:center;font-size:12px;font-weight:600}</style>
+<h1 class="judul-besar">Buat TT</h1>
+<p class="anak-judul">{{ sup.nama }} · centang faktur yang tertulis di lembar TT</p>
+<form id="f-tt">
+<div class="ubin"><div class="lebar"><div class="lbl">Hitungan kita · <span id="n">0</span> faktur</div><div class="angka" id="total">Rp0</div><div class="ket" id="selisih">&nbsp;</div></div></div>
+<div class="kepala-grup"><h2>Faktur belum dibayar</h2><span class="redup kecil">{{ daftar|length }}</span></div>
+<div class="grup">
+  {% for x in daftar %}<label class="sel cek"><input type="checkbox" name="nota" value="{{ x.jenis }}:{{ x.id }}" data-sisa="{{ x.sisa }}"><div class="utama"><div class="nama">{{ x.nomor }}</div>
+    <div class="sub">{{ x.tanggal|date:"d M Y" }}{% if x.sub %} · {{ x.sub }}{% endif %}{% if x.jatuh_tempo %} · tempo {{ x.jatuh_tempo|date:"d M" }}{% endif %}</div></div>
+    <div class="nilai"><b style="color:var(--teks)">{{ x.sisa|rupiah }}</b></div></label>
+  {% empty %}<div class="kosong">Tidak ada faktur belum dibayar yang bisa masuk TT.</div>{% endfor %}
+</div>
+<div class="kepala-grup"><h2>Lembar TT</h2></div>
+<div class="grup">
+  <label class="isian"><span>Total di TT</span><input name="total_tt" id="total-tt" inputmode="numeric" placeholder="boleh kosong"></label>
+  <label class="isian"><span>Nomor TT</span><input name="nomor" placeholder="boleh kosong"></label>
+  <label class="isian"><span>Tanggal TT</span><input type="date" name="tanggal" value="{{ hari_ini|date:'Y-m-d' }}"></label>
+  <label class="isian"><span>Tanggal tagih</span><input type="date" name="tanggal_tagih"></label>
+  <label class="isian"><span>Catatan</span><input name="catatan" placeholder="boleh kosong"></label>
+  <label class="sel" style="cursor:pointer"><div class="utama" style="color:var(--tint)">📷 Foto lembar TT</div><input type="file" name="foto" id="foto" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden></label>
+  <div class="foto-pratinjau" id="pratinjau" hidden></div>
+</div>
+<button class="tombol penuh" type="submit" style="margin-top:12px">Simpan TT</button>
+</form>
+<div style="height:16px"></div>
+<script>
+(() => {
+  const f = document.getElementById('f-tt'), rp = n => 'Rp' + ribuan(n);
+  function segar(){
+    const dipilih = [...f.querySelectorAll('input[name=nota]:checked')], total = dipilih.reduce((a, k) => a + (+k.dataset.sisa || 0), 0);
+    document.getElementById('n').textContent = dipilih.length; document.getElementById('total').textContent = rp(total);
+    const t = angka(document.getElementById('total-tt').value), s = document.getElementById('selisih');
+    if (t === null){ s.innerHTML = '&nbsp;'; s.style.color = ''; return; }
+    const beda = t - total; s.textContent = beda === 0 ? 'Cocok dengan lembar TT' : 'Selisih ' + (beda > 0 ? '+' : '−') + rp(Math.abs(beda)) + ' dari lembar TT';
+    s.style.color = beda === 0 ? 'var(--hijau)' : 'var(--merah)';
+  }
+  f.addEventListener('change', segar);
+  document.getElementById('total-tt').addEventListener('input', e => { const n = angka(e.target.value); e.target.value = n === null ? '' : ribuan(n); segar(); });
+  const foto = document.getElementById('foto'), p = document.getElementById('pratinjau');
+  foto.addEventListener('change', () => { p.innerHTML = ''; [...foto.files].forEach(x => { if (x.type === 'application/pdf'){ p.insertAdjacentHTML('beforeend', '<div class="pdf">PDF</div>'); return; }
+    const im = document.createElement('img'); im.src = URL.createObjectURL(x); p.append(im); }); p.hidden = !foto.files.length; });
+  f.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!f.querySelector('input[name=nota]:checked')){ kabar('Centang faktur yang ada di lembar TT.', true); return; }
+    const b = f.querySelector('button[type=submit]'); b.disabled = true;
+    try { const d = await kirim(location.pathname, new FormData(f), true); kabar(d.pesan, false); location.href = d.ke; }
+    catch (err) { kabar(err.message, true); b.disabled = false; }
+  });
+})();
+</script>
+{% endblock %}

@@ -27,6 +27,7 @@
 <div class="kepala-grup"><h2>Lainnya</h2></div>
 {% if not simpel and 'pembelian' in hak or 'gaji' in hak or opname_ulang %}
 <div class="grup" style="margin-top:12px">
+  {% if 'pembelian' in hak %}<a class="sel panah" href="{% url 'hp:supplier' %}"><div class="ikon-sel" style="background:#5E5CE6">≡</div><div class="utama"><div class="nama">Supplier &amp; faktur</div><div class="sub">Nota per supplier, hutang, foto faktur</div></div></a>{% endif %}
   {% if not simpel and 'pembelian' in hak %}<a class="sel panah" href="{% url 'hp:po' %}"><div class="ikon-sel" style="background:#8E5A2B">⇣</div><div class="utama"><div class="nama">PO &amp; barang datang</div><div class="sub">Tugaskan penerima, ACC barang datang</div></div></a>{% endif %}
   {% if 'gaji' in hak %}<a class="sel panah" href="{% url 'hp:gaji' %}"><div class="ikon-sel" style="background:#30B0C7">₲</div><div class="utama"><div class="nama">Gaji karyawan</div><div class="sub">Jatuh tempo, tandai sudah dibayar</div></div></a>{% endif %}
   {% if opname_ulang %}<a class="sel panah" href="{% url 'hp:opname_ulang' %}"><div class="ikon-sel" style="background:#7E57C2">#</div><div class="utama"><div class="nama">Hitung ulang opname</div><div class="sub">baris menunggu dihitung ulang</div></div><span class="nilai"><span class="lencana merah">{{ opname_ulang }}</span></span></a>{% endif %}
