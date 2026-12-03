@@ -1,0 +1,220 @@
+{% load master_tags %}
+{% comment %}Halaman pesanan (3 Des 2026): dipakai Pesanan baru (po kosong) dan PO yang belum datang.
+   Gaya nota: semua baris diubah di layar lalu disimpan sekali. Kepala: supplier, tanggal, PIC, foto.{% endcomment %}
+<style>
+.po-kepala{display:flex;gap:12px 14px;flex-wrap:wrap;align-items:flex-start}
+.po-kepala>div{flex:1 1 180px;min-width:0}.po-kepala>.po-sup{flex:2 1 260px}.po-kepala>.po-tgl{flex:0 1 170px}
+.po-foto{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-height:42px}
+.po-foto a,.po-foto .po-baru{width:42px;height:42px;border-radius:7px;border:1px solid var(--garis-kuat);overflow:hidden;display:grid;place-items:center;font-size:11px;font-weight:600;background:#fff;cursor:zoom-in}
+.po-foto img{width:100%;height:100%;object-fit:cover;display:block}.po-foto .po-baru{border-style:dashed;cursor:default}
+.po-foto label.tombol{margin:0;height:42px;display:inline-flex;align-items:center}
+.po-kepala input:not([type=file]),.po-kepala select{height:42px}
+#po-tabel{width:100%}#po-tabel td{vertical-align:top}#po-tabel td input{width:110px;text-align:right;padding:8px 10px;border:1px solid var(--garis-kuat);border-radius:7px;font:inherit;font-variant-numeric:tabular-nums}
+#po-tabel td input.qty{width:80px}#po-tabel td input#cari-barang{width:100%;text-align:left;padding:10px 12px}#po-tabel .ket{font-size:12px;margin-top:2px;text-align:right}
+#po-tabel .hapus{border:0;background:none;color:var(--redup);font-size:18px;cursor:pointer;padding:6px}#po-tabel .hapus:hover{color:var(--bahaya)}
+#po-tabel tfoot td{border-bottom:0}.po-cari{position:relative}
+#hasil-cari{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:30;border:1px solid var(--garis-kuat);border-radius:8px;max-height:300px;overflow:auto;background:#fff;box-shadow:0 8px 24px rgba(0,0,0,.12)}#hasil-cari:empty{display:none}
+#hasil-cari div{padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--garis)}#hasil-cari div:hover,#hasil-cari div.pilih{background:var(--aksen-lembut)}
+.po-kaki{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:14px}.po-kaki>div:first-child{flex:1 1 260px}
+#po-lihat{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:90;display:grid;place-items:center;cursor:zoom-out}#po-lihat[hidden]{display:none}
+#po-lihat img{max-width:94vw;max-height:92vh;border-radius:6px;background:#fff}
+</style>
+<form method="post" enctype="multipart/form-data" id="po-editor">{% csrf_token %}
+  {% if po %}<input type="hidden" name="aksi" value="simpan_pesanan">{% else %}<input type="hidden" name="toko" value="{{ toko_aktif.id }}">{% endif %}
+  <input type="hidden" name="baris_json" id="po-json">
+  <div class="kartu po-kepala">
+    <div class="po-sup"><label>Supplier</label>
+      <select name="supplier" required data-cari="Ketik nama supplier, mis. kuda"{% if not po %} data-cari-tambah="laci-supplier"{% endif %}><option value="">Pilih</option>{% for s in daftar_supplier %}<option value="{{ s.id }}" {% if po and s.id == po.supplier_id or not po and s.id == pilih_supplier %}selected{% endif %}>{{ s.nama_lengkap }}{% if s.pkp %} · PKP{% endif %}</option>{% endfor %}</select></div>
+    <div class="po-tgl"><label>Tanggal pesan</label><input type="date" name="tanggal_pesan" value="{% if kirim.tanggal_pesan %}{{ kirim.tanggal_pesan }}{% elif po %}{{ po.tanggal_pesan|date:'Y-m-d' }}{% else %}{{ hari_ini|date:'Y-m-d' }}{% endif %}" required></div>
+    <div><label>Diterima oleh (PIC)</label><select name="penerima">
+      <option value="otomatis" {% if not po or not po.penerima_manual %}selected{% endif %}>Otomatis dari barang{% if usulan %} ({{ usulan.first_name|default:usulan.username }}){% endif %}</option>
+      {% for u in penerima_boleh %}<option value="{{ u.id }}" {% if po and po.penerima_manual and u.id == po.penerima_id %}selected{% endif %}>{{ u.first_name|default:u.username }}</option>{% endfor %}
+      <option value="" {% if po and po.penerima_manual and not po.penerima %}selected{% endif %}>Belum ditugaskan</option></select>
+      {% if po and not po.penerima %}<div class="kecil" style="color:var(--bahaya);margin-top:3px">Belum ada PIC: tidak muncul di tablet siapa pun.</div>{% endif %}
+      {% if rincian_pic|length > 1 %}<div class="kecil redup" style="margin-top:3px">{% for r in rincian_pic %}{% if r.pic %}{{ r.pic.first_name|default:r.pic.username }}{% else %}tanpa PIC{% endif %} {{ r.n }}{% if not forloop.last %} · {% endif %}{% endfor %} · <button type="submit" form="form-pecah" class="tautan" style="border:0;background:none;padding:0;color:var(--aksen);cursor:pointer;font:inherit">pecah per PIC</button></div>{% endif %}</div>
+    <div><label>Foto nota / faktur</label>
+      <div class="po-foto" id="po-foto">
+        {% for x in foto %}<a href="{% url 'master:pembelian_foto' x.id %}" target="_blank" {% if x.content_type != "application/pdf" %}data-lihat{% endif %} title="{{ x.oleh }} · {{ x.waktu|date:'d M H:i' }}">{% if x.content_type == "application/pdf" %}PDF{% else %}<img src="{% url 'master:pembelian_foto' x.id %}" alt="Foto nota">{% endif %}</a>{% endfor %}
+        <label class="tombol kecil">+ Foto<input type="file" name="foto" id="po-foto-isi" accept="image/jpeg,image/png,image/webp,application/pdf" multiple hidden></label>
+      </div></div>
+  </div>
+
+  <div class="kartu gulir" style="padding:0;margin-top:14px;overflow:visible"><table id="po-tabel">
+    <thead><tr><th>Barang</th><th class="angka">Jumlah</th><th class="angka">Harga beli</th><th class="angka" title="Harga jual di kasir. Diubah di sini langsung berlaku saat disimpan.">Harga jual</th><th class="angka" title="Harga terendah yang boleh diberikan kasir.">Floor</th><th class="angka">Subtotal</th><th></th></tr></thead>
+    <tbody id="po-baris"></tbody>
+    <tfoot>
+      <tr><td colspan="7"><div class="po-cari"><input type="text" id="cari-barang" autocomplete="off" placeholder="Ketik nama barang, panah bawah, lalu Enter" {% if po %}autofocus{% endif %}><div id="hasil-cari"></div></div></td></tr>
+      <tr><td colspan="5" class="angka" style="font-weight:600">Total</td><td class="angka" style="font-weight:600" id="po-total">0</td><td></td></tr>
+    </tfoot>
+  </table></div>
+
+  <div class="po-kaki">
+    <div><label>Catatan</label><input type="text" name="catatan" value="{% if kirim.catatan %}{{ kirim.catatan }}{% elif po %}{{ po.catatan }}{% endif %}" placeholder="boleh kosong"></div>
+    <div><button class="tombol utama" type="submit">{% if po %}Simpan pesanan{% else %}Buat pesanan{% endif %}</button>
+      <button class="tombol" type="submit" name="lanjut" value="datang" id="po-sampai">Barang sudah sampai</button></div>
+  </div>
+  <p class="redup kecil" style="margin:8px 0 0">Enter: pindah kotak · Ctrl+Enter: simpan{% if boleh_harga %} · harga jual dan floor yang diubah langsung berlaku di kasir saat disimpan{% endif %}. Harga beli terisi dari pembelian terakhir.</p>
+</form>
+{% if po and rincian_pic|length > 1 %}<form method="post" id="form-pecah" data-tanya="Pecah PO ini jadi satu PO per PIC? Supplier dan harga tetap sama.">{% csrf_token %}<input type="hidden" name="aksi" value="pecah"></form>{% endif %}
+<div id="po-lihat" hidden><img alt="Foto nota"></div>
+{{ baris_awal|json_script:"po-baris-awal" }}
+<script>
+(function(){
+  const URL_CARI = "{% url 'master:pembelian_cari' %}", BOLEH = {{ boleh_harga|yesno:"true,false" }};
+  const form = document.getElementById('po-editor'), tb = document.getElementById('po-baris');
+  const kotak = document.getElementById('cari-barang'), wadah = document.getElementById('hasil-cari');
+  let baris = JSON.parse(document.getElementById('po-baris-awal').textContent), kotor = {{ kirim|yesno:"true,false" }};
+  const angka = v => +String(v || '').replace(/\D/g, '');
+  const jml = v => parseFloat(String(v || '').replace(/\./g, '').replace(',', '.')) || 0;
+  const rp = n => ribuan(Math.round(n));
+  const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const KOLOM = ['qty', 'harga'].concat(BOLEH ? ['jual', 'floor'] : []);
+
+  function ket(r, k){
+    const v = angka(r[k]), beli = angka(r.harga);
+    if (k === 'floor' && r.kunci) return ['titipan', ''];
+    if (!v) return [k === 'jual' ? 'harga jual masih 0' : 'floor masih 0', 'var(--bahaya)'];
+    if (k === 'floor' && angka(r.jual) && v > angka(r.jual)) return ['di atas harga jual', 'var(--bahaya)'];
+    if (!beli) return ['', ''];
+    const p = Math.round((v - beli) / beli * 1000) / 10;
+    return [p < 0 ? 'rugi ' + (-p) + '%' : 'untung ' + p + '%', p <= 0 ? 'var(--bahaya)' : 'var(--redup)'];
+  }
+  function selHarga(r, i, k){
+    if (!BOLEH || (k === 'floor' && r.kunci)){
+      const [t, w] = ket(r, k);
+      return '<td class="angka">' + (angka(r[k]) ? esc(r[k]) : '<span class="redup">0</span>') + '<div class="ket" style="color:' + w + '">' + t + '</div></td>';
+    }
+    return '<td class="angka"><input data-i="' + i + '" data-k="' + k + '" value="' + esc(r[k]) + '" inputmode="numeric" placeholder="0"><div class="ket" data-ket="' + k + '"></div></td>';
+  }
+  function gambar(){
+    tb.innerHTML = baris.map((r, i) => '<tr>' +
+      '<td>' + esc(r.nama) + (r.varian ? ' <span class="redup">' + esc(r.varian) + '</span>' : '') + (r.satuan ? '<div class="kecil redup">per ' + esc(r.satuan) + '</div>' : '') + '</td>' +
+      '<td class="angka"><input class="qty" data-i="' + i + '" data-k="qty" value="' + esc(r.qty) + '" inputmode="' + (r.satuan ? 'decimal' : 'numeric') + '"></td>' +
+      '<td class="angka"><input data-i="' + i + '" data-k="harga" value="' + esc(r.harga) + '" inputmode="numeric"></td>' +
+      selHarga(r, i, 'jual') + selHarga(r, i, 'floor') +
+      '<td class="angka" data-sub="' + i + '"></td>' +
+      '<td><button type="button" class="hapus" data-hapus="' + i + '" title="Hapus barang ini" aria-label="Hapus">×</button></td></tr>').join('')
+      || '<tr><td colspan="7" class="redup" style="padding:20px;text-align:center">Belum ada barang. Cari di bawah.</td></tr>';
+    hitung();
+  }
+  function hitung(){
+    let total = 0;
+    baris.forEach((r, i) => {
+      const sub = jml(r.qty) * angka(r.harga); total += sub;
+      const s = tb.querySelector('[data-sub="' + i + '"]'); if (s) s.textContent = rp(sub);
+      ['jual', 'floor'].forEach(k => { const d = tb.querySelector('[data-i="' + i + '"][data-k="' + k + '"]');
+        if (!d) return; const [t, w] = ket(r, k), el = d.nextElementSibling; el.textContent = t; el.style.color = w; });
+    });
+    document.getElementById('po-total').textContent = rp(total);
+  }
+  tb.addEventListener('input', e => {
+    const x = e.target; if (!x.dataset.k) return;
+    let v = x.value;
+    if (x.dataset.k !== 'qty'){ const n = angka(v); v = n ? ribuan(n) : ''; if (v !== x.value){ x.value = v; } }
+    baris[x.dataset.i][x.dataset.k] = v; kotor = true; hitung();
+  });
+  tb.addEventListener('click', e => {
+    const h = e.target.closest('[data-hapus]'); if (!h) return;
+    baris.splice(+h.dataset.hapus, 1); kotor = true; gambar(); kotak.focus();
+  });
+  // Enter = kotak berikutnya di baris itu; habis itu kembali ke cari barang.
+  tb.addEventListener('keydown', e => {
+    const x = e.target; if (e.key !== 'Enter' || !x.dataset.k || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const urut = KOLOM.filter(k => k !== 'floor' || !baris[x.dataset.i].kunci), n = urut.indexOf(x.dataset.k);
+    const lanjut = urut[n + 1] && tb.querySelector('[data-i="' + x.dataset.i + '"][data-k="' + urut[n + 1] + '"]');
+    (lanjut || kotak).focus(); if (lanjut) lanjut.select();
+  });
+
+  // ---------- cari barang (sama dengan nota) ----------
+  let t = null, hasil = [];
+  function masuk(h){
+    const ada = baris.findIndex(r => r.varian_id === h.id);
+    if (ada < 0){
+      baris.push({varian_id: h.id, nama: h.nama, varian: h.varian || '', satuan: h.satuan || '', qty: '',
+        harga: h.harga ? ribuan(h.harga) : '', jual: h.jual ? ribuan(h.jual) : '', floor: h.floor ? ribuan(h.floor) : '', kunci: !!h.kunci});
+      kotor = true; gambar();
+    } else kabar(h.nama + ' sudah ada di daftar. Ubah jumlahnya.', false);
+    kotak.value = ''; wadah.innerHTML = '';
+    const q = tb.querySelector('[data-i="' + (ada < 0 ? baris.length - 1 : ada) + '"][data-k="qty"]'); if (q){ q.focus(); q.select(); }
+  }
+  function tampil(daftar){
+    wadah.innerHTML = '';
+    daftar.forEach((h, i) => { const d = document.createElement('div'); d.dataset.i = i;
+      d.textContent = h.nama + (h.varian ? ' / ' + h.varian : '') + '  ·  stok ' + (h.stok == null ? '-' : h.stok); wadah.appendChild(d); });
+  }
+  kotak.addEventListener('input', () => {
+    clearTimeout(t); t = setTimeout(async () => {
+      if (kotak.value.trim().length < 2){ wadah.innerHTML = ''; return; }
+      hasil = (await (await fetch(URL_CARI + '?q=' + encodeURIComponent(kotak.value))).json()).hasil;
+      tampil(hasil);
+      const b = document.createElement('div'); b.dataset.baru = '1'; b.style.color = 'var(--aksen)'; b.style.fontWeight = '600';
+      b.textContent = (hasil.length ? '' : 'Tidak ditemukan. ') + '+ Buat barang baru "' + kotak.value.trim() + '"'; wadah.appendChild(b);
+      const p = wadah.firstElementChild; if (p) p.classList.add('pilih');
+    }, 200);
+  });
+  wadah.addEventListener('mousedown', e => e.preventDefault());
+  wadah.addEventListener('click', e => { const d = e.target.closest('[data-i]'); if (d) masuk(hasil[d.dataset.i]);
+    if (e.target.closest('[data-baru]')) barangBaru(); });
+  kotak.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== kotak) wadah.innerHTML = ''; }, 150));
+  function barangBaru(){
+    BarangBaru.buka({nama: kotak.value.trim(), setelah: async d => {
+      const r = await (await fetch(URL_CARI + '?q=' + encodeURIComponent(d.nama))).json();
+      hasil = r.hasil.filter(h => h.nama === d.nama);
+      if (hasil.length === 1){ masuk(hasil[0]); return; }
+      kotak.value = d.nama; tampil(hasil);
+      kabar('Barang "' + d.nama + '" ditambahkan. Pilih variannya.', false); kotak.focus();
+    }});
+  }
+  kotak.addEventListener('keydown', e => {
+    if (e.key === 'Escape'){ wadah.innerHTML = ''; return; }
+    const semua = [...wadah.querySelectorAll('[data-i],[data-baru]')];
+    if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey){ e.preventDefault(); if (!semua.length) return;
+      const d = semua.find(x => x.classList.contains('pilih')) || semua[0];
+      if (d.dataset.baru) barangBaru(); else masuk(hasil[d.dataset.i]); return; }
+    if (!semua.length || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    e.preventDefault();
+    let i = semua.findIndex(d => d.classList.contains('pilih')); semua.forEach(d => d.classList.remove('pilih'));
+    i = e.key === 'ArrowDown' ? Math.min(i + 1, semua.length - 1) : Math.max(i - 1, 0);
+    semua[i].classList.add('pilih'); semua[i].scrollIntoView({block: 'nearest'});
+  });
+
+  // ---------- foto: kecil, klik = lihat besar ----------
+  const lihat = document.getElementById('po-lihat');
+  document.getElementById('po-foto').addEventListener('click', e => {
+    const a = e.target.closest('[data-lihat]'); if (!a) return;
+    e.preventDefault(); lihat.querySelector('img').src = a.href; lihat.hidden = false;
+  });
+  lihat.addEventListener('click', () => { lihat.hidden = true; });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') lihat.hidden = true; });
+  const isiFoto = document.getElementById('po-foto-isi');
+  isiFoto.addEventListener('change', () => {
+    document.querySelectorAll('#po-foto .po-baru').forEach(x => x.remove());
+    [...isiFoto.files].forEach(f => { const d = document.createElement('span'); d.className = 'po-baru'; d.title = f.name + ' (tersimpan saat Simpan)';
+      if (f.type.startsWith('image/')){ const im = document.createElement('img'); im.src = URL.createObjectURL(f); d.append(im); } else d.textContent = 'PDF';
+      isiFoto.closest('label').before(d); });
+    if (isiFoto.files.length) kotor = true;
+  });
+
+  // ---------- simpan ----------
+  form.addEventListener('keydown', e => {
+    if ((e.key === 'Enter' && (e.ctrlKey || e.metaKey)) || (e.key.toLowerCase() === 's' && (e.ctrlKey || e.metaKey))){ e.preventDefault(); form.requestSubmit(); }
+  });
+  form.addEventListener('input', e => { if (!e.target.dataset.k) kotor = true; });
+  form.addEventListener('change', e => { if (e.target.name && e.target.name !== 'foto') kotor = true; });
+  form.addEventListener('submit', e => {
+    const sampai = e.submitter && e.submitter.id === 'po-sampai', datang = document.getElementById('datang');
+    if (sampai && datang && !kotor){ e.preventDefault(); datang.open = true; datang.scrollIntoView({behavior: 'smooth'}); return; }
+    if (!baris.length){ e.preventDefault(); kabar('Tambahkan minimal satu barang.', true); kotak.focus(); return; }
+    const kosong = baris.findIndex(r => !jml(r.qty));
+    if (kosong >= 0){ e.preventDefault(); kabar(baris[kosong].nama + ': jumlah belum diisi.', true);
+      tb.querySelector('[data-i="' + kosong + '"][data-k="qty"]').focus(); return; }
+    document.getElementById('po-json').value = JSON.stringify(baris.map(r => ({varian_id: r.varian_id, qty: r.qty, harga: r.harga,
+      jual: BOLEH ? r.jual : '', floor: BOLEH && !r.kunci ? r.floor : ''})));
+    kotor = false;
+  });
+  window.addEventListener('beforeunload', e => { if (kotor){ e.preventDefault(); e.returnValue = ''; } });
+  // ribuan() & kabar() dari base.html baru ada setelah isi halaman, jadi gambar setelah halaman siap.
+  document.addEventListener('DOMContentLoaded', gambar);
+})();
+</script>

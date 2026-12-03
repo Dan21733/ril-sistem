@@ -1,6 +1,6 @@
-{# Panel "Barang baru" yang bisa dipasang di halaman mana pun (24 Nov 2026, dipakai PO).
+{% comment %}Panel "Barang baru" yang bisa dipasang di halaman mana pun (24 Nov 2026, dipakai PO).
    Pakai: BarangBaru.buka({nama, harga, setelah: d => ...}); d = {id, nama} barang yang baru dibuat.
-   Isi formulir sama dengan Daftar barang / Nota tulis tangan (_barang_baru.html, ?panel=1). #}
+   Isi formulir sama dengan Daftar barang / Nota tulis tangan (_barang_baru.html, ?panel=1).{% endcomment %}
 <style>
 .bb-atas{display:grid;gap:12px 14px;grid-template-columns:1fr 1fr;margin-bottom:14px}.bb-atas .bb-nama,.bb-atas .bb-alias{grid-column:1/-1}
 .bb-tabel th,.bb-tabel td{padding:4px 4px;vertical-align:middle}.bb-tabel input,.bb-tabel select{padding:8px 9px;min-width:0}

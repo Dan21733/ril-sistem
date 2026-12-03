@@ -461,6 +461,92 @@ def tambah_baris(po, *, varian_id, jumlah, harga, jual=None, floor=None, penggun
     return baris
 
 
+def simpan_pesanan(pengguna, po, data, berkas=(), *, hak=frozenset(), toko=None):
+    """Simpan seluruh isi halaman pesanan (3 Des 2026): kepala + semua baris + foto sekaligus.
+
+    po None = pesanan baru (PO baru dibuat di sini, jadi tidak ada draf kosong).
+    data["baris_json"] = [{varian_id, qty, harga, jual, floor}] dalam teks seperti yang diketik.
+    Baris yang tidak ada lagi di daftar dihapus. Harga jual/floor langsung berlaku (lihat _ubah_jual).
+    """
+    import json
+    try:
+        daftar = json.loads(data.get("baris_json") or "[]")
+        assert isinstance(daftar, list)
+    except (ValueError, AssertionError):
+        raise Tolak("Data barang tidak terbaca. Muat ulang halaman.")
+    if not daftar:
+        raise Tolak("Tambahkan minimal satu barang.")
+    with transaction.atomic():
+        if po is None:
+            po = buat(pengguna, supplier_id=data.get("supplier"), tanggal_pesan=data.get("tanggal_pesan"),
+                      catatan=data.get("catatan"), toko=toko)
+        else:
+            _harus(po, "dibuat")
+            _ubah_kepala(pengguna, po, data)
+        ada = {b.varian_id: b for b in po.baris.all()}
+        info_semua = {v.id: v for v in VarianInfo.objects.filter(
+            pk__in=[int(r.get("varian_id")) for r in daftar if str(r.get("varian_id") or "").isdigit()])}
+        dilihat = set()
+        for r in daftar:
+            info = info_semua.get(int(r["varian_id"])) if str(r.get("varian_id") or "").isdigit() else None
+            if info is None:
+                raise Tolak("Ada barang yang sudah tidak ada. Hapus barisnya lalu cari lagi.")
+            nama = f"{info.item_name} {'' if info.variant == 'N/A' else info.variant}".strip()
+            if info.id in dilihat:
+                raise Tolak(f"{nama} ada dua kali. Gabungkan jumlahnya di satu baris.")
+            dilihat.add(info.id)
+            qty = baca_qty(r.get("qty"), info, nama=nama)
+            if qty <= 0:
+                raise Tolak(f"{nama}: jumlah harus lebih dari nol.")
+            try:
+                harga = baca_harga_qty(r.get("harga"), info)
+            except Tolak:
+                raise Tolak(f"{nama}: harga beli belum benar.")
+            b = ada.get(info.id)
+            if b is None:
+                PembelianBaris.objects.create(pembelian=po, varian=info, item_name=info.item_name,
+                                              variant=info.variant, jumlah_pesan=qty, harga=harga)
+            elif (b.jumlah_pesan, b.harga) != (qty, harga):
+                b.jumlah_pesan, b.harga = qty, harga
+                b.save(update_fields=["jumlah_pesan", "harga"])
+            _ubah_jual(pengguna, info, r.get("jual"), floor=r.get("floor"), hak=hak, po=po)
+        for vid, b in ada.items():
+            if vid not in dilihat:
+                b.delete()
+        penerima = data.get("penerima")
+        if penerima is not None:
+            sekarang = "otomatis" if not po.penerima_manual else str(po.penerima_id or "")
+            if penerima != sekarang:
+                atur_penerima(pengguna, po, penerima=penerima)
+        penerima_otomatis(po)
+        tambah_foto(pengguna, po, berkas)
+    return po
+
+
+def _ubah_kepala(pengguna, po, data):
+    """Supplier, tanggal pesan, dan catatan PO yang belum datang."""
+    ubah = []
+    sid = data.get("supplier")
+    if sid is not None and str(sid) != str(po.supplier_id):
+        s = Supplier.objects.filter(pk=sid, aktif=True).first() if str(sid).isdigit() else None
+        if s is None:
+            raise Tolak("Pilih supplier.")
+        layanan.catat(pengguna, sumber="pembelian", objek="pembelian", kolom="supplier",
+                      lama=po.supplier.nama, baru=s.nama, catatan=po.nomor)
+        po.supplier, po.mode_ppn = s, ("termasuk" if s.pkp else "tanpa")
+        ubah += ["supplier", "mode_ppn"]
+    if data.get("tanggal_pesan") is not None:
+        t = baca_tanggal(data.get("tanggal_pesan"), wajib=True, label="Tanggal pesan")
+        if t != po.tanggal_pesan:
+            po.tanggal_pesan = t
+            ubah.append("tanggal_pesan")
+    if data.get("catatan") is not None and rapikan_teks(data.get("catatan")) != po.catatan:
+        po.catatan = rapikan_teks(data.get("catatan"))
+        ubah.append("catatan")
+    if ubah:
+        po.save(update_fields=ubah)
+
+
 def simpan_baris(po, data, *, pengguna=None, hak=frozenset()):
     """Simpan jumlah pesan dan harga semua baris dari form (qty_<id>, harga_<id>).
     jual_<id> / floor_<id> (kalau ada) = harga jual / floor baru, langsung berlaku.

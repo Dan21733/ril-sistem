@@ -5,6 +5,7 @@ from django.core.paginator import Paginator
 from django.db.models import Value, F, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 
 from pos.models import Item
@@ -59,19 +60,76 @@ def daftar(request):
     })
 
 
+def _baris_editor(po):
+    """Baris PO dalam bentuk teks isian untuk halaman pesanan (sama seperti yang diketik)."""
+    from master.layanan import titipan
+    from master.layanan.satuan import satuan_dari
+    from master.templatetags.master_tags import harga_qty, qty_isi
+    if po is None:
+        return []
+    harga = svc.harga_jual_baris(po)
+    rp = lambda x: "" if not x else f"{x:,}".replace(",", ".")
+    hasil = []
+    for b in po.baris.select_related("varian").order_by("id"):
+        sat, k = satuan_dari(b)
+        h = harga.get(b.id) or {}
+        hasil.append({
+            "varian_id": b.varian_id, "nama": b.item_name, "varian": "" if b.variant == "N/A" else b.variant,
+            "satuan": sat if k > 1 else "", "qty": str(qty_isi(b.jumlah_pesan, b)),
+            "harga": rp(harga_qty(b.harga, b)), "jual": rp(harga_qty(h.get("jual"), b)),
+            "floor": rp(harga_qty(h.get("floor"), b)), "kunci": bool(h.get("kunci")),
+        })
+    return hasil
+
+
+def _konteks_editor(request, po, kirim=None):
+    """Isi untuk master/_po_editor.html (pesanan baru dan PO yang belum datang)."""
+    import json
+    hak = hak_pengguna(request.user)
+    baris = _baris_editor(po)
+    if kirim and kirim.get("baris_json"):
+        try:
+            baris = json.loads(kirim["baris_json"])
+        except ValueError:
+            pass
+    return {
+        "daftar_supplier": Supplier.objects.filter(aktif=True), "hari_ini": timezone.localdate(),
+        "penerima_boleh": svc.penerima_boleh(), "boleh_harga": "ubah_harga" in hak,
+        "usulan": svc.usulan_penerima(po)[0] if po else None,
+        "rincian_pic": svc.rincian_pic(po) if po else [],
+        "baris_awal": baris, "kirim": kirim or {},
+    }
+
+
+def _sesudah_simpan(request, po):
+    if request.POST.get("lanjut") == "datang":
+        return redirect(reverse("master:pembelian_detail", args=[po.id]) + "?datang=1#datang")
+    return redirect("master:pembelian_detail", po_id=po.id)
+
+
 @perlu("pembelian")
 def baru(request):
+    """Pesanan baru = halaman pesanan yang sama dengan PO yang belum datang (3 Des 2026).
+    PO baru dibuat saat disimpan, jadi tidak ada draf kosong."""
+    kirim = None
     if request.method == "POST":
         try:
-            po = svc.buat(request.user, supplier_id=request.POST.get("supplier"), toko=request.POST.get("toko"),
-                          tanggal_pesan=request.POST.get("tanggal_pesan"), catatan=request.POST.get("catatan"))
-            return redirect("master:pembelian_detail", po_id=po.id)
+            if "baris_json" not in request.POST:
+                # Cara lama (tanpa barang): tetap jalan untuk tautan/tes lama.
+                po = svc.buat(request.user, supplier_id=request.POST.get("supplier"), toko=request.POST.get("toko"),
+                              tanggal_pesan=request.POST.get("tanggal_pesan"), catatan=request.POST.get("catatan"))
+                return redirect("master:pembelian_detail", po_id=po.id)
+            po = svc.simpan_pesanan(request.user, None, request.POST, request.FILES.getlist("foto"),
+                                    hak=hak_pengguna(request.user), toko=request.POST.get("toko"))
+            messages.success(request, f"Pesanan {po.nomor} dibuat.")
+            return _sesudah_simpan(request, po)
         except Tolak as tolak:
             messages.error(request, str(tolak))
+            kirim = request.POST.dict()
+    pilih = int(request.GET["supplier"]) if (request.GET.get("supplier") or "").isdigit() else None
     return render(request, "master/pembelian_baru.html", {
-        "menu": "pembelian", "daftar_supplier": Supplier.objects.filter(aktif=True),
-        "hari_ini": timezone.localdate(),
-        "pilih_supplier": int(request.GET["supplier"]) if (request.GET.get("supplier") or "").isdigit() else None,
+        "menu": "pembelian", "pilih_supplier": int(kirim["supplier"]) if kirim and str(kirim.get("supplier") or "").isdigit() else pilih,
+        **_konteks_editor(request, None, kirim),
     })
 
 
@@ -143,6 +201,7 @@ def buka_dus(request):
 def cari_barang(request):
     """Pencarian barang untuk menambah baris PO. Balasan JSON."""
     from master.layanan import cari as svc_cari
+    from master.layanan import titipan
     cari, harga = svc_cari.pisah_harga(request.GET.get("q"))
     cari = layanan.rapikan_teks(cari)
     if len(cari) < 2 and harga is None:
@@ -178,6 +237,7 @@ def cari_barang(request):
             "harga": hb if (hb is None or k <= 1) else hb * k, "satuan": sat if k > 1 else "", "t": b["t"],
             "jual": b["max_price"] if (b["max_price"] is None or k <= 1) else b["max_price"] * k,
             "floor": b["min_price"] if (b["min_price"] is None or k <= 1) else b["min_price"] * k,
+            "kunci": titipan.floor_dikunci(v),
             "ket_harga": svc_cari.keterangan_harga(harga, hb) if harga else "",
         })
     if harga:
@@ -191,6 +251,7 @@ def cari_barang(request):
 @perlu("pembelian")
 def detail(request, po_id):
     po = get_object_or_404(Pembelian.objects.select_related("supplier"), pk=po_id)
+    kirim = None
     if request.method == "POST":
         aksi = request.POST.get("aksi")
         try:
@@ -199,6 +260,16 @@ def detail(request, po_id):
                                  jumlah=request.POST.get("jumlah"), harga=request.POST.get("harga"),
                                  jual=request.POST.get("jual"), floor=request.POST.get("floor"),
                                  pengguna=request.user, hak=hak_pengguna(request.user))
+            elif aksi == "simpan_pesanan":
+                try:
+                    svc.simpan_pesanan(request.user, po, request.POST, request.FILES.getlist("foto"),
+                                       hak=hak_pengguna(request.user))
+                except Tolak as tolak:
+                    messages.error(request, str(tolak))
+                    kirim = request.POST.dict()
+                else:
+                    messages.success(request, "Pesanan tersimpan.")
+                    return _sesudah_simpan(request, po)
             elif aksi == "simpan_baris":
                 n = svc.simpan_baris(po, request.POST, pengguna=request.user, hak=hak_pengguna(request.user))
                 messages.success(request, "Tersimpan." + (f" Harga jual/floor {n} barang diperbarui, langsung berlaku di kasir." if n else ""))
@@ -241,7 +312,9 @@ def detail(request, po_id):
                 messages.success(request, "Uang kembali dari supplier dicatat.")
         except Tolak as tolak:
             messages.error(request, str(tolak))
-        return redirect("master:pembelian_detail", po_id=po.id)
+        if kirim is None:
+            return redirect("master:pembelian_detail", po_id=po.id)
+        po.refresh_from_db()
 
     hasil = svc.hitung(po)
     if po.status == "dibuat":
@@ -273,6 +346,8 @@ def detail(request, po_id):
         "usulan": svc.usulan_penerima(po)[0] if po.status == "dibuat" else None,
         "rincian_pic": svc.rincian_pic(po) if po.status == "dibuat" else [],
         "tanpa_harga": [b for b in po.baris.all() if b.di_luar_pesanan and not b.harga] if po.status == "menunggu" else [],
+        "buka_datang": request.GET.get("datang") == "1",
+        **(_konteks_editor(request, po, kirim) if po.status == "dibuat" else {}),
     })
 
 

@@ -250,22 +250,47 @@ class PembelianTest(Dasar):
         self.assertEqual(Item.objects.get(item_name="Kikir").min_price, 1000)
         self.client.force_login(self.admin)
         h = self.client.get(reverse("master:pembelian_detail", args=[po.id]))
-        self.assertContains(h, f'name="jual_{kikir.id}" value="1.200"')
-        self.assertContains(h, f'name="floor_{kikir.id}" value="1.000"')
+        self.assertContains(h, '"jual": "1.200", "floor": "1.000"')
         r = self.client.post(reverse("master:pembelian_detail", args=[po.id]),
                              {"aksi": "simpan_baris", **data, f"jual_{kikir.id}": "1.500"}, follow=True)
         self.assertContains(r, "Harga jual/floor 1 barang diperbarui")
         self.assertEqual(Item.objects.get(item_name="Kikir").max_price, 1500)
 
-    def test_enter_di_tabel_po_tidak_menghapus(self):
-        # Tombol submit pertama di form tabel harus tombol simpan, bukan "Hapus" baris pertama.
-        import re
-        po = self._po()
+    def test_halaman_pesanan_satu_kali_simpan(self):
+        # 3 Des 2026: pesanan baru + barang + harga jual/floor + PIC disimpan sekali; tanpa draf kosong.
+        import json
+        from master.models import Pembelian
         self.client.force_login(self.admin)
-        h = self.client.get(reverse("master:pembelian_detail", args=[po.id])).content.decode()
-        form = h[h.index('id="form-baris"'):]
-        pertama = re.search(r"<button[^>]*>", form).group(0)
-        self.assertNotIn("hapus_", pertama)
+        h = self.client.get(reverse("master:pembelian_baru"))
+        self.assertContains(h, 'id="po-editor"'); self.assertNotContains(h, 'name="hapus_')
+        palu, kikir = self.info("Palu", "Kecil"), self.info("Kikir")
+        baris = [{"varian_id": palu.id, "qty": "10", "harga": "1.110", "jual": "", "floor": ""},
+                 {"varian_id": kikir.id, "qty": "2", "harga": "500", "jual": "900", "floor": "700"}]
+        data = {"supplier": self.supplier.id, "tanggal_pesan": "2026-10-01", "penerima": "otomatis", "catatan": "cepat"}
+        r = self.client.post(reverse("master:pembelian_baru"), {**data, "baris_json": "[]"})
+        self.assertContains(r, "minimal satu barang")                                   # gagal: isian tidak hilang
+        self.assertEqual(Pembelian.objects.count(), 0)
+        r = self.client.post(reverse("master:pembelian_baru"), {**data, "baris_json": json.dumps(baris), "lanjut": "datang"})
+        po = Pembelian.objects.get()
+        self.assertRedirects(r, reverse("master:pembelian_detail", args=[po.id]) + "?datang=1#datang", fetch_redirect_response=False)
+        self.assertEqual((po.baris.count(), po.catatan), (2, "cepat"))
+        k = Item.objects.get(item_name="Kikir")
+        self.assertEqual((k.max_price, k.min_price), (900, 700))
+        h = self.client.get(reverse("master:pembelian_detail", args=[po.id]) + "?datang=1")
+        self.assertContains(h, 'id="datang" style="margin-top:22px" open')
+        # ubah: hapus Palu, ganti jumlah Kikir; supplier diganti
+        from master.models import Supplier
+        lain = Supplier.objects.create(nama="CV Lain")
+        baris = [{"varian_id": kikir.id, "qty": "5", "harga": "500", "jual": "900", "floor": "700"}]
+        self.client.post(reverse("master:pembelian_detail", args=[po.id]),
+                         {"aksi": "simpan_pesanan", **data, "supplier": lain.id, "baris_json": json.dumps(baris)})
+        po.refresh_from_db()
+        self.assertEqual((po.supplier_id, [b.jumlah_pesan for b in po.baris.all()]), (lain.id, [5]))
+        # dobel barang ditolak, isian tetap tampil
+        r = self.client.post(reverse("master:pembelian_detail", args=[po.id]),
+                             {"aksi": "simpan_pesanan", **data, "baris_json": json.dumps(baris * 2)})
+        self.assertContains(r, "ada dua kali")
+        self.assertEqual(po.baris.count(), 1)
 
     def test_alur_lewat_layar_dan_hak(self):
         from master.models import Pembelian
