@@ -14,7 +14,7 @@ from master.layanan import bukadus
 from master.layanan import inti as layanan
 from master.layanan import lokasi as svc_lokasi
 from master.layanan import pembelian as svc
-from master.akun.akses import perlu
+from master.akun.akses import hak_pengguna, perlu
 from master.layanan.inti import Tolak
 from master.models import (
     BukaDus,
@@ -158,7 +158,7 @@ def cari_barang(request):
     qs = qs.annotate(t=svc_cari.tingkat(cari, lain=("brand",)),
                      j=svc_cari.jarak_harga(harga, jual="cost_amount", floor=None) if harga else Value(0))
     barang = list(qs.order_by("j" if harga and not cari else "t", "t", "item_name", "variant")
-                  .values("item_name", "variant", "in_stock", "t")[:60 if not harga else 120])
+                  .values("item_name", "variant", "in_stock", "max_price", "min_price", "t")[:60 if not harga else 120])
     barang.sort(key=lambda b: (b["t"], kunci_alami(b["item_name"]), kunci_alami(b["variant"])))
     if not harga:
         barang = barang[:25]
@@ -176,6 +176,8 @@ def cari_barang(request):
             # Barang per meter/kg: stok & harga beli per satuan (isian PO juga per satuan).
             "stok": b["in_stock"] if k <= 1 else format_jumlah(b["in_stock"] or 0, sat, k),
             "harga": hb if (hb is None or k <= 1) else hb * k, "satuan": sat if k > 1 else "", "t": b["t"],
+            "jual": b["max_price"] if (b["max_price"] is None or k <= 1) else b["max_price"] * k,
+            "floor": b["min_price"] if (b["min_price"] is None or k <= 1) else b["min_price"] * k,
             "ket_harga": svc_cari.keterangan_harga(harga, hb) if harga else "",
         })
     if harga:
@@ -194,10 +196,12 @@ def detail(request, po_id):
         try:
             if aksi == "tambah_baris":
                 svc.tambah_baris(po, varian_id=request.POST.get("varian_id"),
-                                 jumlah=request.POST.get("jumlah"), harga=request.POST.get("harga"))
+                                 jumlah=request.POST.get("jumlah"), harga=request.POST.get("harga"),
+                                 jual=request.POST.get("jual"), floor=request.POST.get("floor"),
+                                 pengguna=request.user, hak=hak_pengguna(request.user))
             elif aksi == "simpan_baris":
-                svc.simpan_baris(po, request.POST)
-                messages.success(request, "Tersimpan.")
+                n = svc.simpan_baris(po, request.POST, pengguna=request.user, hak=hak_pengguna(request.user))
+                messages.success(request, "Tersimpan." + (f" Harga jual/floor {n} barang diperbarui, langsung berlaku di kasir." if n else ""))
             elif aksi == "penerima":
                 svc.atur_penerima(request.user, po, penerima=request.POST.get("penerima", ""))
                 messages.success(request, "Penerima tersimpan." if po.penerima else "Tersimpan, tapi PO belum punya penerima.")
@@ -240,6 +244,10 @@ def detail(request, po_id):
         return redirect("master:pembelian_detail", po_id=po.id)
 
     hasil = svc.hitung(po)
+    if po.status == "dibuat":
+        jual = svc.harga_jual_baris(po)
+        for h in hasil["baris"]:
+            h["harga_jual"] = jual.get(h["objek"].id) or {}
     daftar_retur = []
     if po.status == "diterima":
         boleh = svc.sisa_retur(po)
@@ -255,6 +263,7 @@ def detail(request, po_id):
         "daftar_retur": daftar_retur, "bisa_retur": any(h.get("boleh_retur") for h in hasil["baris"]),
         "mode_ppn": Pembelian.MODE_PPN, "cara_bagi": Pembelian.CARA_BAGI, "cara_bayar": Pembayaran.CARA,
         "hari_ini": timezone.localdate(),
+        "boleh_harga": "ubah_harga" in hak_pengguna(request.user),
         "tarif_sekarang": svc.tarif_pada(tanggal),
         "terlambat": bool(po.status == "diterima" and po.sisa > 0 and po.jatuh_tempo and po.jatuh_tempo < timezone.localdate()),
         "pilihan_lokasi": svc_lokasi.pilihan() if svc.stok_ikut(po) else [],

@@ -1,37 +1,80 @@
-<style>.pilih-cari{width:100%;margin-bottom:4px}.pilih-cari.kosong{border-color:var(--bahaya,#a12b2b)!important}</style>
+<style>
+.pc-wadah{position:relative}
+.pc-daftar{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:40;max-height:280px;overflow:auto;
+  background:var(--kartu,#fff);border:1px solid var(--garis-kuat,var(--garis,#ccc));border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.12)}
+.pc-daftar[hidden]{display:none}
+.pc-daftar div{padding:9px 12px;cursor:pointer;border-bottom:1px solid var(--garis,#eee)}
+.pc-daftar div:last-child{border-bottom:0}
+.pc-daftar div.pilih{background:var(--aksen-lembut,var(--tint-lembut,#f7e9df))}
+.pc-daftar .pc-baru{color:var(--aksen,var(--tint,#b4541f));font-weight:600}
+.pc-daftar .pc-kosong{color:var(--redup,var(--teks2,#777));cursor:default}
+</style>
 <script>
-/* Dropdown panjang (select[data-cari]): kotak cari di atasnya. Cocok di bagian mana saja,
-   jadi "kuda" ketemu "PT Kuda" / "CV Kuda Mas", juga nama lain (alias) yang ikut tampil di pilihan.
-   Mengetik hanya memilih yang cocok pertama; event change baru dikirim saat Enter atau keluar dari kotak,
-   supaya filter yang otomatis kirim saat berubah tidak terkirim di tengah ketikan. */
+/* Dropdown jadi satu kotak cari (select[data-cari]), 3 Des 2026.
+   - Ketik bagian mana saja dari nama: "kuda" ketemu "PT Kuda" / "CV Kuda Mas", juga nama lain yang ikut tampil.
+   - Panah atas/bawah + Enter, atau klik. Esc batal.
+   - data-cari-tambah="<id laci>": baris terakhir "+ Tambah baru" membuka laci itu dengan nama yang diketik
+     (sama seperti "+ Buat barang baru" di pencarian barang).
+   <select> aslinya tetap ada (disembunyikan) supaya formulir dan event change tetap jalan seperti biasa. */
 (() => {
   const rapi = t => (t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ');
   const pasang = sel => {
     if (sel.dataset.cariPasang) return; sel.dataset.cariPasang = '1';
+    const kosongOpsi = [...sel.options].find(o => !o.value);
+    const wajib = sel.required; sel.required = false;
+    const wadah = document.createElement('div'); wadah.className = 'pc-wadah';
     const i = document.createElement('input');
-    i.type = 'search'; i.className = 'pilih-cari'; i.autocomplete = 'off';
-    i.placeholder = sel.dataset.cari || 'Ketik untuk cari…'; i.setAttribute('aria-label', i.placeholder);
-    sel.before(i);
-    let terkirim = sel.value;
-    const kirim = () => { if (sel.value !== terkirim) { terkirim = sel.value; sel.dispatchEvent(new Event('change', {bubbles: true})); } };
-    sel.addEventListener('change', () => { terkirim = sel.value; });
-    i.addEventListener('input', () => {
-      const kata = rapi(i.value).split(' ').filter(Boolean);
-      let pertama = null;
-      [...sel.options].forEach(o => {
-        const cocok = !o.value || kata.every(k => rapi(o.text).includes(k));
-        o.hidden = !cocok;
-        if (cocok && o.value && !pertama) pertama = o;
-      });
-      if (kata.length && pertama) sel.value = pertama.value;
-      if (!kata.length) sel.value = terkirim;
-      i.classList.toggle('kosong', kata.length > 0 && !pertama);
-    });
+    i.type = 'text'; i.autocomplete = 'off'; i.required = wajib;
+    i.placeholder = sel.dataset.cari || 'Ketik untuk cari'; i.setAttribute('aria-label', i.placeholder);
+    if (sel.id) { i.id = sel.id + '-cari'; }
+    const daftar = document.createElement('div'); daftar.className = 'pc-daftar'; daftar.hidden = true;
+    sel.before(wadah); wadah.append(i, daftar, sel); sel.style.display = 'none';
+    const teks = () => { const o = sel.options[sel.selectedIndex]; return o && o.value ? o.text : ''; };
+    const segarkan = () => { i.value = teks(); i.setCustomValidity(''); };
+    segarkan();
+    sel.addEventListener('change', segarkan);
+    let pilihan = [], aktif = -1;
+    const tutup = () => { daftar.hidden = true; aktif = -1; };
+    const sorot = n => {
+      const el = [...daftar.querySelectorAll('[data-n]')]; if (!el.length) return;
+      aktif = Math.max(0, Math.min(n, el.length - 1));
+      el.forEach((d, k) => d.classList.toggle('pilih', k === aktif)); el[aktif].scrollIntoView({block: 'nearest'});
+    };
+    const tampil = () => {
+      const q = i.value.trim(), kata = rapi(q).split(' ').filter(Boolean);
+      const cocok = [...sel.options].filter(o => o.value && kata.every(k => rapi(o.text).includes(k)));
+      pilihan = [];
+      if (!kata.length && kosongOpsi && !wajib) pilihan.push({opsi: kosongOpsi, label: kosongOpsi.text});
+      cocok.slice(0, 80).forEach(o => pilihan.push({opsi: o, label: o.text}));
+      if (sel.dataset.cariTambah) pilihan.push({tambah: q, label: (q && !cocok.length ? 'Tidak ditemukan. ' : '') + '+ Tambah baru' + (q ? ' "' + q + '"' : '')});
+      daftar.innerHTML = '';
+      pilihan.forEach((p, n) => { const d = document.createElement('div'); d.dataset.n = n; d.textContent = p.label;
+        if ('tambah' in p) d.className = 'pc-baru'; daftar.append(d); });
+      if (!pilihan.length) { const d = document.createElement('div'); d.className = 'pc-kosong'; d.textContent = 'Tidak ditemukan'; daftar.append(d); }
+      daftar.hidden = false; aktif = -1;
+      if (kata.length && pilihan.length) sorot(0);
+    };
+    const ambil = n => {
+      const p = pilihan[n]; if (!p) return;
+      tutup();
+      if ('tambah' in p) { segarkan(); if (window.bukaLaci) bukaLaci(sel.dataset.cariTambah, p.tambah ? {nama: p.tambah} : {}); return; }
+      const lama = sel.value; sel.value = p.opsi.value; segarkan();
+      if (sel.value !== lama) sel.dispatchEvent(new Event('change', {bubbles: true}));
+    };
+    i.addEventListener('focus', () => { i.select(); tampil(); });
+    i.addEventListener('click', () => { if (daftar.hidden) tampil(); });
+    i.addEventListener('input', () => { i.setCustomValidity(i.value.trim() ? 'Pilih dari daftar.' : ''); tampil(); });
     i.addEventListener('keydown', e => {
-      if (e.key !== 'Enter' || e.ctrlKey || e.metaKey) return;
-      e.preventDefault(); kirim(); sel.focus();
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (daftar.hidden) tampil(); sorot(aktif + (e.key === 'ArrowDown' ? 1 : -1)); return; }
+      if (e.key === 'Escape' && !daftar.hidden) { e.preventDefault(); e.stopPropagation(); segarkan(); tutup(); return; }
+      if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && !daftar.hidden && aktif >= 0) { e.preventDefault(); ambil(aktif); }
     });
-    i.addEventListener('blur', kirim);
+    daftar.addEventListener('mousedown', e => e.preventDefault());
+    daftar.addEventListener('click', e => { const d = e.target.closest('[data-n]'); if (d) ambil(+d.dataset.n); });
+    i.addEventListener('blur', () => {
+      if (!i.value.trim() && kosongOpsi && sel.value) { sel.value = kosongOpsi.value; sel.dispatchEvent(new Event('change', {bubbles: true})); }
+      segarkan(); tutup();
+    });
   };
   const semua = () => document.querySelectorAll('select[data-cari]').forEach(pasang);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', semua); else semua();

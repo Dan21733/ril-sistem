@@ -393,7 +393,56 @@ def _harus(po, *status):
         raise Tolak(f"Tidak bisa dilakukan saat status {po.get_status_display()}.")
 
 
-def tambah_baris(po, *, varian_id, jumlah, harga):
+def harga_jual_baris(po):
+    """{id baris: {"jual", "floor", "kunci"}} harga jual & floor sekarang (per kelipatan) untuk tabel PO.
+    kunci = floor barang titipan (dihitung dari diskon maks pemilik, tidak diisi manual)."""
+    from master.layanan import titipan
+    baris = list(po.baris.select_related("varian"))
+    harga = {(i["item_name"], i["variant"]): i for i in Item.objects.filter(
+        item_name__in={b.item_name for b in baris}).values("item_name", "variant", "max_price", "min_price")}
+    hasil = {}
+    for b in baris:
+        h = harga.get((b.item_name, b.variant)) or {}
+        hasil[b.id] = {"jual": h.get("max_price"), "floor": h.get("min_price"), "kunci": titipan.floor_dikunci(b.varian)}
+    return hasil
+
+
+def _ubah_jual(pengguna, info, teks, *, hak, po, floor=None):
+    """Harga jual & floor baru dari isian PO, langsung berlaku di kasir (keputusan pemilik 3 Des 2026).
+    Kosong atau sama dengan sekarang = tidak diubah. Butuh hak ubah_harga.
+    Mengembalikan 1 kalau ada yang berubah, 0 kalau tidak."""
+    from master.layanan import titipan
+    if pengguna is None:
+        return 0
+    jual = baca_harga_qty(teks, info, boleh_kosong=True)
+    kunci = titipan.floor_dikunci(info)
+    fl = None if kunci else baca_harga_qty(floor, info, boleh_kosong=True)
+    if (jual is not None and jual < 0) or (fl is not None and fl < 0):
+        raise Tolak(f"{info.item_name}: harga tidak boleh minus.")
+    sekarang = Item.objects.filter(item_name=info.item_name, variant=info.variant).values("max_price", "min_price").first()
+    if sekarang is None:
+        return 0
+    if jual == sekarang["max_price"]:
+        jual = None
+    if fl == sekarang["min_price"]:
+        fl = None
+    if jual is None and fl is None:
+        return 0
+    akhir_jual = jual if jual is not None else sekarang["max_price"]
+    akhir_floor = fl if fl is not None else sekarang["min_price"]
+    if not kunci and akhir_jual and akhir_floor and akhir_floor > akhir_jual:
+        nama = f"{info.item_name} {'' if info.variant == 'N/A' else info.variant}".strip()
+        raise Tolak(f"{nama}: floor lebih tinggi dari harga jual.")
+    catatan = f"harga dari {po.nomor}"
+    berubah = False
+    if jual is not None:
+        berubah |= layanan.ubah_varian(pengguna, info, "max_price", jual, hak=hak, catatan=catatan)[1]
+    if fl is not None:
+        berubah |= layanan.ubah_varian(pengguna, info, "min_price", fl, hak=hak, catatan=catatan)[1]
+    return int(berubah)
+
+
+def tambah_baris(po, *, varian_id, jumlah, harga, jual=None, floor=None, pengguna=None, hak=frozenset()):
     _harus(po, "dibuat")
     info = VarianInfo.objects.filter(pk=varian_id).first()
     if info is None:
@@ -407,13 +456,17 @@ def tambah_baris(po, *, varian_id, jumlah, harga):
         pembelian=po, varian=info, item_name=info.item_name, variant=info.variant,
         jumlah_pesan=qty, harga=baca_harga_qty(harga, info),
     )
+    _ubah_jual(pengguna, info, jual, floor=floor, hak=hak, po=po)
     penerima_otomatis(po)
     return baris
 
 
-def simpan_baris(po, data):
-    """Simpan jumlah pesan dan harga semua baris dari form (qty_<id>, harga_<id>)."""
+def simpan_baris(po, data, *, pengguna=None, hak=frozenset()):
+    """Simpan jumlah pesan dan harga semua baris dari form (qty_<id>, harga_<id>).
+    jual_<id> / floor_<id> (kalau ada) = harga jual / floor baru, langsung berlaku.
+    Mengembalikan jumlah barang yang harganya berubah."""
     _harus(po, "dibuat")
+    ganti_jual = 0
     with transaction.atomic():
         for b in po.baris.select_related("varian"):
             if f"hapus_{b.id}" in data:
@@ -425,7 +478,11 @@ def simpan_baris(po, data):
             b.jumlah_pesan = qty
             b.harga = baca_harga_qty(data.get(f"harga_{b.id}"), b)
             b.save(update_fields=["jumlah_pesan", "harga"])
+            if f"jual_{b.id}" in data or f"floor_{b.id}" in data:
+                ganti_jual += _ubah_jual(pengguna, b.varian, data.get(f"jual_{b.id}"), floor=data.get(f"floor_{b.id}"),
+                                         hak=hak, po=po)
         penerima_otomatis(po)
+    return ganti_jual
 
 
 def catat_datang(pengguna, po, data):

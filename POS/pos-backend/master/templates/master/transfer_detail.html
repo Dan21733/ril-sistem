@@ -19,7 +19,8 @@
 </div>{% endif %}
 
 {% if tr.status == "draf" %}
-<form method="post">{% csrf_token %}<input type="hidden" name="aksi" value="simpan_baris">
+{# Tombol bawaan untuk Enter: tanpa ini Enter memakai tombol submit pertama, yaitu "Hapus" baris pertama (bug 3 Des 2026). #}
+<form method="post">{% csrf_token %}<input type="hidden" name="aksi" value="simpan_baris"><button type="submit" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden">Simpan</button>
 <div class="gulir"><table>
   <tr><th>Barang</th><th>Varian</th><th>Rak</th><th class="angka">Jumlah</th>{% if tr.dari.stok_di_kasir and pilihan_lokasi %}<th>Diambil dari</th>{% endif %}<th></th></tr>
   {% for b in baris %}<tr><td>{{ b.item_name }}</td><td>{{ b.variant|varian }}</td><td>{{ b.varian.rak_id|default:"-" }}</td>

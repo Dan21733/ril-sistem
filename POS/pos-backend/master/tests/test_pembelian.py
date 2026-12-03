@@ -218,6 +218,55 @@ class PembelianTest(Dasar):
         po.refresh_from_db()
         svc.tambah_baris(po, varian_id=self.info("Kikir").id, jumlah=1, harga=500)
 
+    def test_harga_jual_dari_po_langsung_berlaku(self):
+        # 3 Des 2026: harga jual bisa diisi di tabel PO dan langsung berlaku di kasir (perlu hak ubah_harga).
+        from master.layanan import pembelian as svc
+        from master.models import MutasiStok
+        semua = {"ubah_harga"}
+        po = self._po()
+        svc.tambah_baris(po, varian_id=self.info("Kikir").id, jumlah=2, harga=500, jual="900",
+                         pengguna=self.admin, hak=semua)
+        self.assertEqual(Item.objects.get(item_name="Kikir").max_price, 900)
+        jual = svc.harga_jual_baris(po)
+        self.assertEqual(sorted(x["jual"] for x in jual.values()), [900, Item.objects.get(item_name="Palu", variant="Kecil").max_price])
+        data = {}
+        for b in po.baris.all():
+            data.update({f"qty_{b.id}": b.jumlah_pesan, f"harga_{b.id}": b.harga,
+                         f"jual_{b.id}": jual[b.id]["jual"], f"floor_{b.id}": jual[b.id]["floor"]})
+        kikir = po.baris.get(item_name="Kikir")
+        self.assertEqual(svc.simpan_baris(po, data, pengguna=self.admin, hak=semua), 0)     # tidak ada yang berubah
+        data[f"jual_{kikir.id}"] = "1.200"
+        with self.assertRaises(Tolak):                                                     # tanpa hak ubah_harga
+            svc.simpan_baris(po, data, pengguna=self.admin, hak=set())
+        self.assertEqual(svc.simpan_baris(po, data, pengguna=self.admin, hak=semua), 1)
+        self.assertEqual(Item.objects.get(item_name="Kikir").max_price, 1200)
+        data[f"jual_{kikir.id}"] = ""                                                       # kosong = tetap
+        self.assertEqual(svc.simpan_baris(po, data, pengguna=self.admin, hak=semua), 0)
+        data[f"floor_{kikir.id}"] = "1.300"                                                 # floor > harga jual
+        with self.assertRaises(Tolak):
+            svc.simpan_baris(po, data, pengguna=self.admin, hak=semua)
+        data[f"floor_{kikir.id}"] = "1.000"
+        self.assertEqual(svc.simpan_baris(po, data, pengguna=self.admin, hak=semua), 1)
+        self.assertEqual(Item.objects.get(item_name="Kikir").min_price, 1000)
+        self.client.force_login(self.admin)
+        h = self.client.get(reverse("master:pembelian_detail", args=[po.id]))
+        self.assertContains(h, f'name="jual_{kikir.id}" value="1.200"')
+        self.assertContains(h, f'name="floor_{kikir.id}" value="1.000"')
+        r = self.client.post(reverse("master:pembelian_detail", args=[po.id]),
+                             {"aksi": "simpan_baris", **data, f"jual_{kikir.id}": "1.500"}, follow=True)
+        self.assertContains(r, "Harga jual/floor 1 barang diperbarui")
+        self.assertEqual(Item.objects.get(item_name="Kikir").max_price, 1500)
+
+    def test_enter_di_tabel_po_tidak_menghapus(self):
+        # Tombol submit pertama di form tabel harus tombol simpan, bukan "Hapus" baris pertama.
+        import re
+        po = self._po()
+        self.client.force_login(self.admin)
+        h = self.client.get(reverse("master:pembelian_detail", args=[po.id])).content.decode()
+        form = h[h.index('id="form-baris"'):]
+        pertama = re.search(r"<button[^>]*>", form).group(0)
+        self.assertNotIn("hapus_", pertama)
+
     def test_alur_lewat_layar_dan_hak(self):
         from master.models import Pembelian
         self.client.force_login(self.finance)
@@ -485,7 +534,7 @@ class FakturManualTest(Dasar):
         baru = Supplier.objects.get(nama="CV Baru Jaya")
         self.assertRedirects(r, reverse("master:pembelian_baru") + f"?supplier={baru.id}", fetch_redirect_response=False)
         h = self.client.get(reverse("master:pembelian_baru") + f"?supplier={baru.id}")
-        self.assertContains(h, f'value="{baru.id}" selected'); self.assertContains(h, "+ Supplier baru")
+        self.assertContains(h, f'value="{baru.id}" selected'); self.assertContains(h, 'data-cari-tambah="laci-supplier"')
         r = self.client.post(reverse("master:supplier"), {"aksi": "tambah", "nama": "CV Baru Jaya", "kembali": "pembelian_baru"})
         self.assertIn("tambah=laci-supplier", r["Location"])                                   # gagal: panel dibuka lagi
         self.assertContains(self.client.get(reverse("master:supplier") + f"?buka={baru.id}"), "Ubah CV Baru Jaya")

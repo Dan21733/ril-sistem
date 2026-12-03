@@ -37,19 +37,24 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
   {% if not po.penerima %}<div class="kecil" style="flex:1 1 100%;color:var(--bahaya)">Belum ditugaskan: PO ini tidak muncul di tablet siapa pun.</div>{% endif %}
 </div>
 <h3 style="margin-top:0">Barang yang dipesan</h3>
-<form method="post" id="form-baris">{% csrf_token %}<input type="hidden" name="aksi" value="simpan_baris">
+{# Tombol bawaan untuk Enter: tanpa ini Enter memakai tombol submit pertama, yaitu "Hapus" baris pertama (bug 3 Des 2026). #}
+<form method="post" id="form-baris">{% csrf_token %}<input type="hidden" name="aksi" value="simpan_baris"><button type="submit" tabindex="-1" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden">Simpan</button>
 <div class="gulir"><table>
-  <tr><th>Barang</th><th>Varian</th><th class="angka">Jumlah</th><th class="angka">Harga satuan</th><th class="angka">Jumlah harga</th><th></th></tr>
+  <tr><th>Barang</th><th>Varian</th><th class="angka">Jumlah</th><th class="angka">Harga beli satuan</th><th class="angka" title="Harga jual di kasir. Diubah di sini langsung berlaku.">Harga jual</th><th class="angka" title="Harga terendah yang boleh diberikan kasir. Diubah di sini langsung berlaku.">Floor</th><th class="angka">Jumlah harga</th><th></th></tr>
   {% for h in hasil.baris %}
   <tr><td>{{ h.objek.item_name }}</td><td>{{ h.objek.variant|varian }}</td>
     <td class="angka"><input class="kotak" style="width:90px" name="qty_{{ h.objek.id }}" value="{{ h.objek.jumlah_pesan|qty_isi:h.objek }}" inputmode="{% if h.objek|berkoma %}decimal{% else %}numeric{% endif %}"></td>
-    <td class="angka"><input class="kotak" name="harga_{{ h.objek.id }}" value="{{ h.objek.harga|harga_qty:h.objek|ribuan }}" inputmode="numeric" title="{% if h.objek|berkoma %}harga per {{ h.objek|nama_satuan }}{% endif %}"></td>
+    <td class="angka"><input class="kotak" data-beli name="harga_{{ h.objek.id }}" value="{{ h.objek.harga|harga_qty:h.objek|ribuan }}" inputmode="numeric" title="{% if h.objek|berkoma %}harga per {{ h.objek|nama_satuan }}{% endif %}"></td>
+    {% with hj=h.harga_jual %}
+    <td class="angka" data-sel="jual">{% if boleh_harga %}<input class="kotak" data-harga name="jual_{{ h.objek.id }}" value="{% if hj.jual %}{{ hj.jual|harga_qty:h.objek|ribuan }}{% endif %}" placeholder="belum ada" inputmode="numeric" style="width:110px">{% else %}<span data-teks="{{ hj.jual|default_if_none:0|harga_qty:h.objek }}">{% if hj.jual %}{{ hj.jual|harga_qty:h.objek|ribuan }}{% else %}belum ada{% endif %}</span>{% endif %}<div class="kecil" data-ket-untung></div></td>
+    <td class="angka" data-sel="floor">{% if boleh_harga and not hj.kunci %}<input class="kotak" data-harga name="floor_{{ h.objek.id }}" value="{% if hj.floor %}{{ hj.floor|harga_qty:h.objek|ribuan }}{% endif %}" placeholder="belum ada" inputmode="numeric" style="width:110px">{% else %}<span data-teks="{{ hj.floor|default_if_none:0|harga_qty:h.objek }}" {% if hj.kunci %}title="Floor barang titipan dihitung dari diskon maks pemilik barang."{% endif %}>{% if hj.floor %}{{ hj.floor|harga_qty:h.objek|ribuan }}{% else %}belum ada{% endif %}{% if hj.kunci %} (titipan){% endif %}</span>{% endif %}<div class="kecil" data-ket-untung></div></td>
+    {% endwith %}
     <td class="angka">{{ h.jumlah|ribuan }}</td>
     <td><button class="tombol kecil bahaya" type="submit" name="hapus_{{ h.objek.id }}" value="1">Hapus</button></td></tr>
-  {% empty %}<tr><td colspan="6" class="redup" style="padding:24px;text-align:center">Belum ada barang. Tambahkan di bawah.</td></tr>
+  {% empty %}<tr><td colspan="8" class="redup" style="padding:24px;text-align:center">Belum ada barang. Tambahkan di bawah.</td></tr>
   {% endfor %}
 </table></div>
-{% if hasil.baris %}<div style="margin-top:12px"><button class="tombol" type="submit">Simpan perubahan jumlah dan harga</button></div>{% endif %}
+{% if hasil.baris %}<div style="margin-top:12px"><button class="tombol" type="submit">Simpan perubahan jumlah dan harga</button>{% if boleh_harga %} <span class="redup kecil">Harga jual dan floor yang diubah langsung berlaku di kasir.</span>{% endif %}</div>{% endif %}
 </form>
 
 <h3>Tambah barang</h3>
@@ -57,7 +62,9 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
   <div class="baris">
     <div style="flex:3;min-width:260px"><label>Cari barang (nama, varian, brand, atau alias)</label><input type="text" id="cari-barang" autocomplete="off" placeholder="ketik minimal 2 huruf" autofocus><div id="hasil-cari"></div></div>
     <div style="width:120px"><label>Jumlah</label><input type="text" name="jumlah" id="tambah-jumlah" inputmode="decimal" required></div>
-    <div style="width:170px"><label>Harga satuan</label><input type="text" name="harga" id="tambah-harga" inputmode="numeric" required></div>
+    <div style="width:170px"><label>Harga beli satuan</label><input type="text" name="harga" id="tambah-harga" inputmode="numeric" required></div>
+    {% if boleh_harga %}<div style="width:140px" data-sel="jual"><label>Harga jual</label><input type="text" name="jual" id="tambah-jual" inputmode="numeric" placeholder="belum ada" data-harga><div class="kecil" data-ket-untung></div></div>
+    <div style="width:140px" data-sel="floor"><label>Floor</label><input type="text" name="floor" id="tambah-floor" inputmode="numeric" placeholder="belum ada" data-harga><div class="kecil" data-ket-untung></div></div>{% endif %}
     <div><button class="tombol utama" type="submit">Tambah</button></div>
   </div>
   <p class="redup kecil" style="margin:10px 0 0">Harga terisi otomatis dari harga beli terakhir, atau modal terakhir kalau belum pernah dibeli lewat sini.</p>
@@ -104,6 +111,8 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
     document.getElementById('varian-id').value = h.id;
     kotak.value = h.nama + (h.varian ? ' / ' + h.varian : '');
     document.getElementById('tambah-harga').value = h.harga == null ? '' : ribuan(h.harga);
+    const tj = document.getElementById('tambah-jual'), tf = document.getElementById('tambah-floor');
+    if (tj) { tj.value = h.jual ? ribuan(h.jual) : ''; tf.value = h.floor ? ribuan(h.floor) : ''; segarUntung(document.getElementById('form-tambah')); }
     wadah.innerHTML = ''; document.getElementById('tambah-jumlah').focus();
   }
   kotak.addEventListener('input', () => {
@@ -142,6 +151,30 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
       i = e.key === 'ArrowDown' ? Math.min(i + 1, semua.length - 1) : Math.max(i - 1, 0); semua[i].classList.add('pilih'); semua[i].scrollIntoView({block:'nearest'}); }
     if (e.key === 'Enter'){ e.preventDefault(); const d = semua[Math.max(i, 0)]; if (d.dataset.baru) barangBaru(); else pilih(hasil[d.dataset.i]); }
   });
+  // Harga jual & floor vs harga beli: tampil untung %, merah kalau belum ada / di bawah harga beli.
+  const angka = v => +String(v || '').replace(/\D/g, '');
+  function segarUntung(wadah){
+    if (!wadah) return;
+    const bi = wadah.querySelector('[data-beli]') || (wadah.id === 'form-tambah' ? document.getElementById('tambah-harga') : null);
+    const beli = angka(bi && bi.value);
+    const nilai = sel => { const x = wadah.querySelector('[data-sel=' + sel + ']'); if (!x) return null;
+      const i = x.querySelector('[data-harga]'), t = x.querySelector('[data-teks]'); return i ? angka(i.value) : angka(t && t.dataset.teks); };
+    const jual = nilai('jual'), floor = nilai('floor');
+    wadah.querySelectorAll('[data-sel]').forEach(x => {
+      const ket = x.querySelector('[data-ket-untung]'); if (!ket) return;
+      const v = x.dataset.sel === 'jual' ? jual : floor;
+      ket.className = 'kecil'; ket.style.color = ''; ket.textContent = '';
+      if (!v){ ket.textContent = x.dataset.sel === 'jual' ? 'harga jual masih 0' : 'floor masih 0'; ket.style.color = 'var(--bahaya)'; return; }
+      if (x.dataset.sel === 'floor' && jual && v > jual){ ket.textContent = 'di atas harga jual'; ket.style.color = 'var(--bahaya)'; return; }
+      if (!beli) return;
+      const p = Math.round((v - beli) / beli * 1000) / 10;
+      ket.textContent = p < 0 ? 'rugi ' + (-p) + '%' : 'untung ' + p + '%';
+      if (p <= 0) ket.style.color = 'var(--bahaya)'; else ket.className = 'kecil redup';
+    });
+  }
+  document.querySelectorAll('#form-baris tr').forEach(segarUntung); segarUntung(document.getElementById('form-tambah'));
+  document.addEventListener('input', e => { if (e.target.matches('[data-beli],[data-harga],#tambah-harga'))
+    segarUntung(e.target.closest('#form-baris tr') || document.getElementById('form-tambah')); });
   const datang = document.getElementById('form-datang');
   if (datang) datang.addEventListener('submit', e => {
     const beda = [...datang.querySelectorAll('[data-pesan]')].some(i => i.value.trim() !== i.dataset.pesan);
