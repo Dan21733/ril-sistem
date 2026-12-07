@@ -403,6 +403,9 @@ async function storedDeviceHeader() {
   }
 }
 
+/* Batas tunggu pencarian online sebelum pindah ke salinan katalog di perangkat. */
+const CARI_BATAS_MS = 4000
+
 async function loadItems(page = 1) {
   const isFirstPage = page === 1
 
@@ -421,6 +424,26 @@ async function loadItems(page = 1) {
   abortController = new AbortController()
 
   loadingItems.value = true
+
+  /*
+   * 7 Des 2026: tablet yang "setengah offline" (Wi-Fi tersambung tapi server tak terjangkau) dulu
+   * menunggu fetch menggantung sampai batas waktu browser (bisa menit), dan tiap ketikan memulai
+   * penantian baru, jadi kasir melihat "barang tidak ketemu". Sekarang:
+   * - server diketahui sunyi -> langsung cari di salinan perangkat, sambil periksa server di latar;
+   * - selain itu, server diberi waktu CARI_BATAS_MS; lewat itu dianggap sunyi -> salinan perangkat.
+   */
+  if (serverReachability() === false && (await loadItemsFromCache(page))) {
+    loadingItems.value = false
+    refreshServerStatus?.()
+    return
+  }
+
+  const controller = abortController
+  let kehabisanWaktu = false
+  const timer = setTimeout(() => {
+    kehabisanWaktu = true
+    controller.abort()
+  }, CARI_BATAS_MS)
 
   try {
     const params = new URLSearchParams()
@@ -491,22 +514,26 @@ async function loadItems(page = 1) {
 
     reconcileCartPrices()
   } catch (error) {
-    if (error.name === 'AbortError') {
+    if (error.name === 'AbortError' && !kehabisanWaktu) {
       return
     }
 
     /*
-     * Server tidak menjawab. Sebelum menyerah, coba salinan katalog di
-     * perangkat: kalau ada, kasir tetap bisa mencari dan menjual
+     * Server tidak menjawab (atau terlalu lama). Sebelum menyerah, coba salinan
+     * katalog di perangkat: kalau ada, kasir tetap bisa mencari dan menjual
      * (OFFLINE_SYNC_DESIGN.md §3.3).
      */
+    noteServerSilence()
     const servedFromCache = await loadItemsFromCache(page)
 
     if (!servedFromCache) {
       console.error('Failed to load items from API:', error)
     }
   } finally {
-    loadingItems.value = false
+    clearTimeout(timer)
+    if (abortController === controller) {
+      loadingItems.value = false
+    }
   }
 }
 
