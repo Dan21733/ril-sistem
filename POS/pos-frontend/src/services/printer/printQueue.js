@@ -42,6 +42,8 @@ import {
 
 /* Satu siklus dibatasi supaya nota yang menumpuk tidak memblok UI kasir. */
 const MAX_PRINTS_PER_CYCLE = 3
+/* Nota yang lebih tua dari ini tidak dicetak ulang otomatis (lihat listPrintJobsToPrint). */
+export const AUTO_PRINT_MAX_AGE_MS = 15 * 60 * 1000
 const BASE_BACKOFF_MS = 10000
 const MAX_BACKOFF_MS = 5 * 60 * 1000
 
@@ -215,7 +217,7 @@ async function runFlush() {
   await promoteStuckPrintJobs()
   await prunePrintedPrintJobs()
 
-  const candidates = await listPrintJobsToPrint(MAX_PRINTS_PER_CYCLE)
+  const candidates = await listPrintJobsToPrint(MAX_PRINTS_PER_CYCLE, new Date(), { maxAgeMs: AUTO_PRINT_MAX_AGE_MS })
 
   for (const job of candidates) {
     const outcome = await sendJob(job)
@@ -272,9 +274,18 @@ async function sendJob(job) {
  * setengahnya.
  */
 export async function retryPrintJobNow(jobId = null) {
-  const jobs = jobId
-    ? [(await getPrintJob(jobId))].filter(Boolean)
-    : await listOutstandingPrintJobs()
+  /*
+   * Tanpa jobId: hanya kertas nota TERAKHIR (nota + surat jalan satu transaksi), bukan seluruh
+   * antrean — antrean lama bisa ratusan lembar (7 Des 2026).
+   */
+  let jobs
+  if (jobId) {
+    jobs = [(await getPrintJob(jobId))].filter(Boolean)
+  } else {
+    const semua = await listOutstandingPrintJobs()
+    const akhir = semua[semua.length - 1]
+    jobs = !akhir ? [] : semua.filter((j) => (akhir.sync_id ? j.sync_id === akhir.sync_id : j.job_id === akhir.job_id))
+  }
 
   if (jobs.length === 0) {
     return { printed: 0, skipped: 0, failed: 0, blocked: 0 }
@@ -286,6 +297,7 @@ export async function retryPrintJobNow(jobId = null) {
       status: PRINT_STATUS.PENDING,
       next_attempt_at: null,
       detail: null,
+      paksa: true,
     })
   }
 

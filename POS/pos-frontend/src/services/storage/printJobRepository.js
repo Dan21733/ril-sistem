@@ -90,12 +90,19 @@ export async function markPrintJobFailure(
  * Kandidat antrean: hanya `pending`/`retryable` yang jadwalnya sudah tiba,
  * diurutkan paling tua dulu supaya nota tertua tidak tertinggal di belakang.
  */
-export async function listPrintJobsToPrint(limit, now = new Date()) {
+/*
+ * 7 Des 2026: tablet yang lama tidak bisa mencetak menumpuk ratusan nota, lalu printer mencetak
+ * semuanya begitu tersambung. Cetak ulang otomatis kini hanya untuk nota yang masih baru
+ * (`maxAgeMs`); nota lama dicetak kalau kasir memintanya (`paksa`) atau dari Riwayat Nota.
+ */
+export async function listPrintJobsToPrint(limit, now = new Date(), { maxAgeMs = null } = {}) {
   const jobs = await db.print_jobs.where('status').anyOf(PRINT_QUEUE_STATUSES).toArray()
   const nowIso = now.toISOString()
+  const batasIso = maxAgeMs ? new Date(now.getTime() - maxAgeMs).toISOString() : null
 
   return jobs
     .filter((job) => !job.next_attempt_at || job.next_attempt_at <= nowIso)
+    .filter((job) => !batasIso || job.paksa || String(job.created_at || '') >= batasIso)
     .sort((left, right) =>
       String(left.created_at || '').localeCompare(String(right.created_at || '')),
     )
@@ -117,6 +124,15 @@ export async function getLatestOutstandingPrintJob() {
   const jobs = await listOutstandingPrintJobs()
 
   return jobs.length > 0 ? jobs[jobs.length - 1] : null
+}
+
+/* Buang semua pekerjaan cetak yang belum keluar. Nota/transaksinya tidak tersentuh. */
+export async function discardOutstandingPrintJobs() {
+  const jobs = await listOutstandingPrintJobs()
+
+  await db.print_jobs.bulkDelete(jobs.map((job) => job.job_id))
+
+  return jobs.length
 }
 
 export async function countOutstandingPrintJobs() {

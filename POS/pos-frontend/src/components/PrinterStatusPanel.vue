@@ -72,9 +72,18 @@ defineProps({
     type: Boolean,
     default: false,
   },
+  /* Kertas yang belum keluar (semua umur) dan apakah kasir dibuka di dalam Ril. */
+  antrean: {
+    type: Number,
+    default: 0,
+  },
+  ril: {
+    type: Boolean,
+    default: false,
+  },
 })
 
-const emit = defineEmits(['refresh'])
+const emit = defineEmits(['refresh', 'buang'])
 
 const open = ref(false)
 
@@ -220,12 +229,25 @@ onBeforeUnmount(() => {
 
       <div class="panel-how">
         <p class="panel-how-title">Cara kerjanya</p>
-        <p class="panel-how-body">
+        <p v-if="ril" class="panel-how-body">
+          Nota tidak lewat internet. Tablet ini (aplikasi Ril) mengirim nota langsung ke printer
+          lewat Wi-Fi toko. Internet mati tidak menghentikan cetak. Nota yang gagal dicetak tetap
+          sah; yang masih baru (15 menit) dicoba lagi otomatis saat printer hidup, yang lebih lama
+          dicetak ulang dari Riwayat Nota kalau perlu.
+        </p>
+        <p v-else class="panel-how-body">
           Nota tidak lewat internet. Tablet mengirim data nota ke
           <strong>penghubung cetak</strong> — program kecil di komputer toko — lalu program itu
-          meneruskannya ke printer lewat kabel LAN. Internet mati tidak menghentikan cetak, dan
-          nota yang gagal dicetak tetap sah serta dicoba lagi otomatis saat printer hidup.
+          meneruskannya ke printer lewat kabel LAN. Internet mati tidak menghentikan cetak. Nota
+          yang gagal dicetak tetap sah; yang masih baru (15 menit) dicoba lagi otomatis.
         </p>
+      </div>
+
+      <div v-if="antrean > 0" class="panel-detail" role="status">
+        {{ antrean }} kertas belum tercetak di tablet ini.
+        <button type="button" class="panel-refresh" style="margin-top:8px" @click="emit('buang')">
+          BUANG ANTREAN CETAK
+        </button>
       </div>
 
       <template v-if="nextSteps.length > 0">

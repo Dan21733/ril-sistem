@@ -33,6 +33,7 @@ import {
   retryPrintJobNow,
   summarizePrintSync,
 } from './services/printer/printQueue'
+import { rilTablet } from './services/printer/printBridge'
 import deviceRepository from './services/storage/deviceRepository'
 import { fetchDpRules } from './services/api/piutangApi'
 import { flushPiutangActions, listPendingPiutangActions } from './services/storage/piutangQueue'
@@ -43,6 +44,7 @@ import { kunciDariJawaban, kunciDariStatus, readKunci, rememberKunci } from './u
 import { dpRules, noteDpRules } from './utils/piutang'
 import { groupByOwner, isMixedCart, splitPayment } from './utils/pecahNota'
 import {
+  discardOutstandingPrintJobs,
   getPrintJobsBySyncId,
   listOutstandingPrintJobs,
 } from './services/storage/printJobRepository'
@@ -285,6 +287,8 @@ const outstandingPrintCount = ref(0)
  * sekaligus tetap memunculkan panel lagi saat ada pekerjaan yang baru.
  */
 const outstandingPrintKey = ref('')
+/* Jumlah semua kertas yang belum keluar (termasuk nota lama), untuk tombol buang antrean. */
+const antreanCetak = ref(0)
 
 let pendingTransaction = null
 const pendingReceipt = ref(null)
@@ -1835,6 +1839,7 @@ async function refreshOutstandingPrintJob() {
     outstandingPrintJobId.value = job?.job_id ?? null
     outstandingPrintCount.value = countUnprintedNotasToday(jobs)
     outstandingPrintKey.value = unprintedPrintKey(jobs)
+    antreanCetak.value = jobs.length
   } catch {
     outstandingPrintJobId.value = null
     outstandingPrintCount.value = 0
@@ -1888,6 +1893,25 @@ async function retryPrint() {
 
   await refreshOutstandingPrintJob()
   void refreshPrinterStatus({ force: true })
+}
+
+/*
+ * Buang antrean cetak (7 Des 2026): tablet yang lama gagal mencetak bisa menumpuk ratusan kertas.
+ * Notanya tetap tersimpan; yang perlu bisa dicetak lagi dari Riwayat Nota.
+ */
+async function buangAntreanCetak() {
+  const n = antreanCetak.value
+  if (!n) return
+  if (!window.confirm(`Buang ${n} kertas yang belum tercetak? Notanya tetap tersimpan dan bisa dicetak ulang dari Riwayat Nota.`)) {
+    return
+  }
+  try {
+    const dibuang = await discardOutstandingPrintJobs()
+    printSyncMessage.value = `${dibuang} kertas dibuang dari antrean cetak.`
+  } catch {
+    printSyncMessage.value = 'Antrean cetak belum bisa dikosongkan.'
+  }
+  await refreshOutstandingPrintJob()
 }
 
 async function completeTransaction(data = {}) {
@@ -2664,7 +2688,10 @@ onBeforeUnmount(() => {
               :checked-at-label="checkedAtLabel"
               :next-steps="printerNextSteps"
               :checking="printerChecking"
+              :antrean="antreanCetak"
+              :ril="Boolean(rilTablet())"
               @refresh="refreshPrinterStatus({ force: true })"
+              @buang="buangAntreanCetak"
             />
 
             <button
