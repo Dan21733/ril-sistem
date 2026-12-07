@@ -9,10 +9,12 @@ endpoint ini bersifat menyusul — bukan syarat sahnya nota. Urutan yang benar d
 klien: nota dulu, bukti menyusul.
 """
 
+import uuid
+
 from django.db import IntegrityError
 from django.utils import timezone
 
-from .models import PaymentProof, Transactions
+from .models import NotaTinjau, PaymentProof, Transactions
 from .payment_proof_storage import (
     MAGIC_HEADER_BYTES,
     MAX_PROOF_BYTES,
@@ -106,6 +108,14 @@ def store_payment_proof(
         kegagalan, sehingga retry klien selalu aman.
     """
     transaction = Transactions.objects.filter(sync_id=sync_id).first()
+    nota_tahan = None
+
+    if transaction is None:
+        # Nota yang ditahan untuk ACC pemilik belum ada di transactions, tapi
+        # tablet sudah menganggapnya terkirim dan mengunggah buktinya. Dulu
+        # dijawab 404 dan bukti berhenti selamanya di tablet (7 Des 2026).
+        nota_tahan = NotaTinjau.objects.filter(sync_id=sync_id).first()
+        transaction = nota_tahan
 
     if transaction is None:
         raise PaymentProofNotFound("Nota tidak ditemukan.")
@@ -118,6 +128,10 @@ def store_payment_proof(
     digest = sha256_hexdigest(content)
 
     existing = PaymentProof.objects.filter(proof_id=proof_id).first()
+
+    if existing is None and nota_tahan is not None:
+        lama = next((b for b in nota_tahan.bukti or [] if b.get("proof_id") == str(proof_id)), None)
+        existing = _bukti_tertunda(lama) if lama else None
 
     if existing is not None:
         if existing.sha256 == digest:
@@ -140,6 +154,23 @@ def store_payment_proof(
 
     saved_key = save_proof_file(object_key, content)
 
+    if nota_tahan is not None:
+        data = {
+            "proof_id": str(proof_id),
+            "sync_id": str(sync_id),
+            "object_key": saved_key,
+            "content_type": content_type,
+            "byte_size": byte_size,
+            "sha256": digest,
+            "captured_at": captured_at.isoformat() if captured_at else None,
+            "uploaded_at": timezone.now().isoformat(),
+            "device_code": device_code,
+        }
+        nota_tahan.refresh_from_db(fields=["bukti"])
+        nota_tahan.bukti = [*(nota_tahan.bukti or []), data]
+        nota_tahan.save(update_fields=["bukti"])
+        return _bukti_tertunda(data), True
+
     try:
         proof = PaymentProof.objects.create(
             proof_id=proof_id,
@@ -160,3 +191,33 @@ def store_payment_proof(
         raise
 
     return proof, True
+
+
+def _bukti_tertunda(data):
+    """Bukti nota ditahan (dict di NotaTinjau.bukti) dalam bentuk mirip PaymentProof."""
+    from types import SimpleNamespace
+
+    from django.utils.dateparse import parse_datetime
+
+    return SimpleNamespace(
+        proof_id=uuid.UUID(data["proof_id"]),
+        sync_id=uuid.UUID(data["sync_id"]),
+        object_key=data["object_key"],
+        content_type=data["content_type"],
+        byte_size=data["byte_size"],
+        sha256=data["sha256"],
+        captured_at=parse_datetime(data["captured_at"]) if data.get("captured_at") else None,
+        uploaded_at=parse_datetime(data["uploaded_at"]) if data.get("uploaded_at") else None,
+        device_code=data.get("device_code"),
+    )
+
+
+def pindahkan_bukti_tertunda(nota):
+    """Saat nota ditahan diterima: bukti tertundanya masuk ke payment_proof."""
+    for data in nota.bukti or []:
+        b = _bukti_tertunda(data)
+        PaymentProof.objects.get_or_create(proof_id=b.proof_id, defaults={
+            "sync_id": b.sync_id, "object_key": b.object_key, "content_type": b.content_type,
+            "byte_size": b.byte_size, "sha256": b.sha256, "captured_at": b.captured_at,
+            "uploaded_at": b.uploaded_at or timezone.now(), "device_code": b.device_code,
+        })

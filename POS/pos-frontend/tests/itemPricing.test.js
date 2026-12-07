@@ -94,3 +94,36 @@ test('stok null (sedang dihitung) tetap null, bukan 0', async () => {
   assert.equal(mapApiItem({ item_name: 'Palu', variant: 'Kecil', price: 1500, floor_price: 1000, stock: 0, stock_alert: null }).stock, 0)
   assert.equal(mapApiItem({ item_name: 'Palu', variant: 'Kecil', price: 1500, floor_price: 1000, stock: '7', stock_alert: null }).stock, 7)
 })
+
+/*
+ * 7 Des 2026: di bawah floor boleh sampai 0 asal disetujui, juga barang harga
+ * pas dan pricelist 0. Dulu `floor_price` yang dikosongkan untuk barang itu
+ * membuat tablet tidak meminta persetujuan, lalu server menolak "di bawah floor".
+ */
+test('barang harga pas tetap minta persetujuan kalau dijual di bawahnya', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const sumber = (await readFile(new URL('../src/utils/catalogItem.js', import.meta.url), 'utf8'))
+    .replace("from './priceRange'", `from '${new URL('../src/utils/priceRange.js', import.meta.url).href}'`)
+  const { mapApiItem } = await import('data:text/javascript,' + encodeURIComponent(sumber))
+
+  const pas = mapApiItem({ item_name: 'Semen', variant: '50kg', price: 70000, floor_price: 70000 })
+  assert.equal(pas.floor_price, null)
+  assert.equal(pas.batas_bawah, 70000)
+  assert.equal(findCartPriceProblem([{ ...pas, unit_price: 70000 }]), null)
+  assert.equal(findCartPriceProblem([{ ...pas, unit_price: 0 }]).problem, 'below')
+
+  const nol = mapApiItem(aries)
+  assert.equal(nol.price, 245000)
+  assert.equal(findCartPriceProblem([{ ...nol, unit_price: 200000 }]).problem, 'below')
+
+  const tanpaFloor = mapApiItem({ item_name: 'Paku', variant: '5cm', price: 1000, floor_price: null })
+  assert.equal('batas_bawah' in tanpaFloor, false)
+  assert.equal(findCartPriceProblem([{ ...tanpaFloor, unit_price: 0 }]), null)
+})
+
+test('di atas pricelist didahulukan dari di bawah floor', () => {
+  const bawah = { item_name: 'A', variant: 'x', price: 1000, floor_price: 800, unit_price: 100 }
+  const atas = { item_name: 'B', variant: 'y', price: 1000, floor_price: 800, unit_price: 2000 }
+  assert.equal(findCartPriceProblem([bawah, atas]).problem, 'above')
+  assert.equal(findCartPriceProblem([bawah]).problem, 'below')
+})

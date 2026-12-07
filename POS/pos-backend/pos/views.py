@@ -643,11 +643,27 @@ class TransactionHistoryListAPIView(ListAPIView):
         )
         if scope == "akun":
             queryset = queryset.filter(worker_id=worker_id)
+        self._riwayat = (scope, worker_id)
         return queryset
 
     def list(self, request, *args, **kwargs):
         response = super().list(request, *args, **kwargs)
         results = response.data.get("results", [])
+        # Nota ditahan (menunggu ACC / ditolak) belum ada di transactions; tanpa
+        # ini nota yang sudah dicetak tablet tidak muncul di riwayat (7 Des 2026).
+        scope, worker_id = getattr(self, "_riwayat", ("self", None))
+        page = str(request.query_params.get("page") or "1")
+        if page == "1" and not request.query_params.get("refund_status"):
+            from .nota_tinjau import baris_riwayat
+
+            response.data["ditahan"] = baris_riwayat(
+                request.user.device.device_code,
+                on_date=_parse_history_date(request.query_params.get("date")),
+                scope=scope,
+                worker_id=worker_id,
+            )
+        else:
+            response.data["ditahan"] = []
         statuses = refund_status_map(
             [row["sync_id"] for row in results]
         )

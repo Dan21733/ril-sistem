@@ -4728,6 +4728,24 @@ class TransactionHistoryEndpointTests(
         )
         self.assertEqual(response.data["count"], 2)
 
+    def test_history_page_one_carries_held_notes(self):
+        """Nota ditahan untuk ACC tetap tampil di riwayat tablet (7 Des 2026)."""
+        from .models import NotaTinjau
+
+        sid = uuid4()
+        NotaTinjau.objects.create(
+            sync_id=sid, transaction_id="T01-000099", device_code="T01", alasan="Harga barang di bawah harga floor.",
+            payload={"sync_id": str(sid), "transaction_id": "T01-000099",
+                     "transaction_time": "2026-09-27T10:00:00+00:00", "total_amount": 1000,
+                     "payment_method": "bank_transfer", "items": [
+                         {"item_name": "Item A", "variant": "Default", "quantity": 1, "unit_price": 1000}]})
+        response = self.client.get(self.list_url, {"date": "2026-09-27"}, **self.headers)
+        held = response.data["ditahan"]
+        self.assertEqual([r["transaction_id"] for r in held], ["T01-000099"])
+        self.assertEqual((held[0]["tinjau"], held[0]["items"][0]["subtotal"]), ("menunggu", 1000))
+        response = self.client.get(self.list_url, {"date": "2026-09-28"}, **self.headers)
+        self.assertEqual(response.data["ditahan"], [])
+
     def test_history_detail_returns_items_and_worker_name(self):
         response = self.client.get(
             f"{self.list_url}T01-000001/",
@@ -5156,16 +5174,52 @@ class PaymentProofServiceTests(SimpleTestCase):
     @patch("pos.payment_proof_service.save_proof_file")
     @patch("pos.payment_proof_service.proof_file_exists")
     @patch("pos.payment_proof_service.PaymentProof")
+    @patch("pos.payment_proof_service.NotaTinjau")
     @patch("pos.payment_proof_service.Transactions")
     def test_unknown_transaction_is_not_found(
-        self, mock_transactions, mock_proof, mock_exists, mock_save
+        self, mock_transactions, mock_tinjau, mock_proof, mock_exists, mock_save
     ):
         mock_transactions.objects.filter.return_value.first.return_value = None
+        mock_tinjau.objects.filter.return_value.first.return_value = None
 
         with self.assertRaises(PaymentProofNotFound):
             self._store()
 
         mock_save.assert_not_called()
+
+    @patch("pos.payment_proof_service.save_proof_file")
+    @patch("pos.payment_proof_service.proof_file_exists")
+    @patch("pos.payment_proof_service.PaymentProof")
+    @patch("pos.payment_proof_service.NotaTinjau")
+    @patch("pos.payment_proof_service.Transactions")
+    def test_held_note_accepts_its_proof(
+        self, mock_transactions, mock_tinjau, mock_proof, mock_exists, mock_save
+    ):
+        """Nota ditahan untuk ACC pemilik tetap menerima buktinya (7 Des 2026)."""
+        mock_transactions.objects.filter.return_value.first.return_value = None
+        nota = MagicMock(transaction_id="T01-000009", bukti=[])
+        mock_tinjau.objects.filter.return_value.first.return_value = nota
+        mock_proof.objects.filter.return_value.first.return_value = None
+        mock_exists.return_value = False
+        mock_save.return_value = "payment_proofs/2026/12/x.jpg"
+
+        proof, created = self._store()
+
+        # payment_proof wajib punya baris transactions, jadi bukti dicatat di nota ditahan.
+        self.assertTrue(created)
+        mock_proof.objects.create.assert_not_called()
+        self.assertEqual((proof.sync_id, proof.sha256), (self.sync_id, self.digest))
+        self.assertEqual(nota.bukti[0]["object_key"], "payment_proofs/2026/12/x.jpg")
+
+        # Kirim ulang isi yang sama: idempotent, berkas tidak ditulis lagi.
+        mock_save.reset_mock()
+        _, created = self._store()
+        self.assertFalse(created)
+        mock_save.assert_not_called()
+
+        mock_tinjau.objects.filter.return_value.first.return_value = MagicMock(transaction_id="T02-000009")
+        with self.assertRaises(PaymentProofNotFound):
+            self._store()
 
     @patch("pos.payment_proof_service.save_proof_file")
     @patch("pos.payment_proof_service.proof_file_exists")

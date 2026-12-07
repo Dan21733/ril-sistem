@@ -362,6 +362,9 @@ class NotaTinjau(models.Model):
     diputuskan_oleh = models.CharField(max_length=150, blank=True, default="")
     diputuskan_waktu = models.DateTimeField(null=True, blank=True)
     catatan = models.TextField(blank=True, default="")
+    # Bukti transfer yang tiba saat nota masih ditahan (payment_proof butuh baris
+    # transactions); dipindahkan ke payment_proof saat nota diterima.
+    bukti = models.JSONField(default=list, blank=True)
 
     class Meta:
         db_table = "nota_tinjau"

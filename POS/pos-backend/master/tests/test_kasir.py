@@ -311,6 +311,43 @@ class NotaTinjauTest(Dasar):
         self.assertEqual(self.nota.status, "diterima")
 
 
+    def test_nota_ditahan_tampil_di_riwayat_tablet_sampai_diterima(self):
+        from pos.nota_tinjau import baris_riwayat
+        from master.layanan import nota_tinjau as t
+
+        hari = timezone.localtime(timezone.now() - datetime.timedelta(days=2)).date()
+        rows = baris_riwayat("T01", on_date=hari)
+        self.assertEqual([r["transaction_id"] for r in rows], ["T01-000050"])
+        self.assertEqual((rows[0]["tinjau"], rows[0]["total_amount"], rows[0]["items"][0]["subtotal"]),
+                         ("menunggu", 1000, 1000))
+        self.assertEqual(baris_riwayat("T02"), [])
+        self.assertEqual(baris_riwayat("T01", on_date=hari + datetime.timedelta(days=1)), [])
+        self.assertEqual(len(baris_riwayat("T02", scope="all")), 1)
+        t.tolak(self.admin, self.sid, "nota palsu")
+        rows = baris_riwayat("T01")
+        self.assertEqual((rows[0]["tinjau"], rows[0]["alasan"]), ("ditolak", "nota palsu"))
+
+    def test_bukti_transfer_nota_ditahan_tampil_lalu_pindah_saat_diterima(self):
+        from django.core.files.base import ContentFile
+        from django.core.files.storage import default_storage
+        from pos.models import PaymentProof
+        from master.layanan import nota_tinjau as t
+
+        pid = uuid.uuid4()
+        kunci = default_storage.save(f"payment_proofs/uji/{pid}.jpg", ContentFile(b"\xff\xd8\xff\xe0" + b"0" * 60))
+        self.addCleanup(default_storage.delete, kunci)
+        self.nota.bukti = [{"proof_id": str(pid), "sync_id": str(self.sid), "object_key": kunci,
+                            "content_type": "image/jpeg", "byte_size": 64, "sha256": "0" * 64,
+                            "captured_at": None, "uploaded_at": timezone.now().isoformat(), "device_code": "T01"}]
+        self.nota.save()
+        isi = self.client.get(reverse("master:nota_tinjau")).content.decode()
+        self.assertIn(reverse("master:nota_bukti", args=[pid]), isi)
+        self.assertEqual(self.client.get(reverse("master:nota_bukti", args=[pid])).status_code, 200)
+        t.terima(self.admin, self.sid, "ID001")
+        self.assertEqual(PaymentProof.objects.get(pk=pid).sync_id, self.sid)
+        self.assertEqual(self.client.get(reverse("master:nota_bukti", args=[pid])).status_code, 200)
+
+
 class RefundPersenTest(Dasar):
     def setUp(self):
         aturan.lupakan_cache()

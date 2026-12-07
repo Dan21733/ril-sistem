@@ -107,6 +107,7 @@ test('every page is fetched and the copy is replaced once with its timestamp', a
     variant: 'Besar',
     price: 95000,
     floor_price: 90000,
+    batas_bawah: 90000,
     stock: 13,
     stock_alert: null,
   })

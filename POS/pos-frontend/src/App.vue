@@ -811,6 +811,10 @@ function reconcileCartPrices() {
 
     const staleCeiling = cartItem.price == null || Number(cartItem.price) === 0
 
+    if (cartItem.batas_bawah == null && freshItem.batas_bawah != null) {
+      cartItem.batas_bawah = freshItem.batas_bawah
+    }
+
     if (staleCeiling) {
       cartItem.price = freshItem.price
       cartItem.floor_price = freshItem.floor_price
@@ -1346,14 +1350,13 @@ function updateCartPrice({ item, price }) {
   }
 
   const newPrice = Number(price)
-  const floorPrice = cartItem.floor_price
   const ceilingPrice = cartItem.price
 
   /*
-   * Pedoman AGENTS.md: kalau rentang harga hilang, jangan blok penjualan —
+   * Pedoman AGENTS.md: kalau pricelist hilang, jangan blok penjualan —
    * terima harga pricelist apa adanya; validasi final tetap di server.
    */
-  if (floorPrice == null || ceilingPrice == null) {
+  if (ceilingPrice == null) {
     if (newPrice === Number(cartItem.unit_price ?? cartItem.price)) {
       cartItem.unit_price = newPrice
     }
@@ -1362,10 +1365,9 @@ function updateCartPrice({ item, price }) {
 
   if (
     !Number.isSafeInteger(newPrice) ||
-    !Number.isSafeInteger(Number(floorPrice)) ||
     !Number.isSafeInteger(Number(ceilingPrice)) ||
-    // Di bawah floor boleh (butuh persetujuan saat bayar, 2026-10-17);
-    // di atas pricelist tetap tidak.
+    // Di bawah floor boleh sampai 0, juga barang harga pas (butuh persetujuan
+    // saat bayar, 2026-10-17 / 7 Des 2026); di atas pricelist tetap tidak.
     newPrice < 0 ||
     newPrice > Number(ceilingPrice)
   ) {

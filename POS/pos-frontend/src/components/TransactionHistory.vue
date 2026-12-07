@@ -830,6 +830,7 @@ async function loadPage(page) {
     }
 
     let serverRows = []
+    let heldRows = []
     let serverFailed = false
     /* `null` = jawaban server tidak dipakai, jadi jumlah notanya tidak ditulis. */
     let serverTotal = null
@@ -845,6 +846,19 @@ async function loadPage(page) {
       )
 
       serverRows = data.results || []
+      /*
+       * Nota ditahan (menunggu ACC / ditolak pemilik) belum ada di daftar nota
+       * server, padahal sudah dicetak tablet. Server mengirimnya terpisah di
+       * halaman 1 supaya tetap terlihat di riwayat (laporan pemilik 7 Des 2026).
+       */
+      heldRows = page === 1 && Array.isArray(data.ditahan)
+        ? data.ditahan.map((row) => ({
+          ...row,
+          held: true,
+          refund_status: 'none',
+          queue_label: row.tinjau === 'ditolak' ? 'Ditolak pemilik' : 'Menunggu ACC pemilik',
+        }))
+        : []
       serverTotal = Number(data.count || 0)
       serverHasMore = data.next !== null
     } catch (error) {
@@ -878,9 +892,13 @@ async function loadPage(page) {
       totalNotas.value = serverTotal
     }
 
-    notas.value = page === 1 ? [...localRows, ...serverRows] : [...notas.value, ...serverRows]
+    const lokal = new Set(localRows.map((row) => row.sync_id))
+    const ditahan = heldRows.filter((row) => !lokal.has(row.sync_id))
+    notas.value = page === 1
+      ? [...localRows, ...ditahan, ...serverRows]
+      : [...notas.value, ...serverRows]
     if (page === 1) {
-      totalNotas.value = Number(totalNotas.value || 0) + localRows.length
+      totalNotas.value = Number(totalNotas.value || 0) + localRows.length + ditahan.length
     }
     if (serverFailed && page === 1 && localRows.length > 0) {
       errorMessage.value = `${errorMessage.value} Menampilkan ${localRows.length} nota antrean perangkat.`
@@ -1009,6 +1027,17 @@ async function openNota(nota) {
   refundNotice.value = ''
   closeRefundForm()
   loadingDetail.value = true
+
+  /* Nota ditahan: rinciannya sudah ikut di baris riwayat. */
+  if (nota.held) {
+    try {
+      selectedItems.value = await denganSatuan(nota.items || [])
+    } catch {
+      selectedItems.value = nota.items || []
+    }
+    loadingDetail.value = false
+    return
+  }
 
   /* Baris antrean lokal: rinciannya dari payload Dexie, bukan server. */
   if (nota.local_queue) {
@@ -1741,6 +1770,15 @@ watch(queueSignature, async () => {
                   {{ nota.queue_label }}
                 </span>
 
+                <span
+                  v-else-if="nota.held"
+                  class="channel-chip"
+                  :class="nota.tinjau === 'ditolak' ? 'is-bad' : 'is-wait'"
+                  title="Nota sudah di server tetapi ditahan; pemilik memutuskan di master (Nota perlu ACC)."
+                >
+                  {{ nota.queue_label }}
+                </span>
+
                 <span v-else class="channel-chip is-ok" title="Nota sudah tersimpan di server.">
                   Server ✓
                 </span>
@@ -1823,6 +1861,14 @@ watch(queueSignature, async () => {
                       · {{ refundStatusChip(selectedNota.refund_status) }}
                     </template>
                   </p>
+
+                  <p v-if="selectedNota.held" class="held-note">
+                    <strong>{{ selectedNota.queue_label }}.</strong>
+                    {{ selectedNota.alasan }}
+                    <template v-if="selectedNota.tinjau !== 'ditolak'">
+                      Nota tetap sah; tidak perlu dibuat ulang.
+                    </template>
+                  </p>
                 </div>
 
                 <!--
@@ -1898,7 +1944,7 @@ watch(queueSignature, async () => {
               Nota antrean lokal belum ada di server: void/retur/refund butuh
               nota server, jadi aksinya disembunyikan sampai nota terkirim.
             -->
-            <template v-if="!selectedNota?.local_queue">
+            <template v-if="!selectedNota?.local_queue && !selectedNota?.held">
               <div class="refund-actions">
                 <button
                   v-for="mode in ['void', 'return', 'refund']"
@@ -3252,6 +3298,15 @@ watch(queueSignature, async () => {
   gap: 4px;
 
   margin-top: 2px;
+}
+
+.held-note {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #fff4e0;
+  color: #7a4a00;
+  font-size: 13px;
 }
 
 .channel-chip {

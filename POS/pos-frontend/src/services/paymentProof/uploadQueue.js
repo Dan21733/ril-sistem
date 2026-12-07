@@ -12,6 +12,7 @@ import {
   markPaymentProofUploading,
   promoteStuckPaymentProofs,
   resetPaymentProofForRetry,
+  revivePaymentProofsNotFound,
   savePaymentProof,
 } from '../storage/paymentProofRepository'
 import { getTransaction } from '../storage/transactionRepository'
@@ -28,6 +29,7 @@ import { getTransaction } from '../storage/transactionRepository'
  */
 
 const MAX_UPLOADS_PER_CYCLE = 3
+const MAX_NOT_FOUND_ATTEMPTS = 12
 const BASE_BACKOFF_MS = 5000
 const MAX_BACKOFF_MS = 5 * 60 * 1000
 
@@ -108,6 +110,7 @@ async function runFlush(deviceToken) {
    * bukti yang tertinggal pada status `uploading` ikut dicoba lagi.
    */
   await promoteStuckPaymentProofs()
+  await revivePaymentProofsNotFound()
 
   const token = deviceToken || (await deviceRepository.getDevice())?.device_token
 
@@ -204,6 +207,21 @@ async function sendProof(proof, deviceToken) {
       detail: detail || 'Bukti dengan ID ini sudah ada dengan isi berbeda.',
       attempts,
       nextAttemptAt: null,
+    })
+
+    return 'failed'
+  }
+
+  /*
+   * 404: notanya belum terlihat server (mis. masih diproses). Dicoba lagi
+   * dengan backoff, baru berhenti setelah berkali-kali — dulu langsung berhenti
+   * dan bukti nota yang ditahan untuk ACC tidak pernah sampai (7 Des 2026).
+   */
+  if (status === 404 && attempts < MAX_NOT_FOUND_ATTEMPTS) {
+    await markPaymentProofFailure(proof.proof_id, PROOF_STATUS.RETRYABLE, {
+      detail: detail || 'Nota belum ditemukan server; dicoba lagi.',
+      attempts,
+      nextAttemptAt: new Date(Date.now() + backoffDelayMs(attempts)).toISOString(),
     })
 
     return 'failed'

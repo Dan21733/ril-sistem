@@ -115,6 +115,7 @@ const FORBIDDEN_KEYS = new Set([
   'hpp',
   'min_price',
   'floor_price',
+  'batas_bawah',
   'purchase_price',
   'buy_price',
   'supplier',

@@ -196,6 +196,31 @@ export async function promoteStuckPaymentProofs() {
   return stuck.length
 }
 
+/*
+ * Sebelum 7 Des 2026 server menjawab 404 untuk bukti nota yang ditahan untuk
+ * ACC pemilik, dan bukti itu berhenti selamanya (blocked). Server sekarang
+ * menerimanya, jadi bukti seperti itu dihidupkan lagi — sekali saja per bukti.
+ */
+export const DETAIL_NOTA_TIDAK_ADA = 'Nota tidak ditemukan.'
+
+export async function revivePaymentProofsNotFound() {
+  const blocked = await db.payment_proofs
+    .where('upload_status')
+    .equals(PROOF_STATUS.BLOCKED)
+    .toArray()
+  const revive = blocked.filter((proof) => proof.sync_id && !proof.dihidupkan
+    && String(proof.detail || '').includes(DETAIL_NOTA_TIDAK_ADA))
+
+  await Promise.all(revive.map((proof) => db.payment_proofs.update(proof.proof_id, {
+    upload_status: PROOF_STATUS.RETRYABLE,
+    upload_attempts: 0,
+    next_attempt_at: null,
+    dihidupkan: true,
+  })))
+
+  return revive.length
+}
+
 /* Nota yang ditolak server tidak akan pernah ada, jadi buktinya ditahan. */
 export async function markPaymentProofsBlockedBySyncId(syncId, detail) {
   const proofs = await getPaymentProofsBySyncId(syncId)

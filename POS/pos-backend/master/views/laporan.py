@@ -130,7 +130,13 @@ def retur(request):
 @perlu("laporan")
 def nota_bukti(request, proof_id):
     """Bukti transfer hanya bisa dibuka lewat master (perlu login), tidak lewat /media/."""
-    bukti = get_object_or_404(PaymentProof, pk=proof_id)
+    bukti = PaymentProof.objects.filter(pk=proof_id).first()
+    if bukti is None:
+        # Bukti nota yang masih ditahan untuk ACC (pos.NotaTinjau.bukti).
+        from master.layanan.nota_tinjau import bukti_tertunda
+        bukti = bukti_tertunda(proof_id)
+    if bukti is None:
+        raise Http404("Bukti transfer tidak ditemukan.")
     if not default_storage.exists(bukti.object_key):
         raise Http404("Berkas bukti tidak ada di server ini.")
     return FileResponse(default_storage.open(bukti.object_key, "rb"), content_type=bukti.content_type)

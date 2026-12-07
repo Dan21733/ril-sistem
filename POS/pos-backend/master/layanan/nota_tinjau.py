@@ -65,7 +65,27 @@ def daftar(status="menunggu", batas=200):
         for it in Item.objects.filter(item_name=nama).only("item_name", "variant", "min_price"):
             item_ada[(it.item_name, it.variant)] = it
     pekerja = dict(Worker.objects.values_list("id", "name"))
-    return [_ringkas(n, item_ada, pekerja) for n in notas]
+    # Bukti transfer nota ditahan ikut tampil supaya pemilik bisa memutuskan (7 Des 2026).
+    from pos.models import PaymentProof
+    bukti = {}
+    for b in PaymentProof.objects.filter(sync_id__in=[n.sync_id for n in notas]).order_by("uploaded_at"):
+        bukti.setdefault(b.sync_id, []).append(b)
+    return [{**_ringkas(n, item_ada, pekerja),
+             "bukti": bukti.get(n.sync_id, []) + [b for b in n.bukti or [] if isinstance(b, dict)
+                                                 and b.get("proof_id") not in {str(x.proof_id) for x in bukti.get(n.sync_id, [])}]}
+            for n in notas]
+
+
+def bukti_tertunda(proof_id):
+    """Bukti nota yang masih ditahan/ditolak (belum ada di payment_proof), atau None."""
+    from pos.payment_proof_service import _bukti_tertunda
+
+    kunci = str(proof_id)
+    for nota in NotaTinjau.objects.exclude(status="diterima").order_by("-masuk")[:500]:
+        for data in nota.bukti or []:
+            if isinstance(data, dict) and data.get("proof_id") == kunci:
+                return _bukti_tertunda(data)
+    return None
 
 
 def _ambil(sync_id):
@@ -95,6 +115,8 @@ def terima(pengguna, sync_id, worker_id, catatan=""):
             raise Tolak(pesan)
         except TransactionSyncConflict as e:
             raise Tolak(f"Nota bentrok dengan nota yang sudah ada: {e}")
+        from pos.payment_proof_service import pindahkan_bukti_tertunda
+        pindahkan_bukti_tertunda(nota)
         nota.status = "diterima"
         nota.worker_id = worker_id
         nota.diputuskan_oleh = getattr(pengguna, "username", "") or "sistem"

@@ -11,7 +11,7 @@ import {
 import { findWorkerNameByPin } from '../services/workers/workerDirectory'
 import { DEFAULT_SUGGESTION_COUNT, suggestCashAmounts } from '../utils/cashSuggestion'
 import { shouldCloseCheckoutModal } from '../utils/checkoutModal'
-import { PRICE_RANGE_PROBLEM, priceRangeProblem, resolveItemPrices } from '../utils/priceRange'
+import { PRICE_RANGE_PROBLEM, cartItemPriceProblem } from '../utils/priceRange'
 import { QUICK_DISCOUNTS, discountedPrice, parsePercent, percentOff } from '../utils/discount'
 import { STATUS_BARANG, buildPiutangPayload, dpRules, dueDateFrom, masalahBayar, metodeBayarRapi, minimalDp, perluTempo, statusNota } from '../utils/piutang'
 import { groupByOwner } from '../utils/pecahNota'
@@ -390,11 +390,9 @@ const hasValidCashierPin = computed(() => cashierPin.value.length === 6)
 const approverPin = ref('')
 const mintaAcc = ref(false)
 
-const needsFloorApproval = computed(() => props.cartItems.some((item) => {
-  const resolved = resolveItemPrices(item)
-  return priceRangeProblem(item.unit_price ?? resolved.price, resolved.floor_price, resolved.price)
-    === PRICE_RANGE_PROBLEM.BELOW
-}))
+const needsFloorApproval = computed(() => props.cartItems.some(
+  (item) => cartItemPriceProblem(item) === PRICE_RANGE_PROBLEM.BELOW,
+))
 
 const floorApprovalReady = computed(() => !needsFloorApproval.value
   || isRetry.value || approverPin.value.length === 6 || mintaAcc.value)
@@ -643,19 +641,17 @@ function updatePrice(item, event) {
   const input = event.target
   /* Harga diketik per satuan (Rp/m untuk barang meteran); disimpan per kelipatan. */
   const price = Number(digitsOnly(input.value))
-  const floorPrice = Number(hargaPerSatuan(item.floor_price, item))
   const ceilingPrice = Number(hargaPerSatuan(item.price, item))
 
   /*
-   * Di bawah floor sekarang boleh diketik (ditandai merah dan butuh
-   * persetujuan saat bayar); yang tetap ditolak hanya di atas pricelist dan
-   * barang yang rentang harganya belum ada.
+   * Di bawah floor boleh diketik sampai 0, termasuk barang harga pas
+   * (permintaan pemilik 7 Des 2026): baris ditandai merah dan butuh
+   * persetujuan saat bayar. Yang tetap ditolak hanya di atas pricelist dan
+   * barang yang pricelist-nya belum ada.
    */
   if (
-    item.floor_price == null ||
     item.price == null ||
     !Number.isSafeInteger(price) ||
-    !Number.isSafeInteger(floorPrice) ||
     !Number.isSafeInteger(ceilingPrice) ||
     price < 0 ||
     price > ceilingPrice
@@ -665,8 +661,8 @@ function updatePrice(item, event) {
      * pelanggan, jadi batas harga cukup disebut tanpa angka.
      */
     input.setCustomValidity(
-      item.floor_price == null || item.price == null
-        ? 'Rentang harga belum tersedia; gunakan harga pricelist.'
+      item.price == null
+        ? 'Harga pricelist belum tersedia.'
         : 'Harga di atas harga pricelist.',
     )
     input.reportValidity()
@@ -1309,7 +1305,7 @@ async function completeTransaction() {
               autocomplete="off"
               :value="formatRupiahInput(hargaPerSatuan(item.unit_price ?? item.price ?? '', item))"
               :disabled="isEditingLocked"
-              :class="{ 'price-input-invalid': item.floor_price != null && item.price != null && (Number(item.unit_price ?? item.price) < Number(item.floor_price) || Number(item.unit_price ?? item.price) > Number(item.price)) }"
+              :class="{ 'price-input-invalid': cartItemPriceProblem(item) != null }"
               :aria-label="`Harga satuan ${item.item_name}`"
               @keydown="preventNonNumericInput"
               @input="formatCartPriceInput"
@@ -1321,8 +1317,8 @@ async function completeTransaction() {
             type="button"
             class="discount-button"
             :class="{ 'is-active': percentOff(item.price, item.unit_price ?? item.price) > 0 }"
-            :disabled="isEditingLocked || item.price == null || item.floor_price == null"
-            :title="item.floor_price == null ? 'Rentang harga belum ada; diskon belum bisa dipakai' : 'Diskon persen'"
+            :disabled="isEditingLocked || item.price == null"
+            :title="item.price == null ? 'Pricelist belum ada; diskon belum bisa dipakai' : 'Diskon persen'"
             :aria-expanded="discountOpenId === item.cartId"
             :aria-label="`Diskon persen ${item.item_name}`"
             @click="toggleDiscount(item)"

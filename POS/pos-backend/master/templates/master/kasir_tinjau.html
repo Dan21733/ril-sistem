@@ -31,6 +31,9 @@
       <td class="redup">{{ b.floor|rupiah }}</td><td>{{ b.subtotal|default:0|rupiah }}</td></tr>
     {% endfor %}
   </table></div>
+  {% if d.bukti %}<div class="baris" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+    {% for b in d.bukti %}<a href="{% url 'master:nota_bukti' b.proof_id %}" target="_blank" title="Bukti transfer, buka ukuran penuh"><img src="{% url 'master:nota_bukti' b.proof_id %}" alt="Bukti transfer" style="height:120px;border:1px solid var(--garis);border-radius:8px"></a>{% endfor %}
+  </div>{% elif d.bayar == "bank_transfer" %}<p class="kecil redup" style="margin-top:8px">Bukti transfer belum masuk dari tablet.</p>{% endif %}
   {% if d.n.status == "menunggu" %}
   <div class="baris" style="margin-top:12px;align-items:end">
     <form method="post" class="baris" style="gap:8px;align-items:end">{% csrf_token %}<input type="hidden" name="aksi" value="terima"><input type="hidden" name="sync_id" value="{{ d.n.sync_id }}">

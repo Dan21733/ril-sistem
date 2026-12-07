@@ -96,6 +96,24 @@ export function resolveItemPrices(item = {}) {
   return { price: ceiling, floor_price: floor }
 }
 
+/*
+ * Batas bawah yang butuh persetujuan: `batas_bawah` (floor mentah master) kalau
+ * ada, selain itu `floor_price` hasil `resolveItemPrices()` (keranjang lama).
+ */
+export function batasBawah(item = {}, resolved = resolveItemPrices(item)) {
+  const batas = item?.batas_bawah
+  if (batas != null && Number.isFinite(Number(batas))) {
+    return Number(batas)
+  }
+  return resolved.floor_price
+}
+
+/* Masalah harga satu baris keranjang (BELOW/ABOVE), atau `null`. */
+export function cartItemPriceProblem(item = {}) {
+  const resolved = resolveItemPrices(item)
+  return priceRangeProblem(item?.unit_price ?? resolved.price, batasBawah(item, resolved), resolved.price)
+}
+
 /* Label barang untuk pesan ke kasir; bentuknya sama dengan yang di keranjang. */
 export function itemLabel(item) {
   const variant = item?.variant && item.variant !== 'N/A' ? ` - ${item.variant}` : ''
@@ -104,10 +122,12 @@ export function itemLabel(item) {
 }
 
 /*
- * Baris pertama keranjang yang harganya keluar rentang, atau `null` kalau semua
- * baris aman.
+ * Baris keranjang yang harganya keluar rentang, atau `null` kalau semua aman.
+ * Di atas pricelist didahulukan: itu tidak bisa disetujui, jadi tidak boleh
+ * tertutup oleh baris di bawah floor yang sudah punya penyetuju.
  */
 export function findCartPriceProblem(cartItems = []) {
+  let bawah = null
   for (const item of cartItems) {
     /*
      * Batasnya diambil lewat `resolveItemPrices()` lagi, bukan dari field
@@ -115,25 +135,25 @@ export function findCartPriceProblem(cartItems = []) {
      * harga atap 0 dari pricelist yang sekarang sudah diisi, dan itu akan
      * terbaca sebagai "di bawah floor" padahal yang salah harga simpanannya.
      */
-    const resolved = resolveItemPrices(item)
-    const problem = priceRangeProblem(
-      item?.unit_price ?? resolved.price,
-      resolved.floor_price,
-      resolved.price,
-    )
+    const problem = cartItemPriceProblem(item)
 
-    if (problem) {
+    if (problem === PRICE_RANGE_PROBLEM.ABOVE) {
       return { item, problem }
+    }
+    if (problem && !bawah) {
+      bawah = { item, problem }
     }
   }
 
-  return null
+  return bawah
 }
 
 export default {
   PRICE_RANGE_PROBLEM,
   priceRangeProblem,
   resolveItemPrices,
+  batasBawah,
+  cartItemPriceProblem,
   itemLabel,
   findCartPriceProblem,
 }

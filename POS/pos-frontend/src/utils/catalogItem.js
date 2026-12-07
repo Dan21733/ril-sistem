@@ -22,6 +22,16 @@ export function mapApiItem(item = {}) {
       price: item.price,
       floor_price: item.floor_price,
     }),
+    /*
+     * Batas persetujuan: floor mentah dari master, juga untuk barang harga pas
+     * dan pricelist 0 yang `floor_price`-nya dikosongkan (pil kode floor tidak
+     * tampil). Harga di bawah angka ini boleh sampai 0, asal disetujui
+     * (permintaan pemilik 7 Des 2026); tanpa batas ini barang harga pas tidak
+     * bisa diubah harganya sama sekali dan server menolak "di bawah floor".
+     */
+    ...(item.floor_price != null && Number.isFinite(Number(item.floor_price))
+      ? { batas_bawah: Number(item.floor_price) }
+      : {}),
     /* null = stok sedang ditutup karena ada tugas hitung stok (hitung buta), bukan 0. */
     stock: item.stock === null || item.stock === undefined ? null : Number(item.stock),
     stock_alert: stockAlert === null || stockAlert === undefined ? null : Number(stockAlert),
