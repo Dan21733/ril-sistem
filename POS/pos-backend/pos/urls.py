@@ -20,10 +20,12 @@ from .views import (
     KasGerakAPIView,
     KasStatusAPIView,
     KasTutupAPIView,
+    CatatanKasirAPIView,
 )
 
 
 urlpatterns = [
+    path("catatan/", CatatanKasirAPIView.as_view(), name="catatan-kasir"),
     path("kas/", KasStatusAPIView.as_view(), name="kas-status"),
     path("kas/buka/", KasBukaAPIView.as_view(), name="kas-buka"),
     path("kas/tutup/", KasTutupAPIView.as_view(), name="kas-tutup"),

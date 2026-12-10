@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { catat, kirimCatatan } from './services/catatan'
 
 import {
   API_BASE_URL,
@@ -1095,6 +1096,16 @@ function handleOnline() {
 ======================================== */
 
 onMounted(() => {
+  catat('aplikasi_buka', {
+    online: typeof navigator !== 'undefined' ? navigator.onLine : null,
+    barang_keranjang: (() => {
+      try {
+        return JSON.parse(localStorage.getItem('posCart') || '[]').length
+      } catch {
+        return null
+      }
+    })(),
+  })
   /*
    * Restore cart
    */
@@ -1173,6 +1184,7 @@ onMounted(() => {
    */
   clearInterval(queueFlushTimer)
   queueFlushTimer = setInterval(() => {
+    void kirimCatatan()
     void flushProofs({ quiet: true })
     void flushPrints({ quiet: true })
     void flushPiutangActions().catch(() => {})
@@ -1916,10 +1928,25 @@ async function buangAntreanCetak() {
   await refreshOutstandingPrintJob()
 }
 
+/*
+ * Catatan kejadian (services/catatan.js): setiap perubahan status checkout,
+ * dan lama dari PIN dikirim sampai nota selesai.
+ */
+let simpanMulaiMs = 0
+watch(checkoutStatus, (ke, dari) => {
+  catat('status', { dari, ke, pesan: checkoutMessage.value })
+  if (simpanMulaiMs && (ke === 'success' || (ke === 'idle' && dari === 'submitting'))) {
+    catat('bayar_selesai', { status: ke, ms: Date.now() - simpanMulaiMs })
+    simpanMulaiMs = 0
+  }
+})
+
 async function completeTransaction(data = {}) {
   if (['restoring', 'submitting', 'conflict', 'review'].includes(checkoutStatus.value)) {
+    catat('bayar_ditolak', { status: checkoutStatus.value })
     return
   }
+  simpanMulaiMs = Date.now()
   if (retryAfterSeconds.value > 0) {
     return
   }
@@ -2307,6 +2334,7 @@ async function submitSealedTransaction(data) {
     throw new Error('Hasil pengiriman belum diketahui.')
   } catch (error) {
     console.error('[checkout]', error)
+    catat('bayar_galat', { pesan: error?.message, ada_nota: Boolean(pendingTransaction) })
     if (checkoutStatus.value === 'review') {
       checkoutMessage.value = 'Penyimpanan keranjang bermasalah. Nota tetap ditahan; jangan membuat transaksi pengganti.'
       return

@@ -143,4 +143,23 @@ db.version(8).stores({
   kas_gerak: 'gerak_id, status, created_at',
 })
 
+/*
+ * Versi 9 (10 Des 2026): catatan kejadian kasir untuk pemilik (master →
+ * Catatan tablet). Dikirim berkala lalu dihapus dari perangkat.
+ */
+db.version(9).stores({
+  device: 'id',
+  sequence_ranges: 'device_id',
+  items: '[item_name+variant]',
+  transactions: 'sync_id, sync_status, cashier_name_normalized, transaction_id',
+  payment_proofs: 'proof_id, sync_id, upload_status, [upload_status+captured_at]',
+  print_jobs: 'job_id, sync_id, status, [status+created_at]',
+  workers: '++id, pin_format, fetched_at',
+  pin_attempts: 'scope',
+  catalog_meta: 'key',
+  piutang_actions: 'aksi_id, status, created_at',
+  kas_gerak: 'gerak_id, status, created_at',
+  catatan: '++id',
+})
+
 export default db

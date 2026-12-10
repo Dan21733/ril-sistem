@@ -1,0 +1,54 @@
+{% extends "master/base.html" %}{% load master_tags %}
+{% block judul %}Catatan tablet{% endblock %}
+{% block isi %}
+<h2>Catatan tablet</h2>
+<p class="sub">Tablet kasir mencatat sendiri kejadian penting: lama mengisi layar bayar, foto bukti yang gagal atau diulang, nota yang gagal disimpan, dan aplikasi yang dimuat ulang. Jadi hambatan tetap kelihatan walau karyawan bilang "aman". Catatan tidak memuat PIN atau isi foto, dan disimpan 60 hari.</p>
+
+<div class="kartu" style="margin-bottom:16px">
+  <b>7 hari terakhir</b>
+  {% if ringkas %}
+  <div class="gulir" style="margin-top:10px"><table>
+    <tr><th>Tablet</th><th class="angka">Nota</th><th class="angka">Lama bayar (biasanya)</th><th class="angka">Terlama</th><th class="angka">Galat</th><th class="angka">Foto gagal/batal</th><th class="angka">Foto lama dibuang</th><th class="angka">Cetak gagal</th><th class="angka">Dimuat ulang</th></tr>
+    {% for r in ringkas %}
+    <tr>
+      <td><a href="?tablet={{ r.kode }}&tanggal={{ tanggal|date:'Y-m-d' }}">{{ r.kode }}{% if r.nama %} · {{ r.nama }}{% endif %}</a></td>
+      <td class="angka">{{ r.nota }}</td>
+      <td class="angka">{% if r.lama_tengah is not None %}{{ r.lama_tengah }} detik{% else %}-{% endif %}</td>
+      <td class="angka">{% if r.lama_terlama is not None %}{{ r.lama_terlama }} detik{% else %}-{% endif %}</td>
+      <td class="angka">{% if r.galat %}<b style="color:var(--bahaya)">{{ r.galat }}</b>{% else %}0{% endif %}</td>
+      <td class="angka">{{ r.foto_gagal }}</td>
+      <td class="angka">{{ r.foto_dibuang }}</td>
+      <td class="angka">{{ r.cetak_gagal }}</td>
+      <td class="angka">{{ r.dimuat_ulang }}</td>
+    </tr>
+    {% endfor %}
+  </table></div>
+  <p class="kecil redup" style="margin-top:8px">Lama bayar = dari layar bayar dibuka sampai PIN dikirim. "Dimuat ulang" yang sering bisa berarti tablet kehabisan memori atau karyawan menutup-buka aplikasi untuk mengatasi masalah.</p>
+  {% else %}
+  <p class="kecil redup" style="margin-top:8px">Belum ada catatan. Catatan mulai masuk setelah kasir versi baru terpasang dan tablet online.</p>
+  {% endif %}
+</div>
+
+{% if kode %}
+<div class="kartu">
+  <form method="get" class="baris" style="gap:8px;align-items:end;flex-wrap:wrap">
+    <div><label>Tablet</label><select name="tablet">{% for k, n in nama.items %}<option value="{{ k }}" {% if k == kode %}selected{% endif %}>{{ k }}{% if n %} · {{ n }}{% endif %}</option>{% endfor %}</select></div>
+    <div><label>Tanggal</label><input type="date" name="tanggal" value="{{ tanggal|date:'Y-m-d' }}"></div>
+    <label class="baris" style="gap:6px"><input type="checkbox" name="galat" value="1" {% if hanya_galat %}checked{% endif %}> Hanya galat</label>
+    <button class="tombol kecil">Tampilkan</button>
+  </form>
+  <div class="gulir" style="margin-top:12px"><table>
+    <tr><th>Jam</th><th>Kejadian</th><th>Rincian</th></tr>
+    {% for r in linimasa %}
+    <tr{% if r.galat %} style="background:var(--bahaya-lembut)"{% endif %}>
+      <td style="white-space:nowrap">{{ r.c.waktu|date:"H:i:s" }}</td>
+      <td>{{ r.label }}</td>
+      <td class="kecil">{{ r.rincian }}</td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="3" class="redup">Tidak ada catatan untuk tablet ini pada tanggal itu.</td></tr>
+    {% endfor %}
+  </table></div>
+</div>
+{% endif %}
+{% endblock %}

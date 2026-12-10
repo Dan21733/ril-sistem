@@ -21,6 +21,7 @@
  *   tidak mengeluarkan nota dua kali.
  */
 
+import { catat } from '../catatan'
 import { createUuid } from '../id'
 import { buildPrintJob } from './escpos'
 import { PrintBridgeError, sendPrintJob } from './printBridge'
@@ -248,6 +249,7 @@ async function sendJob(job) {
   } catch (error) {
     const retryable = error instanceof PrintBridgeError ? error.retryable : true
 
+    catat('cetak_galat', { pesan: error.message, percobaan: attempts, sync_id: job.sync_id })
     await markPrintJobFailure(job.job_id, retryable ? PRINT_STATUS.RETRYABLE : PRINT_STATUS.BLOCKED, {
       detail: error.message || 'Pekerjaan cetak gagal dikirim.',
       attempts,

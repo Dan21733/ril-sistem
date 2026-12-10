@@ -12,6 +12,7 @@ import { findWorkerNameByPin } from '../services/workers/workerDirectory'
 import { DEFAULT_SUGGESTION_COUNT, suggestCashAmounts } from '../utils/cashSuggestion'
 import { shouldCloseCheckoutModal } from '../utils/checkoutModal'
 import { PRICE_RANGE_PROBLEM, cartItemPriceProblem } from '../utils/priceRange'
+import { catat } from '../services/catatan'
 import { QUICK_DISCOUNTS, discountedPrice, parsePercent, percentOff } from '../utils/discount'
 import { STATUS_BARANG, buildPiutangPayload, dpRules, dueDateFrom, masalahBayar, metodeBayarRapi, minimalDp, perluTempo, statusNota } from '../utils/piutang'
 import { groupByOwner } from '../utils/pecahNota'
@@ -330,6 +331,8 @@ const hasRoundedFloorCode = computed(() =>
  * memori. `transferProofPreview` hanya URL pratinjau dari blob tersimpan.
  */
 const transferProofId = ref(null)
+/* Kapan layar bayar dibuka, untuk catatan lama bayar (services/catatan.js). */
+let bayarDibukaMs = 0
 
 const transferProofPreview = ref('')
 
@@ -800,6 +803,13 @@ watch(() => props.checkoutStatus, (status, previousStatus) => {
     if (status === 'pending' || status === 'unknown' || status === 'syncing') {
       return
     }
+    if (status === 'idle') {
+      /*
+       * Nota sebelumnya selesai lewat jalur apa pun (pending, review, antrean):
+       * bukti yang sudah menempel padanya tidak boleh terbawa ke nota berikut.
+       */
+      void lepasBuktiTerpakai()
+    }
     if (status === 'idle' && ['submitting', 'restoring'].includes(previousStatus)) {
       /*
        * Jalur offline: nota (beserta buktinya) sudah masuk antrean dan
@@ -871,6 +881,9 @@ function openConfirmation() {
   checkoutStep.value = STEP_ORDER
   transitionDirection.value = 'forward'
   aturanDp.value = dpRules()
+  void lepasBuktiTerpakai()
+  bayarDibukaMs = Date.now()
+  catat('bayar_buka', { barang: props.cartItems.length })
 
   showConfirmation.value = true
 }
@@ -1052,6 +1065,29 @@ async function discardUnusedTransferProof() {
   resetTransferProofUi()
 }
 
+/* Bukti masih boleh dipakai nota ini: ada di perangkat dan belum menempel ke nota lain. */
+async function buktiMasihBisaDipakai(proofId) {
+  if (!proofId) {
+    return false
+  }
+  try {
+    const proof = await getPaymentProof(proofId)
+    return Boolean(proof && !proof.sync_id)
+  } catch {
+    /* IndexedDB bermasalah: biarkan penyimpanan nota yang memutuskan. */
+    return true
+  }
+}
+
+/* Pratinjau bukti yang sudah menempel ke nota lain dikosongkan (bukan dihapus). */
+async function lepasBuktiTerpakai() {
+  const proofId = transferProofId.value
+  if (proofId && !(await buktiMasihBisaDipakai(proofId)) && transferProofId.value === proofId) {
+    catat('foto_lama_dibuang', { proof_id: proofId, saat: 'buka' })
+    resetTransferProofUi()
+  }
+}
+
 async function updateTransferProof(event) {
   if (isEditingLocked.value) {
     return
@@ -1062,9 +1098,18 @@ async function updateTransferProof(event) {
   event.target.value = ''
 
   if (!file) {
+    catat('foto_batal')
     return
   }
 
+  catat('foto_dipilih', {
+    ukuran: file.size,
+    tipe: file.type,
+    nama: file.name,
+    umur_detik: file.lastModified ? Math.round((Date.now() - file.lastModified) / 1000) : null,
+    ganti: Boolean(transferProofId.value),
+  })
+  const fotoMulai = Date.now()
   transferProofBusy.value = true
   transferProofError.value = ''
 
@@ -1115,7 +1160,9 @@ async function updateTransferProof(event) {
 
     transferProofId.value = proofId
     setTransferProofPreview(compressed.blob)
+    catat('foto_siap', { proof_id: proofId, ms: Date.now() - fotoMulai, pakai_ulang: Boolean(reusable), ukuran: compressed.byteSize })
   } catch (error) {
+    catat('foto_galat', { pesan: error?.message, ms: Date.now() - fotoMulai })
     transferProofError.value =
       error.message || 'Foto bukti tidak dapat diproses. Ambil ulang foto.'
   } finally {
@@ -1150,6 +1197,22 @@ async function completeTransaction() {
 
   // Claim the click before bcrypt/IndexedDB awaits, not only after the parent emits.
   completing.value = true
+
+  /*
+   * Bukti transfer di layar harus masih milik nota ini. Kalau ternyata sudah
+   * menempel ke nota sebelumnya (atau hilang), tampilannya dikosongkan dan
+   * kasir diminta foto ulang — dulu checkout gagal "Bukti transfer tidak
+   * tersedia atau sudah dipakai nota lain" lalu kasir terkunci (10 Des 2026).
+   * Bayar tunai/EDC tidak membawa bukti sama sekali.
+   */
+  if (perluBuktiTransfer.value && !(await buktiMasihBisaDipakai(transferProofId.value))) {
+    catat('foto_lama_dibuang', { proof_id: transferProofId.value, saat: 'simpan' })
+    resetTransferProofUi()
+    transferProofError.value = 'Foto bukti tadi sudah terpakai nota sebelumnya. Ambil foto bukti transfer lagi.'
+    completing.value = false
+    return
+  }
+
   const pin = cashierPin.value
   const snapshot = {
     paymentMethod: paymentMethod.value,
@@ -1163,7 +1226,7 @@ async function completeTransaction() {
     payments: paymentMethod.value === 'campur' ? campurBayar.value.map((p) => ({ ...p })) : null,
     total: finalTotal.value,
     piutang: piutangPayload.value,
-    proofId: transferProofId.value,
+    proofId: perluBuktiTransfer.value ? transferProofId.value : null,
   }
   try {
     const { name: cashierName, matched: pinVerifiedLocally } = await resolveCashier(pin)
@@ -1171,6 +1234,14 @@ async function completeTransaction() {
       || ['restoring', 'submitting', 'review', 'conflict'].includes(props.checkoutStatus)) {
       return
     }
+    catat('bayar_kirim', {
+      metode: snapshot.paymentMethod,
+      total: snapshot.total,
+      barang: props.cartItems.length,
+      proof_id: snapshot.proofId,
+      ms_sejak_buka: bayarDibukaMs ? Date.now() - bayarDibukaMs : null,
+      setuju_floor: needsFloorApproval.value,
+    })
     emit('complete-transaction', {
       ...snapshot,
       cashierName,

@@ -38,6 +38,7 @@ urlpatterns = [
     path("kasir/tablet/", views_kasir.tablet, name="tablet"),
     path("kasir/aturan/", views_kasir.aturan_kasir, name="aturan_kasir"),
     path("kasir/nota-acc/", views_kasir.nota_tinjau, name="nota_tinjau"),
+    path("kasir/catatan-tablet/", views_kasir.catatan_tablet, name="catatan_tablet"),
     path("toko/pilih/", views.pilih_toko, name="pilih_toko"),
     path("barang/", views.barang_daftar, name="barang"),
     path("barang/ubah/", views.barang_ubah, name="barang_ubah"),

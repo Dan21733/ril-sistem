@@ -601,3 +601,23 @@ class KasGerak(models.Model):
     class Meta:
         db_table = "kas_gerak"
         ordering = ["waktu"]
+
+
+class CatatanKasir(models.Model):
+    """Catatan kejadian dari tablet kasir (10 Des 2026).
+
+    Karyawan jarang melapor kalau alur terasa lambat atau aneh, jadi tablet
+    mencatat sendiri kejadian penting (buka bayar, foto bukti, status checkout,
+    galat, aplikasi dimuat ulang) dan pemilik membacanya di master. Tidak pernah
+    memuat PIN atau isi foto.
+    """
+
+    device_code = models.CharField(max_length=3, db_index=True)
+    waktu = models.DateTimeField(db_index=True)
+    jenis = models.CharField(max_length=40, db_index=True)
+    data = models.JSONField(default=dict, blank=True)
+    diterima = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        db_table = "catatan_kasir"
+        ordering = ["-waktu", "-id"]

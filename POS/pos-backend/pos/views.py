@@ -1563,3 +1563,19 @@ class KasGerakAPIView(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response({"gerak_id": str(g.gerak_id), "oleh": g.oleh},
                         status=status.HTTP_201_CREATED if baru else status.HTTP_200_OK)
+
+
+class CatatanKasirAPIView(APIView):
+    """Terima catatan kejadian dari tablet (10 Des 2026)."""
+
+    authentication_classes = [DeviceTokenAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from .catatan_kasir import simpan
+
+        catatan = request.data.get("catatan") if isinstance(request.data, dict) else None
+        if not isinstance(catatan, list):
+            return Response({"detail": "catatan harus berupa daftar."}, status=status.HTTP_400_BAD_REQUEST)
+        jumlah = simpan(request.user.device.device_code, catatan)
+        return Response({"diterima": jumlah}, status=status.HTTP_200_OK)

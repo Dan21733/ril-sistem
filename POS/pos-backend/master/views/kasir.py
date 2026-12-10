@@ -268,3 +268,26 @@ def lapangan(request):
             "sekarang": timezone.now(),
         })
     return render(request, "master/lapangan.html", konteks)
+
+
+@perlu("kelola_kasir")
+def catatan_tablet(request):
+    """Catatan kejadian tablet kasir: hambatan yang tidak pernah dilaporkan."""
+    import datetime
+
+    from django.utils import timezone
+
+    from master.layanan import catatan_tablet as svc_catatan
+
+    try:
+        tanggal = datetime.date.fromisoformat(request.GET.get("tanggal") or "")
+    except ValueError:
+        tanggal = timezone.localdate()
+    ringkas = svc_catatan.ringkasan()
+    kode = request.GET.get("tablet") or (ringkas[0]["kode"] if ringkas else "")
+    hanya_galat = request.GET.get("galat") == "1"
+    return render(request, "master/catatan_tablet.html", {
+        "menu": "catatan_tablet", "ringkas": ringkas, "kode": kode, "tanggal": tanggal,
+        "hanya_galat": hanya_galat, "nama": svc_catatan.nama_tablet(),
+        "linimasa": svc_catatan.linimasa(kode, tanggal, hanya_galat) if kode else [],
+    })

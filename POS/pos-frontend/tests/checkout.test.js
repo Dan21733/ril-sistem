@@ -92,6 +92,8 @@ async function harness({ records = [], savedCart = null, storageFailure = false,
   const props = { cartItems: [], checkoutStatus: 'idle', retryAfterSeconds: 0, pendingReceipt: null, proofSyncMessage: '' }
   const emitted = []
   let workerLookup = async () => 'Original cashier'
+  let proofLookup = async () => undefined
+  const catatan = []
   let localStorageFailure = false
   /* Sakelar untuk gerbang PIN tak dikenal (§3): server hidup/mati, dan
    * penghitung cooldown lokal yang bisa disetel tes. */
@@ -317,6 +319,7 @@ async function harness({ records = [], savedCart = null, storageFailure = false,
       discardOutstandingPrintJobs: async () => 0,
     },
     './services/printer/printBridge': { rilTablet: () => null },
+    './services/catatan': { catat: (jenis, data) => catatan.push({ jenis, data }), kirimCatatan() {} },
     './services/workers/workerDirectory': { refreshWorkerDirectory: async () => {} },
     './services/api/piutangApi': { fetchDpRules: async () => ({}) },
     './services/storage/piutangQueue': { flushPiutangActions: async () => ({}), listPendingPiutangActions: async () => [] },
@@ -344,13 +347,14 @@ async function harness({ records = [], savedCart = null, storageFailure = false,
   /* Batas watcher milik CartList: watcher App tidak ikut dipicu tes. */
   const watchersBeforeCart = watchers.length
   const cartUi = await loadComponent('../src/components/CartList.vue',
-    'completeTransaction, retryTransaction, cashierPin, paymentMethod, deliveryMethod, cashReceived, customerName, customerPhone, isPaymentStepComplete, completing, showConfirmation, openConfirmation, cartFeedbackVisible, cartFeedbackIsProofOnly', {
+    'completeTransaction, retryTransaction, cashierPin, paymentMethod, deliveryMethod, cashReceived, customerName, customerPhone, isPaymentStepComplete, completing, showConfirmation, openConfirmation, cartFeedbackVisible, cartFeedbackIsProofOnly, transferProofId, transferProofError', {
       '../services/workers/workerDirectory': { findWorkerNameByPin: (pin) => workerLookup(pin) },
       '../utils/floorCode': { FLOOR_CODE_LEGEND: '', FLOOR_CODE_MNEMONIC: '', floorCodeFor() {}, isRoundedFloorCode() {} },
       '../utils/cashSuggestion': { DEFAULT_SUGGESTION_COUNT: 4, cashBreakdown() {}, suggestCashAmounts() {} },
       '../services/id': { createUuid() {} },
       '../services/image/compressProofImage': { compressProofImage() {} },
-      '../services/storage/paymentProofRepository': { deletePaymentProof() {}, getPaymentProof() {}, savePaymentProof() {} },
+      '../services/storage/paymentProofRepository': { deletePaymentProof() {}, getPaymentProof: (id) => proofLookup(id), savePaymentProof() {} },
+      '../services/catatan': { catat: (jenis, data) => catatan.push({ jenis, data }) },
     })
   if (savedCart) {
     app.cart.value = structuredClone(savedCart)
@@ -367,6 +371,8 @@ async function harness({ records = [], savedCart = null, storageFailure = false,
     respond: (callback) => { response = callback },
     failStatus: (status) => { failStatus = status },
     lookup: (callback) => { workerLookup = callback },
+    proofLookup: (callback) => { proofLookup = callback },
+    catatan,
     failLocalStorage: () => { localStorageFailure = true },
     setServerUp: (value) => { serverUp = value },
     setCachedCatalog: (rows, { syncedAt = '2026-10-08T00:00:00.000Z', ageMs = 0 } = {}) => {
@@ -2411,6 +2417,37 @@ test('CartList claims click before async cashier lookup and retry emits no repla
   h.cartUi.cashierPin.value = '654321'
   h.cartUi.retryTransaction()
   assert.deepEqual(Object.keys(h.emitted[1][1]), [])
+})
+
+/*
+ * 10 Des 2026: bukti transfer yang sudah menempel ke nota sebelumnya tidak
+ * boleh ikut nota baru. Dulu checkout gagal "sudah dipakai nota lain" dan
+ * kasir terkunci; sekarang kasir diminta foto ulang tanpa nota disimpan.
+ */
+test('CartList meminta foto ulang kalau bukti transfer sudah dipakai nota lain', async () => {
+  const h = await harness()
+  h.proofLookup(async (id) => ({ proof_id: id, sync_id: 'nota-sebelumnya' }))
+  h.cartUi.transferProofId.value = 'bukti-lama'
+  h.cartUi.cashierPin.value = checkout.pin
+  h.cartUi.paymentMethod.value = 'bank_transfer'
+  h.cartUi.deliveryMethod.value = 'pickup'
+  h.cartUi.customerName.value = 'Budi Santoso'
+  await h.cartUi.completeTransaction()
+  assert.equal(h.emitted.length, 0)
+  assert.equal(h.cartUi.transferProofId.value, null)
+  assert.match(h.cartUi.transferProofError.value, /Ambil foto bukti transfer lagi/)
+  assert.equal(h.cartUi.completing.value, false)
+  assert.equal(JSON.stringify(h.catatan.at(-1)), JSON.stringify({ jenis: 'foto_lama_dibuang', data: { proof_id: 'bukti-lama', saat: 'simpan' } }))
+
+  /* Bayar tunai tidak membawa bukti sisa sama sekali. */
+  h.cartUi.transferProofId.value = 'bukti-lama'
+  h.cartUi.paymentMethod.value = 'cash'
+  h.cartUi.cashReceived.value = '100'
+  await h.cartUi.completeTransaction()
+  assert.equal(h.emitted.length, 1)
+  assert.equal(h.emitted[0][1].proofId, null)
+  assert.equal(h.catatan.at(-1).jenis, 'bayar_kirim')
+  assert.equal('pin' in h.catatan.at(-1).data, false)
 })
 
 /*

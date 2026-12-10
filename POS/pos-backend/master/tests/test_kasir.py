@@ -348,6 +348,46 @@ class NotaTinjauTest(Dasar):
         self.assertEqual(self.client.get(reverse("master:nota_bukti", args=[pid])).status_code, 200)
 
 
+class CatatanTabletTest(Dasar):
+    """Catatan kejadian tablet kasir (10 Des 2026)."""
+
+    def test_simpan_rapikan_lalu_tampil_di_master(self):
+        from pos.catatan_kasir import simpan
+        from pos.models import CatatanKasir
+
+        self.client.force_login(self.admin)
+        waktu = timezone.now().isoformat()
+        n = simpan("T01", [
+            {"jenis": "bayar_buka", "waktu": waktu, "data": {"barang": 3}},
+            {"jenis": "bayar_kirim", "waktu": waktu, "data": {"ms_sejak_buka": 42000, "pin": "123456", "metode": "x" * 400}},
+            {"jenis": "status", "waktu": waktu, "data": {"dari": "submitting", "ke": "review"}},
+            {"jenis": "Bukan Jenis!", "waktu": waktu},
+            {"jenis": "foto_galat"},
+            "rusak",
+        ])
+        self.assertEqual(n, 3)
+        kirim = CatatanKasir.objects.get(jenis="bayar_kirim")
+        self.assertNotIn("pin", kirim.data)
+        self.assertEqual(len(kirim.data["metode"]), 300)
+
+        isi = self.client.get(reverse("master:catatan_tablet")).content.decode()
+        self.assertIn("Catatan tablet", isi)
+        self.assertIn("42 detik", isi)
+        self.assertIn("Status checkout berubah", isi)
+        isi = self.client.get(reverse("master:catatan_tablet") + "?tablet=T01&galat=1").content.decode()
+        self.assertIn("ke: review", isi)
+        self.assertNotIn("Buka layar bayar", isi)
+
+    def test_catatan_lama_dibuang(self):
+        from pos.catatan_kasir import simpan
+        from pos.models import CatatanKasir
+
+        lama = (timezone.now() - datetime.timedelta(days=61)).isoformat()
+        simpan("T01", [{"jenis": "aplikasi_buka", "waktu": lama}])
+        simpan("T01", [{"jenis": "aplikasi_buka", "waktu": timezone.now().isoformat()}])
+        self.assertEqual(CatatanKasir.objects.count(), 1)
+
+
 class RefundPersenTest(Dasar):
     def setUp(self):
         aturan.lupakan_cache()

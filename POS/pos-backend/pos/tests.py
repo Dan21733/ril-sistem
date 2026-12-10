@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import json
 import unittest
 from unittest.mock import ANY, MagicMock, patch
 from uuid import uuid4
@@ -4727,6 +4728,19 @@ class TransactionHistoryEndpointTests(
             ["T01-000002", "T01-000001"],
         )
         self.assertEqual(response.data["count"], 2)
+
+    def test_device_sends_kasir_events(self):
+        """Catatan kejadian tablet (10 Des 2026): disimpan atas nama tablet pengirim."""
+        from .models import CatatanKasir
+
+        url = "/api/catatan/"
+        body = {"catatan": [{"jenis": "bayar_buka", "waktu": "2026-12-10T05:00:00Z", "data": {"barang": 2}}]}
+        response = self.client.post(url, json.dumps(body), content_type="application/json", **self.headers)
+        self.assertEqual(response.status_code, 200, getattr(response, "data", response.content))
+        self.assertEqual(response.data["diterima"], 1)
+        self.assertEqual(CatatanKasir.objects.get().device_code, "T01")
+        self.assertEqual(self.client.post(url, json.dumps({"catatan": "x"}), content_type="application/json", **self.headers).status_code, 400)
+        self.assertEqual(self.client.post(url, json.dumps(body), content_type="application/json").status_code, 401)
 
     def test_history_page_one_carries_held_notes(self):
         """Nota ditahan untuk ACC tetap tampil di riwayat tablet (7 Des 2026)."""

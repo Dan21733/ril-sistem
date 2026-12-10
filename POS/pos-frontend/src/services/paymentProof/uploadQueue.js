@@ -1,3 +1,4 @@
+import { catat } from '../catatan'
 import { uploadPaymentProof } from '../api/paymentProofApi'
 import { compressProofImage } from '../image/compressProofImage'
 import { createUuid } from '../id'
@@ -166,6 +167,7 @@ async function sendProof(proof, deviceToken) {
       blob: proof.blob,
     })
   } catch {
+    catat('bukti_gagal_kirim', { proof_id: proof.proof_id, sync_id: proof.sync_id, http: 0 })
     await markPaymentProofFailure(proof.proof_id, PROOF_STATUS.RETRYABLE, {
       detail: 'Koneksi ke server gagal saat mengirim bukti.',
       attempts,
@@ -186,6 +188,8 @@ async function sendProof(proof, deviceToken) {
 
     return 'uploaded'
   }
+
+  catat('bukti_gagal_kirim', { proof_id: proof.proof_id, sync_id: proof.sync_id, http: status, pesan: detail })
 
   if (status === 401) {
     /* Token device ditolak; App.vue yang tahu cara mendaftarkan ulang. */
