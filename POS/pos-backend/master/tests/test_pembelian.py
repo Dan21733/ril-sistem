@@ -279,6 +279,22 @@ class PembelianTest(Dasar):
         self.client.force_login(self.admin)
         self.assertContains(self.client.get(reverse("master:pembelian_detail", args=[po.id])), "Kiriman bertahap")
 
+    def test_pesanan_harga_beli_berkoma(self):
+        import json
+        from master.layanan import pembelian as svc
+        from master.views.pembelian import _baris_editor
+        palu = self.info("Palu", "Kecil")
+        data = {"supplier": self.supplier.id, "tanggal_pesan": "2026-10-01",
+                "baris_json": json.dumps([{"varian_id": palu.id, "qty": "10", "harga": "331.455,2"}])}
+        po = svc.simpan_pesanan(self.admin, None, data)
+        b = po.baris.get()
+        self.assertEqual((b.harga, str(b.harga_tepat)), (331455, "331455.20000000"))
+        self.assertEqual(_baris_editor(po)[0]["harga"], "331.455,2")
+        self.assertEqual(svc.hitung(po, tarif=0, toko_pkp=False)["total"], 3314552)
+        svc.simpan_pesanan(self.admin, po, {**data, "baris_json": json.dumps([{"varian_id": palu.id, "qty": "10", "harga": "300.000"}])})
+        b.refresh_from_db()
+        self.assertEqual((b.harga, b.harga_tepat), (300000, None))
+
     def test_harga_jual_dari_po_langsung_berlaku(self):
         # 3 Des 2026: harga jual bisa diisi di tabel PO dan langsung berlaku di kasir (perlu hak ubah_harga).
         from master.layanan import pembelian as svc

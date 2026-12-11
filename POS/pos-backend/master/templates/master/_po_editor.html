@@ -55,7 +55,7 @@
     <div><button class="tombol utama" type="submit">{% if po %}Simpan pesanan{% else %}Buat pesanan{% endif %}</button>
       <button class="tombol" type="submit" name="lanjut" value="datang" id="po-sampai">Barang sudah sampai</button></div>
   </div>
-  <p class="redup kecil" style="margin:8px 0 0">Enter: pindah kotak · Ctrl+Enter: simpan · klik nama barang / "Ubah" di hasil cari: tambah varian, ubah barang · isian tersimpan sebagai draf kalau halaman ditinggal{% if boleh_harga %} · harga jual dan floor yang diubah langsung berlaku di kasir saat disimpan{% endif %}. Harga beli terisi dari pembelian terakhir.</p>
+  <p class="redup kecil" style="margin:8px 0 0">Enter: pindah kotak · Ctrl+Enter: simpan · klik nama barang / "Ubah" di hasil cari: tambah varian, ubah barang · isian tersimpan sebagai draf kalau halaman ditinggal{% if boleh_harga %} · harga jual dan floor yang diubah langsung berlaku di kasir saat disimpan{% endif %}. Harga beli boleh pakai koma (331.455,2), terisi dari pembelian terakhir.</p>
 </form>
 {% if po and rincian_pic|length > 1 %}<form method="post" id="form-pecah" data-tanya="Pecah PO ini jadi satu PO per PIC? Supplier dan harga tetap sama.">{% csrf_token %}<input type="hidden" name="aksi" value="pecah"></form>{% endif %}
 <div id="po-lihat" hidden><img alt="Foto nota"></div>
@@ -70,13 +70,18 @@
   // Harga jual/floor hanya dikirim kalau diubah di sini, supaya perubahan dari panel barang tidak tertimpa.
   baris.forEach(r => { if (!('_jual0' in r)){ r._jual0 = r.jual; r._floor0 = r.floor; } });
   const angka = v => +String(v || '').replace(/\D/g, '');
+  // Harga beli boleh berkoma: "331.455,2" (titik ribuan, koma desimal).
+  const des = v => { const n = parseFloat(String(v || '').replace(/\./g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
+  const rapiKoma = v => { const t = String(v || '').replace(/[^0-9,]/g, ''), i = t.indexOf(',');
+    const u = (i < 0 ? t : t.slice(0, i)).replace(/^0+(?=\d)/, ''), k = i < 0 ? null : t.slice(i + 1).replace(/,/g, '').slice(0, 4);
+    return (u ? ribuan(+u) : (k !== null ? '0' : '')) + (k !== null ? ',' + k : ''); };
   const jml = v => parseFloat(String(v || '').replace(/\./g, '').replace(',', '.')) || 0;
   const rp = n => ribuan(Math.round(n));
   const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const KOLOM = ['qty', 'harga'].concat(BOLEH ? ['jual', 'floor'] : []);
 
   function ket(r, k){
-    const v = angka(r[k]), beli = angka(r.harga);
+    const v = angka(r[k]), beli = des(r.harga);
     if (k === 'floor' && r.kunci) return ['titipan', ''];
     if (!v) return [k === 'jual' ? 'harga jual masih 0' : 'floor masih 0', 'var(--bahaya)'];
     if (k === 'floor' && angka(r.jual) && v > angka(r.jual)) return ['di atas harga jual', 'var(--bahaya)'];
@@ -95,7 +100,7 @@
     tb.innerHTML = baris.map((r, i) => '<tr>' +
       '<td>' + (r.item ? '<a class="nama-barang" data-buka-barang="' + r.item + '" title="Buka barang: tambah varian, ubah harga">' + esc(r.nama) + '</a>' : esc(r.nama)) + (r.varian ? ' <span class="redup">' + esc(r.varian) + '</span>' : '') + (r.satuan ? '<div class="kecil redup">per ' + esc(r.satuan) + '</div>' : '') + '</td>' +
       '<td class="angka"><input class="qty" data-i="' + i + '" data-k="qty" value="' + esc(r.qty) + '" inputmode="' + (r.satuan ? 'decimal' : 'numeric') + '"></td>' +
-      '<td class="angka"><input data-i="' + i + '" data-k="harga" value="' + esc(r.harga) + '" inputmode="numeric"></td>' +
+      '<td class="angka"><input data-i="' + i + '" data-k="harga" value="' + esc(r.harga) + '" inputmode="decimal" title="Boleh pakai koma, mis. 331.455,2"></td>' +
       selHarga(r, i, 'jual') + selHarga(r, i, 'floor') +
       '<td class="angka" data-sub="' + i + '"></td>' +
       '<td><button type="button" class="hapus" data-hapus="' + i + '" title="Hapus barang ini" aria-label="Hapus">×</button></td></tr>').join('')
@@ -105,7 +110,7 @@
   function hitung(){
     let total = 0;
     baris.forEach((r, i) => {
-      const sub = jml(r.qty) * angka(r.harga); total += sub;
+      const sub = jml(r.qty) * des(r.harga); total += sub;
       const s = tb.querySelector('[data-sub="' + i + '"]'); if (s) s.textContent = rp(sub);
       ['jual', 'floor'].forEach(k => { const d = tb.querySelector('[data-i="' + i + '"][data-k="' + k + '"]');
         if (!d) return; const [t, w] = ket(r, k), el = d.nextElementSibling; el.textContent = t; el.style.color = w; });
@@ -115,7 +120,8 @@
   tb.addEventListener('input', e => {
     const x = e.target; if (!x.dataset.k) return;
     let v = x.value;
-    if (x.dataset.k !== 'qty'){ const n = angka(v); v = n ? ribuan(n) : ''; if (v !== x.value){ x.value = v; } }
+    if (x.dataset.k === 'harga'){ v = rapiKoma(v); if (v !== x.value) x.value = v; }
+    else if (x.dataset.k !== 'qty'){ const n = angka(v); v = n ? ribuan(n) : ''; if (v !== x.value){ x.value = v; } }
     baris[x.dataset.i][x.dataset.k] = v; kotor = true; hitung();
   });
   tb.addEventListener('click', e => {

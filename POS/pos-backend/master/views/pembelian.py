@@ -60,6 +60,14 @@ def daftar(request):
     })
 
 
+def _rp_koma(d):
+    """Harga bersih berkoma untuk isian (maks 4 angka di belakang koma): 331455.2 -> "331.455,2"."""
+    from decimal import ROUND_HALF_UP, Decimal
+    d = Decimal(d).quantize(Decimal("0.0001"), ROUND_HALF_UP).normalize()
+    bulat, _, koma = f"{d:f}".partition(".")
+    return f"{int(bulat):,}".replace(",", ".") + ("," + koma if koma else "")
+
+
 def _baris_editor(po):
     """Baris PO dalam bentuk teks isian untuk halaman pesanan (sama seperti yang diketik)."""
     from master.layanan import titipan
@@ -78,7 +86,8 @@ def _baris_editor(po):
         hasil.append({
             "varian_id": b.varian_id, "item": id_item.get(b.item_name), "nama": b.item_name, "varian": "" if b.variant == "N/A" else b.variant,
             "satuan": sat if k > 1 else "", "qty": str(qty_isi(b.jumlah_pesan, b)),
-            "harga": rp(harga_qty(b.harga, b)), "jual": rp(harga_qty(h.get("jual"), b)),
+            "harga": _rp_koma(b.harga_tepat * k) if b.harga_tepat is not None else rp(harga_qty(b.harga, b)),
+            "jual": rp(harga_qty(h.get("jual"), b)),
             "floor": rp(harga_qty(h.get("floor"), b)), "kunci": bool(h.get("kunci")),
         })
     return hasil

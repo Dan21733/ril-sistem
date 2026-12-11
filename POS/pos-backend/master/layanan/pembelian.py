@@ -109,6 +109,18 @@ def baca_diskon(teks):
     return hasil
 
 
+def harga_bersih(teks, x, nama):
+    """Harga beli per satuan dari isian pesanan (boleh koma) -> (harga bulat per kelipatan, harga_tepat/None, ketikan)."""
+    from decimal import ROUND_HALF_UP
+    h = baca_desimal(teks, f"{nama}: harga beli")
+    if h is None or h < 0:
+        raise Tolak(f"{nama}: harga beli belum benar.")
+    k = satuan_dari(x)[1] or 1
+    per_kel = (h / k).quantize(Decimal("0.00000001"), ROUND_HALF_UP)
+    bulat = int(per_kel.quantize(Decimal("1"), ROUND_HALF_UP))
+    return bulat, (None if per_kel == bulat else per_kel), h.quantize(Decimal("0.0001"), ROUND_HALF_UP)
+
+
 def _isi_harga_faktur(b, data):
     """Harga satuan di faktur (boleh koma) + diskon bertingkat -> harga bersih tanpa pembulatan."""
     from decimal import ROUND_HALF_UP
@@ -580,17 +592,25 @@ def simpan_pesanan(pengguna, po, data, berkas=(), *, hak=frozenset(), toko=None)
             qty = baca_qty(r.get("qty"), info, nama=nama)
             if qty <= 0:
                 raise Tolak(f"{nama}: jumlah harus lebih dari nol.")
-            try:
-                harga = baca_harga_qty(r.get("harga"), info)
-            except Tolak:
-                raise Tolak(f"{nama}: harga beli belum benar.")
+            harga, tepat, ketik = harga_bersih(r.get("harga"), info, nama)
             b = ada.get(info.id)
             if b is None:
                 PembelianBaris.objects.create(pembelian=po, varian=info, item_name=info.item_name,
-                                              variant=info.variant, jumlah_pesan=qty, harga=harga)
-            elif (b.jumlah_pesan, b.harga) != (qty, harga):
-                b.jumlah_pesan, b.harga = qty, harga
-                b.save(update_fields=["jumlah_pesan", "harga"])
+                                              variant=info.variant, jumlah_pesan=qty, harga=harga, harga_tepat=tepat,
+                                              harga_faktur=ketik if tepat is not None else None)
+            else:
+                ubah = []
+                if b.jumlah_pesan != qty:
+                    b.jumlah_pesan = qty
+                    ubah.append("jumlah_pesan")
+                lama = b.harga_tepat if b.harga_tepat is not None else Decimal(b.harga)
+                # Harga yang tidak diubah dibiarkan (diskon dari kiriman sebelumnya tetap tersimpan).
+                if lama != (tepat if tepat is not None else Decimal(harga)):
+                    b.harga, b.harga_tepat, b.diskon = harga, tepat, ""
+                    b.harga_faktur = ketik if tepat is not None else None
+                    ubah += ["harga", "harga_tepat", "diskon", "harga_faktur"]
+                if ubah:
+                    b.save(update_fields=ubah)
             _ubah_jual(pengguna, info, r.get("jual"), floor=r.get("floor"), hak=hak, po=po)
         for vid, b in ada.items():
             if vid not in dilihat:
