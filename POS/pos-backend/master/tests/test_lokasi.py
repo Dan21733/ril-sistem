@@ -957,6 +957,48 @@ class HitungPosisiTest(Dasar):
         self.assertEqual(list(OpnameRak.objects.filter(baris=b).values_list("rak_id", "jumlah")), [("TK-9", 6)])
         b.refresh_from_db(); self.assertEqual(b.hitung, 6)
 
+    def test_ganti_lokasi_sebagian_barang_dipisah(self):
+        """12 Des 2026: barang yang dicentang saja pindah lokasi -> opname + tugas baru; sisanya tetap."""
+        from master.layanan import opname
+        from master.models import Opname, Tiket
+        besar = self.info("Palu", "Besar")                                  # total 10, semua di toko
+        t = self._tugas()                                                   # lokasi Gudang A
+        self._kirim(t, [{"kunci": "1", "varian": self.kecil.id, "rak": "GA-1", "jumlah": "6"},
+                        {"kunci": "2", "varian": besar.id, "rak": "GA-2", "jumlah": "4"}])
+        opname.kirim_tugas(self.gudang, t)
+        op = Opname.objects.get(tiket=t)
+        bk, bb = op.baris.get(varian=self.kecil), op.baris.get(varian=besar)
+        self.assertEqual((bk.stok_saat_hitung, bb.stok_saat_hitung), (7, 0))
+        self.client.force_login(self.admin)
+        url = reverse("master:opname_detail", args=[op.id])
+        self.assertContains(self.client.get(url), 'id="form-ganti-lokasi"')
+        r = self.client.post(url, {"aksi": "ganti_lokasi", "lokasi": self.toko.id, "pilih": [bb.id]}, follow=True)
+        op2 = Opname.objects.exclude(pk=op.pk).get()
+        self.assertRedirects(r, reverse("master:opname_detail", args=[op2.id]))
+        self.assertContains(r, f"1 barang dipisah dari opname #{op.id}")
+        op.refresh_from_db(); t.refresh_from_db()
+        self.assertEqual((op.lokasi_id, t.saring["lokasi"], list(op.baris.values_list("pk", flat=True))), (self.ga.id, self.ga.id, [bk.id]))
+        t2 = op2.tiket
+        self.assertEqual((op2.status, op2.lokasi_id, op2.dibuat_oleh, t2.status, t2.untuk_id, t2.saring["lokasi"]),
+                         ("diajukan", self.toko.id, op.dibuat_oleh, "dikirim", self.gudang.id, self.toko.id))
+        self.assertIn(f"dipisah dari tugas #{t.id}", t2.tujuan)
+        bb.refresh_from_db()
+        self.assertEqual((bb.opname_id, bb.hitung, bb.stok_saat_hitung), (op2.id, 4, 10))     # pembanding dari toko
+        self.assertEqual(list(bb.per_rak.values_list("rak_id", "jumlah")), [(None, 4)])       # rak gudang dilepas
+        bk.refresh_from_db()
+        self.assertEqual(list(bk.per_rak.values_list("rak_id", "jumlah")), [("GA-1", 6)])     # yang tinggal tidak disentuh
+        # Keduanya bisa di-ACC sendiri-sendiri.
+        opname.acc(self.admin, op2, [bb.id], hak=SEMUA_HAK)
+        opname.acc(self.admin, op, [bk.id], hak=SEMUA_HAK)
+        self.assertEqual(Tiket.objects.filter(pk__in=[t.id, t2.id], status="selesai").count(), 2)
+        # Semua dicentang = seluruh tugas pindah (tidak dipisah).
+        t3 = self._tugas()
+        self._kirim(t3, [{"kunci": "1", "varian": self.kecil.id, "rak": "GA-1", "jumlah": "6"}])
+        opname.kirim_tugas(self.gudang, t3)
+        op3 = Opname.objects.get(tiket=t3)
+        n, tujuan = opname.ganti_lokasi(self.admin, op3, self.toko, hak=SEMUA_HAK, baris_ids=[op3.baris.get().id])
+        self.assertEqual((tujuan.pk, Opname.objects.count()), (op3.pk, 3))
+
     def test_cetak_rak(self):
         """17 Nov 2026: peta rak / label cell / kartu barang memakai kode pendek, tanpa stok/harga."""
         from master.layanan import rak as svc_rak

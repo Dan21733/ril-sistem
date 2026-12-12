@@ -60,21 +60,35 @@
     <span class="kecil redup">Semua rincian rak barang itu digabung ke rak tujuan; jumlahnya tetap.</span>
   </form>
   {% endif %}
-  <form method="post" class="baris" style="gap:8px;align-items:center;margin-top:10px" data-tanya="Pindahkan tugas ini ke lokasi lain? Stok pembanding diambil ulang dari lokasi baru; hitungan di rak lokasi lama jadi tanpa rak.">{% csrf_token %}<input type="hidden" name="aksi" value="ganti_lokasi">
-    <span>Lokasi tugas: <b>{% if op.lokasi_id %}{{ op.lokasi.nama }}{% else %}-{% endif %}</b> → </span>
+  <form method="post" id="form-ganti-lokasi" class="baris" style="gap:8px;align-items:center;margin-top:10px">{% csrf_token %}<input type="hidden" name="aksi" value="ganti_lokasi">
+    <span>Barang yang <b>dicentang</b> di tabel pindah lokasi: <b>{% if op.lokasi_id %}{{ op.lokasi.nama }}{% else %}-{% endif %}</b> → </span>
     <select name="lokasi" required aria-label="Lokasi tujuan" style="width:auto"><option value="">pilih lokasi…</option>{% for l in lokasi_lain %}<option value="{{ l.id }}">{{ l.nama }}</option>{% endfor %}</select>
     <button class="tombol" type="submit">Ganti lokasi</button>
+    <span class="kecil redup">Semua dicentang = seluruh tugas pindah. Sebagian = barang itu dipisah jadi opname baru di lokasi tujuan, sisanya tetap di sini. Stok pembanding diambil dari lokasi tujuan; hitungan di rak lokasi lama jadi tanpa rak.</span>
   </form>
 </div>
 <script>
 (() => {
-  // Atur rak memakai centang yang sama dengan tabel ACC.
-  const f = document.getElementById('form-atur-rak'); if (!f) return;
-  f.addEventListener('submit', e => {
+  // Atur rak dan ganti lokasi memakai centang yang sama dengan tabel ACC.
+  const salin = (f, e) => {
     f.querySelectorAll('input[name=pilih]').forEach(x => x.remove());
     const dipilih = [...document.querySelectorAll('#form-acc input[name=pilih]:checked')];
-    if (!dipilih.length) { e.preventDefault(); alert('Centang dulu barang di tabel.'); return; }
+    if (!dipilih.length) { e.preventDefault(); kabar('Centang dulu barang di tabel.', true); return null; }
     dipilih.forEach(c => { const h = document.createElement('input'); h.type = 'hidden'; h.name = 'pilih'; h.value = c.value; f.append(h); });
+    return dipilih.length;
+  };
+  const rak = document.getElementById('form-atur-rak');
+  if (rak) rak.addEventListener('submit', e => salin(rak, e));
+  const lok = document.getElementById('form-ganti-lokasi');
+  if (lok) lok.addEventListener('submit', e => {
+    const n = salin(lok, e); if (n === null) return;
+    const total = document.querySelectorAll('#form-acc input[name=pilih]').length;
+    const sel = lok.lokasi, nama = sel.value ? sel.options[sel.selectedIndex].text : '';
+    if (!nama) return;
+    tanyaKirim(e, n >= total
+      ? `Pindahkan seluruh tugas ini ke ${nama}?\nStok pembanding diambil ulang dari ${nama}; hitungan di rak lokasi lama jadi tanpa rak.`
+      : `Pisahkan ${n} dari ${total} barang jadi opname baru di ${nama}?\nSisanya tetap di opname ini. Stok pembanding diambil dari ${nama}.`,
+      {ya: n >= total ? 'Pindahkan' : 'Pisahkan'});
   });
 })();
 </script>

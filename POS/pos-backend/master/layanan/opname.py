@@ -372,47 +372,78 @@ def _boleh_atur(op, hak):
     return t
 
 
-def ganti_lokasi(pengguna, op, lokasi, *, hak):
+def _ke_lokasi(op, lokasi):
+    """Baris opname ini dihitung ulang terhadap `lokasi`: stok pembanding diambil dari lokasi itu, dan rak
+    hitungan yang bukan milik lokasi itu dilepas (digabung ke "tanpa rak"). Mengembalikan jumlah yang dilepas."""
+    from master.layanan.lokasi import stok_di
+    punya_stok = op.toko.stok_di_kasir if op.toko_id else True
+    lepas = 0
+    for b in op.baris.select_related("varian").prefetch_related("per_rak__rak"):
+        OpnameBaris.objects.filter(pk=b.pk).update(stok_saat_hitung=(stok_di(b.varian, lokasi) or 0) if punya_stok else 0)
+        rows = [r for r in b.per_rak.all() if r.rak_id and r.rak and r.rak.tempat_id != lokasi.pk]
+        for r in rows:
+            # gabung ke baris "tanpa rak" barang ini
+            kosong = b.per_rak.filter(rak__isnull=True, rak_baru="").exclude(pk=r.pk).first()
+            if kosong:
+                kosong.jumlah += r.jumlah
+                kosong.save(update_fields=["jumlah"])
+                r.delete()
+            else:
+                r.rak = None
+                r.save(update_fields=["rak"])
+            lepas += 1
+    return lepas
+
+
+def ganti_lokasi(pengguna, op, lokasi, *, hak, baris_ids=None):
     """Tugas salah lokasi (17 Nov 2026): pindahkan tugas + hitungannya ke lokasi lain sebelum ACC.
 
     Stok sistem pembanding diambil ulang dari lokasi baru (selisih dihitung terhadap lokasi yang benar).
     Rak hitungan yang bukan milik lokasi baru dilepas (jadi "tanpa rak") supaya bisa diatur ulang lewat
     `atur_rak`; lingkup rak tugas dikosongkan karena rak lokasi lama tidak berlaku.
+
+    Per baris (12 Des 2026): kalau `baris_ids` hanya sebagian barang, barang itu dipisah jadi opname +
+    tugas baru di lokasi tujuan (karyawan dan isian tugas sama); sisanya tetap di tugas ini. Semua
+    dicentang (atau `baris_ids` kosong) = seluruh tugas pindah seperti sebelumnya.
+    Mengembalikan (jumlah hitungan yang dilepas dari raknya, opname tujuan).
     """
-    from master.layanan.lokasi import stok_di
     from master.models import Tiket
     t = _boleh_atur(op, hak)
     if lokasi is None or not lokasi.aktif:
         raise Tolak("Pilih lokasi tujuan yang aktif.")
     if lokasi.pk == op.lokasi_id:
         raise Tolak("Tugas ini sudah di lokasi itu.")
+    semua = set(op.baris.values_list("pk", flat=True))
+    ids = {int(x) for x in (baris_ids or []) if str(x).isdigit()} & semua
+    pisah = bool(ids) and ids != semua
+    if pisah and op.status != "diajukan":
+        raise Tolak("Barang hanya bisa dipisah dari hitungan yang sudah dikirim.")
     lama = op.lokasi.nama if op.lokasi_id else "-"
+    s = dict(t.saring or {})
+    s["lokasi"] = lokasi.pk
+    s.pop("rak", None)
     with transaction.atomic():
-        op.lokasi = lokasi
-        op.save(update_fields=["lokasi"])
-        s = dict(t.saring or {})
-        s["lokasi"] = lokasi.pk
-        s.pop("rak", None)
-        Tiket.objects.filter(pk=t.pk).update(saring=s)
-        punya_stok = op.toko.stok_di_kasir if op.toko_id else True
-        lepas = 0
-        for b in op.baris.select_related("varian").prefetch_related("per_rak__rak"):
-            OpnameBaris.objects.filter(pk=b.pk).update(stok_saat_hitung=(stok_di(b.varian, lokasi) or 0) if punya_stok else 0)
-            rows = [r for r in b.per_rak.all() if r.rak_id and r.rak and r.rak.tempat_id != lokasi.pk]
-            for r in rows:
-                # gabung ke baris "tanpa rak" barang ini
-                kosong = b.per_rak.filter(rak__isnull=True, rak_baru="").exclude(pk=r.pk).first()
-                if kosong:
-                    kosong.jumlah += r.jumlah
-                    kosong.save(update_fields=["jumlah"])
-                    r.delete()
-                else:
-                    r.rak = None
-                    r.save(update_fields=["rak"])
-                lepas += 1
+        if not pisah:
+            op.lokasi = lokasi
+            op.save(update_fields=["lokasi"])
+            Tiket.objects.filter(pk=t.pk).update(saring=s)
+            lepas = _ke_lokasi(op, lokasi)
+            layanan.catat(pengguna, objek="opname", kolom="lokasi", lama=lama, baru=lokasi.nama,
+                          catatan=f"Opname #{op.id} / tugas #{t.id}" + (f", {lepas} hitungan dilepas dari rak lokasi lama" if lepas else ""))
+            return lepas, op
+        t2 = Tiket.objects.create(
+            jenis=t.jenis, izin=list(t.izin or []), saring=s, untuk=t.untuk,
+            tujuan=f"{t.tujuan} (dipisah dari tugas #{t.id})"[:300], lingkup=t.lingkup, dibuka_oleh=t.dibuka_oleh,
+            mulai=t.mulai, batas=t.batas, status=t.status, catatan_admin=t.catatan_admin, dikirim_waktu=t.dikirim_waktu)
+        op2 = Opname.objects.create(
+            status=op.status, toko=op.toko, lokasi=lokasi, tiket=t2, dibuat_oleh=op.dibuat_oleh,
+            diajukan_waktu=op.diajukan_waktu, catatan=op.catatan, dihitung_oleh=op.dihitung_oleh)
+        op.baris.filter(pk__in=ids).update(opname=op2)
+        lepas = _ke_lokasi(op2, lokasi)
         layanan.catat(pengguna, objek="opname", kolom="lokasi", lama=lama, baru=lokasi.nama,
-                      catatan=f"Opname #{op.id} / tugas #{t.id}" + (f", {lepas} hitungan dilepas dari rak lokasi lama" if lepas else ""))
-    return lepas
+                      catatan=f"Opname #{op.id} / tugas #{t.id}: {len(ids)} barang dipisah ke opname #{op2.id} / tugas #{t2.id}"
+                              + (f", {lepas} hitungan dilepas dari rak lokasi lama" if lepas else ""))
+    return lepas, op2
 
 
 def atur_rak(pengguna, op, baris_ids, kode_rak, *, hak):

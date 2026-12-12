@@ -43,9 +43,14 @@ def detail(request, opname_id):
             elif request.POST.get("aksi") == "ganti_lokasi":
                 from master.models import Lokasi
                 lok = Lokasi.objects.filter(pk=request.POST.get("lokasi") or 0).first()
-                n = svc.ganti_lokasi(request.user, op, lok, hak=hak_pengguna(request.user))
-                messages.success(request, f"Tugas dipindah ke {lok.nama}. Stok pembanding diambil ulang dari lokasi itu."
-                                 + (f" {n} hitungan jadi \"tanpa rak\": atur raknya di bawah." if n else ""))
+                n, tujuan = svc.ganti_lokasi(request.user, op, lok, hak=hak_pengguna(request.user),
+                                             baris_ids=request.POST.getlist("pilih"))
+                rak = f" {n} hitungan jadi \"tanpa rak\": atur raknya di bawah." if n else ""
+                if tujuan.pk != op.pk:
+                    messages.success(request, f"{tujuan.baris.count()} barang dipisah dari opname #{op.id} jadi opname ini "
+                                              f"di {lok.nama}. Stok pembanding diambil dari lokasi itu." + rak)
+                    return redirect("master:opname_detail", opname_id=tujuan.id)
+                messages.success(request, f"Tugas dipindah ke {lok.nama}. Stok pembanding diambil ulang dari lokasi itu." + rak)
             elif request.POST.get("aksi") == "atur_rak":
                 n = svc.atur_rak(request.user, op, request.POST.getlist("pilih"), request.POST.get("rak"),
                                  hak=hak_pengguna(request.user))
