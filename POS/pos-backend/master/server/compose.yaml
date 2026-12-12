@@ -19,6 +19,10 @@ x-aplikasi: &aplikasi
     dockerfile: master/server/Dockerfile
   image: master-dbrl:lokal
   restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
   # Aplikasi baru jalan setelah migrasi selesai (6 Nov 2026: migrasi yang terlewat membuat master 500).
   depends_on:
     db:
@@ -103,6 +107,13 @@ services:
       POS_ALLOWED_HOSTS: kasir
       POS_MEDIA_ROOT: /data/media
       POS_CACHE_DIR: /data/cache
+
+    volumes:
+    - ${DATA_DIR:-/srv/data/master}/media:/data/media
+    - ${DATA_DIR:-/srv/data/master}/pindah:/data/pindah:ro
+    - cache:/data/cache
+
+
 
   # Halaman kasir hasil build + proxy /api ke kasir dan /print ke laptop toko.
   web:
