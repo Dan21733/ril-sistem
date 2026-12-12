@@ -1488,7 +1488,9 @@ async function nextTransactionId() {
   try {
     let range = await getActiveRange(device.device_id)
 
-    if ((!range || range.next_sequence > range.end_sequence) && navigator.onLine) {
+    // Tanpa syarat navigator.onLine (12 Des 2026): di WebView Ril di atas VPN nilainya bisa
+    // tertahan false, dan jatah nomor nota tidak pernah diisi ulang. Gagal = tetap pakai sisa.
+    if (!range || range.next_sequence > range.end_sequence) {
       if (await allocateSequenceRange(device)) {
         range = await getActiveRange(device.device_id)
       }

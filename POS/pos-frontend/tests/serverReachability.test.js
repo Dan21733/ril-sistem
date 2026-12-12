@@ -116,7 +116,7 @@ test('probe result is cached briefly and shared while in flight', async () => {
   }
 })
 
-test('a browser reporting offline skips the probe entirely', async () => {
+test('navigator.onLine false does not skip the probe (WebView over VPN, 12 Des 2026)', async () => {
   resetServerReachability()
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
   let calls = 0
@@ -128,9 +128,9 @@ test('a browser reporting offline skips the probe entirely', async () => {
       value: { onLine: false }, configurable: true,
     })
 
-    assert.equal(await probeServerReachability(), false)
-    assert.equal(calls, 0)
-    assert.equal(serverReachability(), false)
+    assert.equal(await probeServerReachability(), true)
+    assert.equal(calls, 1)
+    assert.equal(serverReachability(), true)
   } finally {
     globalThis.fetch = original
     if (descriptor) {

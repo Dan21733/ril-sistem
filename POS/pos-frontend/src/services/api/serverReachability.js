@@ -8,9 +8,11 @@
  * sendiri (keputusan pemilik 2026-10-09: respons 4xx/5xx — termasuk 502 dari
  * proxy dev saat backend mati — membuktikan ada yang menjawab HTTP, bukan
  * bahwa backend hidup; menghitungnya sebagai "hidup" pernah membuka gerbang
- * PIN untuk backend yang mati). `navigator.onLine === false` tetap dipakai
- * sebagai jalan pintas negatif supaya perangkat yang memang offline tidak
- * menunggu timeout.
+ * PIN untuk backend yang mati). `navigator.onLine === false` juga TIDAK lagi
+ * dipakai sebagai jalan pintas (12 Des 2026): di WebView Ril yang berjalan di
+ * atas VPN Tailscale nilainya bisa tertahan `false` padahal server menjawab,
+ * sehingga kasir terkunci "Offline" selamanya. Perangkat yang benar-benar
+ * offline tetap cepat gagal karena fetch langsung ditolak tanpa jaringan.
  *
  * Modul ini sengaja tidak mengimpor apa pun: ia harus bisa dipakai dan diuji
  * tanpa Dexie, tanpa store, dan tanpa konfigurasi API.
@@ -162,10 +164,6 @@ export async function probeServerReachability({
   }
 
   inFlightProbe = (async () => {
-    if (typeof navigator !== 'undefined' && navigator?.onLine === false) {
-      return recordAnswer(false, Date.now())
-    }
-
     const tries = Math.max(1, Number(attempts) || 1)
 
     for (let attempt = 0; attempt < tries; attempt += 1) {

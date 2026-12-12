@@ -100,12 +100,11 @@ export async function flushPaymentProofs({ deviceToken = null } = {}) {
 async function runFlush(deviceToken) {
   const summary = { uploaded: 0, skipped: 0, failed: 0, unauthorized: false }
 
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    lastSummary = summary
-
-    return summary
-  }
-
+  /*
+   * `navigator.onLine` sengaja tidak diperiksa (12 Des 2026): di WebView Ril di
+   * atas VPN nilainya bisa tertahan `false`, dan bukti transfer tidak pernah
+   * terkirim. Tanpa jaringan, unggahan gagal sendiri dan dicoba lagi nanti.
+   */
   /*
    * Pemulihan status menggantung dijalankan sebelum mencari kandidat, supaya
    * bukti yang tertinggal pada status `uploading` ikut dicoba lagi.
