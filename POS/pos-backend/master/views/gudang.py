@@ -315,7 +315,10 @@ def tiket(request):
         "gudang_ambil" in hak and di_toko_stok) else 0
     pesanan = _pesanan_ditunggu(toko, request.user) if ("gudang_datang" in hak and toko) else []
     semua = _tiket_saya(request.user, 40)
+    from master.layanan import sesi_opname as svc_sesi
+    _, perlu_alasan = svc_sesi.alasan_pic(request.user) if "gudang_hitung" in hak else (None, [])
     return render(request, "gudang/tiket.html", {
+        "alasan_jumlah": len(perlu_alasan), "alasan_belum": sum(1 for b in perlu_alasan if not b["alasan"]),
         "menu": "tiket", "aktif": [t for t in semua if t.bisa_diisi],
         "diajukan": [t for t in semua if t.status == "diajukan"],
         "boleh_ajukan": bool({"hitung", "lokasi"} & set(svc_tiket_jenis(hak))),
@@ -325,6 +328,25 @@ def tiket(request):
         "akan_datang": svc.akan_datang(request.user, toko) if ("gudang_datang" in hak and toko) else [],
         "boleh_buka_dus": "gudang_buka_dus" in hak,
     })
+
+
+@perlu("gudang_hitung")
+def alasan_selisih(request):
+    """Alasan selisih opname dari PIC (12 Des 2026): hanya nama barang + lokasi, tanpa angka stok."""
+    from master.layanan import sesi_opname as svc_sesi
+    from master.models import AlasanSelisih
+    if request.method == "POST":
+        try:
+            svc_sesi.isi_alasan_pic(request.user, request.POST.get("varian"), request.POST.get("lokasi"),
+                                    request.POST.get("alasan", ""), request.POST.get("catatan", ""))
+            messages.success(request, "Alasan tersimpan.")
+        except Tolak as tolak:
+            messages.error(request, str(tolak))
+        return redirect("gudang:alasan_selisih")
+    sesi, daftar = svc_sesi.alasan_pic(request.user)
+    return render(request, "gudang/alasan_selisih.html", {
+        "menu": "tiket", "sesi": sesi, "daftar": daftar, "pilihan": AlasanSelisih.PILIHAN,
+        "belum": sum(1 for b in daftar if not b["alasan"])})
 
 
 def _tiket_saya(user, batas):

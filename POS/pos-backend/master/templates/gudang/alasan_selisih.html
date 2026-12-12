@@ -1,0 +1,25 @@
+{% extends "gudang/base.html" %}
+{% block judul %}Alasan selisih{% endblock %}
+{% block isi %}
+<p class="kecil"><a href="{% url 'gudang:tiket' %}">← Tugas</a></p>
+{% if daftar %}
+<p style="margin:0 0 10px">Hitunganmu di <b>{{ sesi.nama }}</b> sudah masuk. Barang di bawah ini <b>berbeda dengan catatan toko</b>. Pilih alasan yang paling mungkin; kalau tidak tahu, pilih "Tidak tahu". Tersimpan begitu dipilih.</p>
+{% if belum %}<p class="kecil" style="margin:0 0 10px;color:var(--bahaya)">{{ belum }} barang belum diberi alasan.</p>{% else %}<p class="kecil" style="margin:0 0 10px;color:var(--baik)">Semua sudah diberi alasan. Masih bisa diubah sampai pemilik ACC.</p>{% endif %}
+<div class="daftar">
+{% for b in daftar %}
+  <form method="post" class="brs{% if b.alasan %} terisi{% endif %}">{% csrf_token %}
+    <input type="hidden" name="varian" value="{{ b.v.id }}"><input type="hidden" name="lokasi" value="{{ b.lokasi.id }}">
+    <div class="nama"><b>{{ b.v.item_name }}{% if b.v.variant != "N/A" %} / {{ b.v.variant }}{% endif %}</b>
+      <span class="redup kecil">{{ b.lokasi.nama }}{% if b.alasan %} · diisi {{ b.alasan.oleh }}{% endif %}</span></div>
+    <select name="alasan" onchange="this.form.submit()" aria-label="Alasan" style="flex:0 1 220px;width:auto">
+      <option value="">- pilih alasan -</option>
+      {% for k, n in pilihan %}<option value="{{ k }}" {% if b.alasan and b.alasan.alasan == k %}selected{% endif %}>{{ n }}</option>{% endfor %}
+    </select>
+    <noscript><button class="tombol" type="submit">Simpan</button></noscript>
+  </form>
+{% endfor %}
+</div>
+{% else %}
+<div class="kartu redup" style="text-align:center;padding:20px 14px">Tidak ada barang yang perlu alasan darimu sekarang.</div>
+{% endif %}
+{% endblock %}

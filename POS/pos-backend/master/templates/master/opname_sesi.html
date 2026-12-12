@@ -207,7 +207,7 @@ input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;
     <td class="angka redup">{{ b.sistem|qty:b.v }}</td><td class="angka"><b>{{ b.hitung|qty:b.v }}</b></td>
     <td class="angka" style="color:{% if b.selisih < 0 %}var(--bahaya){% elif b.selisih > 0 %}var(--baik){% endif %}">{% if b.selisih > 0 %}+{% endif %}{{ b.selisih|qty:b.v }}</td>
     <td class="angka">{% if b.nilai_selisih is None %}<span class="redup">modal kosong</span>{% elif b.nilai_selisih < 0 %}-{{ b.nilai_selisih|cut:"-"|ribuan }}{% else %}{{ b.nilai_selisih|ribuan }}{% endif %}</td>
-    {% if pilihan_alasan %}<td style="white-space:nowrap">{% if b.selisih %}<select data-alasan data-v="{{ b.v.id }}" data-l="{{ b.lokasi.id }}"><option value="">- pilih -</option>{% for k, n in pilihan_alasan %}<option value="{{ k }}" {% if b.alasan and b.alasan.alasan == k %}selected{% endif %}>{{ n }}</option>{% endfor %}</select><span class="status-simpan"></span>{% endif %}</td>{% endif %}</tr>{% endif %}
+    {% if pilihan_alasan %}<td style="white-space:nowrap">{% if b.selisih %}<select data-alasan data-v="{{ b.v.id }}" data-l="{{ b.lokasi.id }}"><option value="">- pilih -</option>{% for k, n in pilihan_alasan %}<option value="{{ k }}" {% if b.alasan and b.alasan.alasan == k %}selected{% endif %}>{{ n }}</option>{% endfor %}</select><span class="status-simpan"></span>{% if b.alasan and b.alasan.oleh %} <span class="kecil redup">oleh {{ b.alasan.oleh }}</span>{% endif %}{% endif %}</td>{% endif %}</tr>{% endif %}
   {% empty %}<tr><td colspan="7" class="redup" style="padding:24px;text-align:center">Belum ada hitungan.</td></tr>{% endfor %}
 </table></div>
 {% endif %}

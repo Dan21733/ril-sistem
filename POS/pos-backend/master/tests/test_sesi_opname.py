@@ -75,6 +75,41 @@ class SesiOpnameTest(Dasar):
         self.assertEqual(Tiket.objects.get(pk=a.pk).status, "selesai")
         self.assertTrue(SesiHasil.objects.filter(sesi=self.sesi, varian=self.kecil, hitung=10, sistem=10).exists())
 
+    def test_alasan_selisih_dari_pic_setelah_dikirim(self):
+        """12 Des 2026: PIC mengisi alasan selisih dari aplikasi gudang, tanpa melihat angka, setelah tugasnya dikirim."""
+        from master.models import AlasanSelisih
+        self.sesi.alasan_wajib = True
+        self.sesi.save()
+        a = self._tugas(self.gudang, self.ga)
+        self._isi(self.gudang, a, (self.kecil, "A3", "7"))            # sistem 10 -> kurang 3
+        self.client.force_login(self.gudang)
+        beranda, url = reverse("gudang:tiket"), reverse("gudang:alasan_selisih")
+        self.assertEqual(svc.alasan_pic(self.gudang)[1], [])            # masih menghitung: hitungan tetap buta
+        self.assertNotContains(self.client.get(beranda), url)
+        r = self.client.post(url, {"varian": self.kecil.id, "lokasi": self.ga.id, "alasan": "rusak"}, follow=True)
+        self.assertContains(r, "tidak perlu alasan darimu")
+        svc.kirim(self.gudang, a)
+        self.assertContains(self.client.get(beranda), url)
+        r = self.client.get(url)
+        self.assertContains(r, "Palu / Kecil"); self.assertContains(r, "Gudang A")
+        self.assertNotContains(r, ">10<"); self.assertNotContains(r, "-3")    # tanpa stok sistem / selisih
+        self.client.post(url, {"varian": self.kecil.id, "lokasi": self.ga.id, "alasan": "rusak"})
+        al = AlasanSelisih.objects.get(sesi=self.sesi, varian=self.kecil, lokasi=self.ga)
+        self.assertEqual((al.alasan, al.oleh), ("rusak", self.gudang.first_name or self.gudang.username))
+        self.assertEqual(svc.rekap(self.sesi)["alasan_kurang"], [])
+        # Orang lain yang tidak ikut menghitung barang itu tidak bisa mengisi.
+        with self.assertRaises(Tolak):
+            svc.isi_alasan_pic(self.gudang2, self.kecil.id, self.ga.id, "dipakai")
+        # Tugas dibuka lagi untuk hitung ulang: daftar disembunyikan lagi.
+        svc.kembalikan(self.admin, Tiket.objects.get(pk=a.pk), hak=SEMUA_HAK)
+        self.assertEqual(svc.alasan_pic(self.gudang)[1], [])
+        # Sesi tanpa alasan wajib: tidak ada daftar.
+        Tiket.objects.filter(pk=a.pk).update(status="dikirim")
+        self.assertEqual(len(svc.alasan_pic(self.gudang)[1]), 1)
+        self.sesi.alasan_wajib = False
+        self.sesi.save()
+        self.assertEqual(svc.alasan_pic(self.gudang)[1], [])
+
     def test_selisih_per_lokasi_gudang_lalu_toko(self):
         from master.layanan import lokasi
         lokasi.pindah(self.admin, self.kecil, dari=self.ga, ke=self.toko, jumlah=3, hak=SEMUA_HAK)  # GA 7, toko 3

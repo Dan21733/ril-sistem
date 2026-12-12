@@ -683,6 +683,10 @@ def isi_alasan(pengguna, sesi, varian_id, lokasi_id, alasan, *, hak, catatan="")
     l = Lokasi.objects.filter(pk=lokasi_id).first() if str(lokasi_id).isdigit() else None
     if v is None or l is None:
         raise Tolak("Baris tidak ditemukan.")
+    return _simpan_alasan(pengguna, sesi, v, l, alasan, catatan)
+
+
+def _simpan_alasan(pengguna, sesi, v, l, alasan, catatan=""):
     if not alasan:
         AlasanSelisih.objects.filter(sesi=sesi, varian=v, lokasi=l).delete()
         return None
@@ -691,6 +695,38 @@ def isi_alasan(pengguna, sesi, varian_id, lokasi_id, alasan, *, hak, catatan="")
     a, _ = AlasanSelisih.objects.update_or_create(sesi=sesi, varian=v, lokasi=l, defaults={
         "alasan": alasan, "catatan": rapikan_teks(catatan)[:200], "oleh": pengguna.first_name or pengguna.username})
     return a
+
+
+# ---------------------------------------------------------------------------
+# Alasan selisih dari PIC di aplikasi gudang (12 Des 2026)
+# ---------------------------------------------------------------------------
+# Hitungan tetap buta: daftar baru muncul setelah semua tugas PIC di sesi ini dikirim / tidak bisa diisi
+# lagi, dan hanya berisi nama barang + lokasi (tanpa stok sistem, tanpa besar atau arah selisih).
+# Kalau pemilik membuka lagi tugasnya (hitung ulang), daftar ikut disembunyikan sampai dikirim lagi.
+
+
+def alasan_pic(pengguna):
+    """(sesi, [{"v", "lokasi", "alasan"}]) barang selisih yang ikut dihitung PIC ini. Kosong kalau belum boleh."""
+    sesi = sesi_buka()
+    if sesi is None or not sesi.alasan_wajib or pengguna is None or not pengguna.is_authenticated:
+        return sesi, []
+    tugas = list(Tiket.objects.filter(sesi=sesi, untuk=pengguna))
+    if not tugas or any(t.bisa_diisi or t.belum_mulai for t in tugas):
+        return sesi, []
+    sah = [t.pk for t in tugas if t.status in ("terbuka", "dikirim", "selesai")]
+    kunci = set(HitungTempat.objects.filter(sesi=sesi, tiket_id__in=sah).values_list("varian_id", "lokasi_id"))
+    if not kunci:
+        return sesi, []
+    return sesi, [{"v": b["v"], "lokasi": b["lokasi"], "alasan": b["alasan"]} for b in rekap(sesi)["beda"]
+                  if (b["v"].id, b["lokasi"].id) in kunci]
+
+
+def isi_alasan_pic(pengguna, varian_id, lokasi_id, alasan, catatan=""):
+    sesi, daftar = alasan_pic(pengguna)
+    b = next((b for b in daftar if str(b["v"].id) == str(varian_id) and str(b["lokasi"].id) == str(lokasi_id)), None)
+    if b is None:
+        raise Tolak("Barang ini tidak perlu alasan darimu, atau sesi opname sudah ditutup.")
+    return _simpan_alasan(pengguna, sesi, b["v"], b["lokasi"], alasan, catatan)
 
 
 def transfer_selama(sesi):

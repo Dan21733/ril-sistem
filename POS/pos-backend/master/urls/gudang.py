@@ -23,6 +23,7 @@ urlpatterns = [
     path("riwayat/", v.riwayat, name="riwayat"),
     path("ajukan/", v.ajukan, name="ajukan"),
     path("siapkan/", v.siapkan, name="siapkan"),
+    path("alasan-selisih/", v.alasan_selisih, name="alasan_selisih"),
     path("tiket/<int:tiket_id>/", v.tiket_isi, name="tiket_isi"),
     path("tiket/<int:tiket_id>/barang/", v.tiket_barang, name="tiket_barang"),
     path("tiket/<int:tiket_id>/hitung/", v.tiket_hitung, name="tiket_hitung"),

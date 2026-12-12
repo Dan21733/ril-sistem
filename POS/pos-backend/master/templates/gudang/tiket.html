@@ -5,6 +5,9 @@
 {% if jumlah_ambil_tugas %}<a class="kartu" href="{% url 'gudang:ambil' %}">
   <span class="ubin-judul">Ambil barang</span><span class="ubin-angka bahaya">{{ jumlah_ambil_tugas }}</span>
   <span class="ubin-ket">barang menunggu diambilkan</span></a>{% endif %}
+{% if alasan_jumlah %}<a class="kartu" href="{% url 'gudang:alasan_selisih' %}">
+  <span class="ubin-judul">Alasan selisih opname</span><span class="ubin-angka{% if alasan_belum %} bahaya{% endif %}">{{ alasan_belum }}</span>
+  <span class="ubin-ket">{% if alasan_belum %}barang belum diberi alasan{% else %}semua sudah diberi alasan{% endif %} · dari {{ alasan_jumlah }} barang</span></a>{% endif %}
 {% for p in pesanan %}<a class="kartu" href="{% url 'gudang:datang_detail' p.id %}">
   <span class="ubin-judul">{% if p.hitung_ulang %}Hitung ulang barang datang{% else %}Terima barang datang{% endif %}</span>
   <b style="font-size:16px">{{ p.nomor }}</b><span>{{ p.ringkas }}</span>
@@ -19,7 +22,7 @@
   <div class="kecil" style="margin-top:8px">Sampai {{ t.batas|date:"l, d M H:i" }} · {{ t.jumlah_usulan }} {% if t.jenis == 'hitung' %}dihitung{% else %}usulan{% endif %} · <span style="color:var(--aksen)">Kerjakan →</span></div>
 </a>
 {% endfor %}
-{% if not jumlah_ambil_tugas and not pesanan and not aktif %}
+{% if not jumlah_ambil_tugas and not pesanan and not aktif and not alasan_jumlah %}
 <div class="kartu redup" style="text-align:center;padding:20px 14px;grid-column:1/-1">Belum ada tugas.</div>
 {% endif %}
 </div>
