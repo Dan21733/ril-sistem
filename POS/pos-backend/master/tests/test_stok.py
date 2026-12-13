@@ -480,7 +480,7 @@ class GudangTest(Dasar):
 
         self.client.force_login(self.admin)
         r = self.client.get(reverse("master:pembelian_detail", args=[po.id]))
-        self.assertContains(r, "Hitungan 1")
+        self.assertContains(r, "hitungan 1: 8")      # 13 Des 2026: satu tabel, hitungan pertama di bawah Datang
         r = self.client.post(reverse("master:pembelian_detail", args=[po.id]), {
             "aksi": "faktur", "mode_ppn": "tanpa", f"harga_{kecil.id}": "1.000", f"harga_{besar.id}": "2.000",
             "nomor_faktur": "F-1", "ongkir": "900", "ongkir_tagihan": "terpisah"}, follow=True)

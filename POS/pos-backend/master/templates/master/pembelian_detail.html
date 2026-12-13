@@ -104,7 +104,7 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
 {% if po.catatan_terima %}<p style="margin:14px 0 0"><b>Catatan perubahan:</b> {{ po.catatan_terima }}</p>{% endif %}</div>
 {% endif %}
 
-<div class="gulir"><table>
+{% if po.status != "menunggu" %}<div class="gulir"><table>
   <tr><th>Barang</th><th>Varian</th><th class="angka">Dipesan</th><th class="angka" title="Hitungan pertama gudang, sebelum hitung ulang">Hitungan 1</th><th class="angka">Datang</th><th class="angka">Harga di faktur</th><th class="angka">Sebelum PPN</th><th class="angka">PPN</th><th class="angka">Jumlah</th><th class="angka" title="Yang masuk ke modal terakhir">Modal per satuan</th></tr>
   {% for h in hasil.baris %}
   <tr><td>{{ h.objek.item_name }}</td><td>{{ h.objek.variant|varian }}{% if pilihan_lokasi and po.status != "dibuat" %}<div class="kecil redup">di {{ h.objek.lokasi.nama|default:"Toko" }}{% if h.objek.jumlah_lokasi2 %} · {{ h.objek.jumlah_lokasi2|qty:h.objek }} di {{ h.objek.lokasi2.nama|default:"Toko" }}{% endif %}</div>{% endif %}</td><td class="angka redup">{% if h.objek.di_luar_pesanan %}<span class="label awas" title="Dicatat gudang, tidak ada di pesanan">tidak dipesan</span>{% else %}{{ h.objek.jumlah_pesan }}{% endif %}</td>
@@ -117,7 +117,7 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
   {% if hasil.ongkir_kiriman or hasil.bongkar_kiriman %}<tr><td colspan="8">Bagian ongkir{% if hasil.bongkar_kiriman %} &amp; bongkar{% endif %} surat jalan <span class="redup kecil">· dibayar sendiri, tidak ikut hutang</span></td><td class="angka">{{ hasil.ongkir_kiriman|add:hasil.bongkar_kiriman|ribuan }}</td><td></td></tr>{% endif %}
   {% if hasil.pembulatan %}<tr><td colspan="8">Pembulatan sesuai total di faktur <span class="redup kecil">· hitungan kita {{ hasil.total_hitung|ribuan }}, faktur {{ po.total_faktur|ribuan }}; selisih masuk modal</span></td><td class="angka">{{ hasil.pembulatan|ribuan }}</td><td></td></tr>{% endif %}
   <tr><td colspan="6"><b>Total{% if hasil.ongkir and not po.ongkir_ke_supplier %} hutang ke supplier{% endif %}</b></td><td class="angka">{{ hasil.total_dpp|ribuan }}</td><td class="angka">{{ hasil.total_ppn|ribuan }}</td><td class="angka"><b>{{ hasil.total|ribuan }}</b></td><td></td></tr>
-</table></div>
+</table></div>{% endif %}
 {% if hasil.ongkir or hasil.bongkar or hasil.ongkir_kiriman or hasil.bongkar_kiriman %}<p class="redup kecil">Ongkir{% if hasil.bongkar %} dan bongkar{% endif %} dibagi ke tiap barang {{ po.get_cara_bagi_display|lower }} dan sudah termasuk di kolom modal per satuan (angka kecil: harga barang + bagian kirim).</p>
 {% if hasil.kurang_berat %}<div class="pesan warning">Dibagi menurut berat, tapi berat belum diisi untuk {% for b in hasil.kurang_berat %}{{ b.item_name }} {{ b.variant|varian }}{% if not forloop.last %}, {% endif %}{% endfor %}. Barang itu belum kebagian ongkir; ACC ditolak sampai beratnya diisi.</div>{% endif %}{% endif %}
 <p class="redup kecil">{% if hasil.toko_pkp %}Toko berstatus PKP pada tanggal ini: PPN tidak dihitung sebagai modal.{% else %}Toko belum PKP: PPN yang dibayar ikut menjadi modal.{% endif %}</p>
@@ -128,12 +128,28 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
 <form method="post" class="kartu" id="form-faktur">{% csrf_token %}<input type="hidden" name="aksi" value="faktur">
   <p style="margin-top:0">Periksa sebelum ACC. Kalau barang datang dicatat kepala gudang, harga masih harga pesanan dan data faktur masih kosong.</p>
   <div class="gulir" style="margin-bottom:16px"><table>
-    <tr><th>Barang</th><th>Varian</th><th class="angka">Datang</th><th class="angka">Harga satuan di faktur</th><th class="angka">Disc %</th><th class="angka">Jumlah</th><th class="angka kol-berat" title="Berat kira-kira per satuan, untuk membagi ongkir">Berat (kg)</th><th class="angka kol-manual">Ongkir baris</th>{% if pilihan_lokasi %}<th>Ditaruh di</th>{% endif %}</tr>
-    {% for h in hasil.baris %}<tr data-qty="{{ h.qty|qty_isi:h.objek }}" data-baris="{{ h.objek.id }}"><td>{{ h.objek.item_name }}</td><td>{{ h.objek.variant|varian }}</td><td class="angka">{{ h.qty }}</td>
+    <tr><th>Barang</th><th class="angka">Datang</th><th class="angka">Harga satuan di faktur</th><th class="angka">Disc %</th><th class="angka">Jumlah</th><th class="angka kol-berat" title="Berat kira-kira per satuan, untuk membagi ongkir">Berat (kg)</th><th class="angka kol-manual">Ongkir baris</th><th class="angka" title="Yang masuk ke modal saat ACC, menurut isian yang terakhir disimpan">Modal / satuan</th>{% if pilihan_lokasi %}<th>Ditaruh di</th>{% endif %}</tr>
+    {% for h in hasil.baris %}<tr data-qty="{{ h.qty|qty_isi:h.objek }}" data-baris="{{ h.objek.id }}">
+      <td>{{ h.objek.item_name }} <span class="redup">{{ h.objek.variant|varian }}</span>{% if h.objek.di_luar_pesanan %} <span class="label awas" title="Dicatat gudang, tidak ada di pesanan">tidak dipesan</span>{% endif %}</td>
+      <td class="angka">{% if h.berubah %}<b style="color:var(--bahaya)">{{ h.qty|qty:h.objek }}</b>{% else %}{{ h.qty|qty:h.objek }}{% endif %}
+        {% if h.berubah and not h.objek.di_luar_pesanan %}<div class="kecil redup">dipesan {{ h.objek.jumlah_pesan|qty:h.objek }}</div>{% endif %}
+        {% if h.objek.jumlah_hitung1 is not None and h.objek.jumlah_hitung1 != h.qty %}<div class="kecil redup" title="Hitungan pertama gudang, sebelum hitung ulang">hitungan 1: {{ h.objek.jumlah_hitung1|qty:h.objek }}</div>{% endif %}</td>
       {% include "master/_po_harga_sel.html" with b=h.objek %}
       {% include "master/_po_biaya_sel.html" with b=h.objek %}
+      <td class="angka">{{ h.modal_satuan|ribuan }}{% if h.kirim %}<div class="kecil redup" title="Harga barang + bagian ongkir & bongkar, per satuan">{{ h.modal_barang|ribuan }} + kirim {{ h.kirim_satuan|ribuan }}</div>{% endif %}</td>
       {% if pilihan_lokasi %}{% include "master/_po_lokasi_sel.html" with b=h.objek %}{% endif %}</tr>{% endfor %}
   </table></div>
+  <div class="kartu" style="margin:-6px 0 16px;padding:10px 14px;background:var(--latar)">
+    <div class="baris" style="gap:6px 22px;flex-wrap:wrap;align-items:baseline">
+      <span>Sebelum PPN <b>{{ hasil.total_dpp|ribuan }}</b></span>{% if hasil.total_ppn %}<span>PPN <b>{{ hasil.total_ppn|ribuan }}</b></span>{% endif %}
+      {% if hasil.ongkir %}<span>Ongkir <b>{{ hasil.ongkir|ribuan }}</b> <span class="kecil redup">{% if po.ongkir_ke_supplier %}ikut hutang{% else %}dibayar sendiri{% endif %}</span></span>{% endif %}
+      {% if hasil.bongkar %}<span>Bongkar <b>{{ hasil.bongkar|ribuan }}</b> <span class="kecil redup">dibayar sendiri</span></span>{% endif %}
+      {% if hasil.ongkir_kiriman or hasil.bongkar_kiriman %}<span>Bagian surat jalan <b>{{ hasil.ongkir_kiriman|add:hasil.bongkar_kiriman|ribuan }}</b> <span class="kecil redup">dibayar sendiri</span></span>{% endif %}
+      {% if hasil.pembulatan %}<span>Pembulatan faktur <b>{{ hasil.pembulatan|ribuan }}</b> <span class="kecil redup">masuk modal</span></span>{% endif %}
+      <span style="margin-left:auto">Total hutang <b style="font-size:18px">{{ hasil.total|rupiah }}</b></span>
+    </div>
+    <div class="kecil redup" style="margin-top:4px">Angka di kotak ini dan kolom Modal / satuan menurut isian yang terakhir disimpan. Ubah harga lalu <b>Simpan data faktur</b> untuk menghitung ulang.</div>
+  </div>
   <div class="kisi">
     <div><label>Nomor faktur</label><input type="text" name="nomor_faktur" value="{{ po.nomor_faktur }}"></div>
     <div><label>Tanggal faktur</label><input type="date" name="tanggal_faktur" value="{{ po.tanggal_faktur|date:'Y-m-d' }}"></div>
