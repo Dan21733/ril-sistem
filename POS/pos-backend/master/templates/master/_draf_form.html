@@ -1,0 +1,32 @@
+{# Draf isian form di browser ini (13 Des 2026): nomor faktur, tanggal, harga, dst. tidak hilang kalau halaman ditinggal. #}
+<script>
+(() => {
+  const form = document.getElementById('{{ form_id }}'); if (!form) return;
+  const KUNCI = 'draf-form:{{ draf_kunci }}', ABAI = /^(csrfmiddlewaretoken|aksi|faktur_\d+)$/;
+  const isian = () => [...form.elements].filter(el => el.name && !ABAI.test(el.name) && el.type !== 'file' && el.type !== 'submit' && el.type !== 'button');
+  let d = null; try { d = JSON.parse(localStorage.getItem(KUNCI) || 'null'); } catch (e) {}
+  const gagal = document.querySelector('.pesan.error');
+  if (d && d.terkirim && !gagal){ try { localStorage.removeItem(KUNCI); } catch (e) {} d = null; }   // tersimpan di server
+  if (d && d.isi){
+    let n = 0;
+    isian().forEach(el => { if (!(el.name in d.isi)) return; const v = d.isi[el.name];
+      if (el.type === 'checkbox' || el.type === 'radio'){ const c = Array.isArray(v) ? v.includes(el.value) : false; if (el.checked !== c){ el.checked = c; n++; } }
+      else if (el.value !== v){ el.value = v; n++; } });
+    if (n){
+      const w = new Date(d.waktu), info = document.createElement('div'); info.className = 'pesan info'; info.style.marginTop = '0';
+      info.innerHTML = 'Isian yang belum disimpan dipulihkan (' + w.toLocaleDateString('id-ID', {day: 'numeric', month: 'short'}) + ' ' + w.toLocaleTimeString('id-ID', {hour: '2-digit', minute: '2-digit'}) + '). <button type="button" class="tombol kecil">Buang</button>';
+      info.querySelector('button').onclick = () => { try { localStorage.removeItem(KUNCI); } catch (e) {} location.reload(); };
+      form.prepend(info);
+      const lipat = form.closest('details'); if (lipat) lipat.open = true;
+      form.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+  }
+  let t = null;
+  const simpan = (terkirim) => { clearTimeout(t); const isi = {};
+    isian().forEach(el => { if (el.type === 'checkbox' || el.type === 'radio'){ if (!Array.isArray(isi[el.name])) isi[el.name] = []; if (el.checked) isi[el.name].push(el.value); } else isi[el.name] = el.value; });
+    try { localStorage.setItem(KUNCI, JSON.stringify({isi, waktu: Date.now(), terkirim: !!terkirim})); } catch (e) {} };
+  form.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => simpan(false), 400); });
+  form.addEventListener('change', () => { clearTimeout(t); t = setTimeout(() => simpan(false), 400); });
+  form.addEventListener('submit', e => { if (!e.defaultPrevented) simpan(true); });
+})();
+</script>
