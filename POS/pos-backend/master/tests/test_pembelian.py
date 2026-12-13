@@ -1013,8 +1013,14 @@ class SuratJalanTest(Dasar):
         self.assertContains(self.client.get(reverse("master:pembelian_detail", args=[po.id])), "surat jalan")
         self.assertEqual(lain.pesanan_asal_id, po.id)                                      # 13 Des: induk pesanan
         r = self.client.get(reverse("master:pembelian"))
-        self.assertContains(r, f"Pesanan {po.nomor}")
+        self.assertContains(r, "Grup PO")
         self.assertContains(r, "2 faktur")
+        # 14 Des: ongkir surat jalan diubah langsung dari halaman faktur
+        f = self._data(lain, nomor_faktur="F-2", jatuh_tempo="2027-01-20")
+        f.update({"aksi": "faktur", "sj_ongkir": "20.000", "sj_bongkar": "6.000", "sj_cara_bagi": "nilai"})
+        self.client.post(reverse("master:pembelian_detail", args=[lain.id]), f, follow=True)
+        k.refresh_from_db(); po.refresh_from_db(); lain.refresh_from_db()
+        self.assertEqual((k.ongkir, po.ongkir_kiriman, lain.ongkir_kiriman), (20000, 10000, 10000))
 
     def test_gabung_sesudah_acc_hanya_pemilik_dan_lepas(self):
         from django.contrib.auth import get_user_model

@@ -4,7 +4,7 @@
   <button type="button" class="tombol" data-pecah-mulai>+ Faktur lain (surat jalan sama)</button>
   <div data-pecah-panel hidden class="kartu" style="margin-top:10px;background:var(--latar)">
     <div class="baris" style="gap:6px;align-items:center" data-pecah-chip></div>
-    <p class="kecil redup" style="margin:8px 0">Pilih faktur, lalu <b>klik baris barang</b> di tabel atas untuk memindahkannya; warna baris ikut fakturnya. Faktur 1 = isian di atas. Saat disimpan, tiap faktur jadi PO sendiri (hutang, tempo, dan ACC per faktur) dalam satu surat jalan; ongkir yang dibayar sendiri dan bongkar dibagi ke semuanya.</p>
+    <p class="kecil redup" style="margin:8px 0">Pilih faktur, lalu <b>klik baris barang</b> di tabel atas untuk memindahkannya; warna dan label baris ikut fakturnya. <b>Klik lagi</b> untuk mengembalikannya ke Faktur 1. Faktur 1 = isian di atas. Saat disimpan, tiap faktur jadi PO sendiri (hutang, tempo, dan ACC per faktur) dalam satu surat jalan; ongkir yang dibayar sendiri dan bongkar dibagi ke semuanya.</p>
     <div data-pecah-isi></div>
   </div>
   <template data-pecah-template>
@@ -27,12 +27,19 @@
   const baris = [...form.querySelectorAll('tr[data-baris]')];
   let jumlah = 1, aktif = 1;
   const milik = {};   // id baris -> nomor faktur (0 = Faktur 1)
+  const KUNCI = 'draf-pecah:' + location.pathname + ':' + form.id;   // 14 Des: pembagian ikut draf
+  const mulai = wadah.querySelector('[data-pecah-mulai]');
+  function simpanDraf(terkirim){ try { if (jumlah < 2) localStorage.removeItem(KUNCI);
+    else localStorage.setItem(KUNCI, JSON.stringify({jumlah, milik, terkirim: !!terkirim, waktu: Date.now()})); } catch (e) {} }
   function tanda(tr){
     const id = tr.dataset.baris, n = milik[id] || 0;
     let h = form.querySelector('input[name="faktur_' + id + '"]');
     if (!h){ h = document.createElement('input'); h.type = 'hidden'; h.name = 'faktur_' + id; form.append(h); }
     h.value = n;
     tr.style.background = WARNA[n] || '';
+    const sel = tr.querySelector('td'); let lb = sel && sel.querySelector('[data-pecah-lb]');
+    if (sel && !lb){ lb = document.createElement('span'); lb.dataset.pecahLb = ''; lb.className = 'label'; lb.style.marginLeft = '6px'; sel.append(lb); }
+    if (lb){ lb.textContent = 'Faktur ' + (n + 1); lb.hidden = !n; lb.style.background = WARNA[n] || ''; }
     tr.title = jumlah > 1 ? 'Faktur ' + (n + 1) + ' (klik untuk pindah ke faktur yang dipilih)' : '';
   }
   function gambarChip(){
@@ -52,19 +59,19 @@
     el.querySelector('[data-judul]').textContent = 'Faktur ' + (n + 1);
     el.querySelectorAll('[data-n]').forEach(x => x.name = x.dataset.n + '_' + n);
     el.querySelector('[data-hapus-faktur]').onclick = () => hapus(n);
-    isi.append(el); jumlah++; aktif = n; gambarChip();
+    isi.append(el); jumlah++; aktif = n; gambarChip(); simpanDraf(false);
   }
   function hapus(n){
     if (n !== jumlah - 1){ kabar('Hapus faktur terakhir dulu.', true); return; }
     baris.forEach(tr => { if (milik[tr.dataset.baris] === n){ milik[tr.dataset.baris] = 0; tanda(tr); } });
-    isi.querySelector('[data-n="' + n + '"]').remove(); jumlah--; aktif = Math.min(aktif, jumlah - 1); gambarChip();
+    isi.querySelector('[data-n="' + n + '"]').remove(); jumlah--; aktif = Math.min(aktif, jumlah - 1); gambarChip(); simpanDraf(false);
   }
-  wadah.querySelector('[data-pecah-mulai]').onclick = e => {
-    panel.hidden = false; e.currentTarget.hidden = true; baris.forEach(tanda); tambah();
-  };
+  mulai.onclick = () => { panel.hidden = false; mulai.hidden = true; baris.forEach(tanda); tambah(); };
   baris.forEach(tr => tr.addEventListener('click', e => {
     if (panel.hidden || e.target.closest('input,select,button,a,label')) return;
-    milik[tr.dataset.baris] = aktif; tanda(tr); gambarChip();
+    const id = tr.dataset.baris;
+    milik[id] = (milik[id] || 0) === aktif && aktif ? 0 : aktif;   // klik lagi = kembali ke Faktur 1
+    tanda(tr); gambarChip(); simpanDraf(false);
   }));
   form.addEventListener('submit', e => {
     if (panel.hidden || jumlah < 2) return;
@@ -72,5 +79,15 @@
       if (!baris.some(tr => (milik[tr.dataset.baris] || 0) === i)){ e.preventDefault(); e.stopImmediatePropagation(); kabar('Faktur ' + (i + 1) + ' belum punya barang. Klik baris barang untuk memindahkannya, atau hapus fakturnya.', true); return; }
     }
   }, true);
+  form.addEventListener('submit', e => { if (!e.defaultPrevented) simpanDraf(true); });
+  // pulihkan pembagian yang belum tersimpan (isian nomor/tanggal faktur 2 dst. dipulihkan _draf_form sesudah ini)
+  let d = null; try { d = JSON.parse(localStorage.getItem(KUNCI) || 'null'); } catch (e) {}
+  if (d && d.terkirim && !document.querySelector('.pesan.error')){ try { localStorage.removeItem(KUNCI); } catch (e) {} d = null; }
+  if (d && d.jumlah > 1){
+    panel.hidden = false; mulai.hidden = true;
+    while (jumlah < Math.min(d.jumlah, WARNA.length)) tambah();
+    Object.entries(d.milik || {}).forEach(([id, n]) => { if (n < jumlah && baris.some(tr => tr.dataset.baris === id)) milik[id] = n; });
+    baris.forEach(tanda); aktif = 1; gambarChip();
+  }
 })();
 </script>

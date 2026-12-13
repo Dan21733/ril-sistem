@@ -107,6 +107,21 @@ def kiriman_detail(request, kiriman_id):
                                                           "pengirim_pilihan": Pembelian.PENGIRIM, **r})
 
 
+def _ubah_surat_jalan(request, po):
+    """Ongkir, bongkar, dan cara bagi surat jalan bisa diubah langsung dari halaman faktur (14 Des 2026)."""
+    if not po.kiriman_id or "sj_ongkir" not in request.POST:
+        return
+    from master.layanan import kiriman as svc_kiriman
+    from master.layanan.inti import baca_angka
+    k = po.kiriman
+    data = {"ongkir": request.POST.get("sj_ongkir", ""), "bongkar": request.POST.get("sj_bongkar", ""),
+            "cara_bagi": request.POST.get("sj_cara_bagi") or k.cara_bagi}
+    baru = (baca_angka(data["ongkir"], boleh_kosong=True) or 0, baca_angka(data["bongkar"], boleh_kosong=True) or 0, data["cara_bagi"])
+    if baru != (k.ongkir, k.bongkar, k.cara_bagi):
+        svc_kiriman.ubah(request.user, k, data, hak=hak_pengguna(request.user))
+        po.refresh_from_db()
+
+
 def _pesan_pecah(po):
     baru = getattr(po, "faktur_baru", None) or []
     if not baru:
@@ -434,9 +449,11 @@ def detail(request, po_id):
                 baru = svc.pecah_per_pic(request.user, po)
                 messages.success(request, "Dipecah: " + ", ".join(f"{p.nomor} ({p.penerima.first_name or p.penerima.username})" for p in baru) + ".")
             elif aksi == "datang":
+                _ubah_surat_jalan(request, po)
                 svc.catat_datang(request.user, po, request.POST)
                 messages.success(request, "Barang datang dicatat. Menunggu ACC." + _pesan_pecah(po))
             elif aksi == "faktur":
+                _ubah_surat_jalan(request, po)
                 svc.lengkapi_faktur(request.user, po, request.POST)
                 messages.success(request, "Data faktur tersimpan." + _pesan_pecah(po))
             elif aksi == "kembalikan":

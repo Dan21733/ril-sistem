@@ -23,15 +23,16 @@
   <tr><th>Nomor</th>{% if banyak_toko %}<th>Toko</th>{% endif %}<th>Supplier</th><th>Tanggal pesan</th><th>Status</th><th class="angka">Total</th><th class="angka">Sisa hutang</th><th>Jatuh tempo</th>
     <th title="Centang beberapa faktur yang datang dengan satu surat jalan">1 surat jalan</th></tr>
   {% for k in kelompok %}{% with r=k.ringkas %}
-  {% if r %}<tr style="cursor:pointer;background:var(--latar)" onclick="location.href='{% url 'master:pembelian_detail' k.akar.id %}'" title="Satu pesanan: faktur yang dipisah dan kiriman sisanya">
-    <td colspan="{% if banyak_toko %}9{% else %}8{% endif %}"><b>Pesanan {{ k.akar.nomor }}</b> · {{ k.akar.supplier.nama }} · {{ r.faktur }} faktur
-      · barang lengkap <b{% if r.lengkap < r.barang %} style="color:var(--bahaya)"{% endif %}>{{ r.lengkap }}/{{ r.barang }}</b>{% if r.tunggu %} · {{ r.tunggu }} kiriman ditunggu{% endif %}{% if r.total %} · diterima {{ r.total|ribuan }}{% endif %}
+  {% if r %}<tr data-grup-kepala="{{ k.akar.id }}" style="cursor:pointer;background:var(--latar)" title="Satu pesanan: faktur yang dipisah dan kiriman sisanya. Klik untuk buka / tutup.">
+    <td colspan="{% if banyak_toko %}9{% else %}8{% endif %}"><span data-panah style="display:inline-block;width:14px">{% if k.buka %}▾{% else %}▸{% endif %}</span> <span class="label netral">Grup PO</span>
+      <a href="{% url 'master:pembelian_detail' k.akar.id %}" onclick="event.stopPropagation()"><b>{{ k.akar.nomor }}</b></a> · {{ k.akar.supplier.nama }} · {{ r.faktur }} faktur
+      · barang lengkap <b{% if r.lengkap < r.barang %} style="color:var(--bahaya)"{% endif %}>{{ r.lengkap }}/{{ r.barang }}</b>{% if r.tunggu %} · {{ r.tunggu }} kiriman ditunggu{% endif %}{% if r.total %} · diterima {{ r.total|ribuan }}{% endif %}{% if r.sisa %} · sisa hutang <b>{{ r.sisa|ribuan }}</b>{% endif %}
       {% if k.anggota|length < r.faktur %}<span class="kecil redup">(sebagian di halaman lain atau tersaring)</span>{% endif %}</td></tr>{% endif %}
   {% for p in k.anggota %}
-  <tr style="cursor:pointer" onclick="location.href='{% url 'master:pembelian_detail' p.id %}'">
+  <tr style="cursor:pointer" onclick="location.href='{% url 'master:pembelian_detail' p.id %}'"{% if r %} data-grup="{{ k.akar.id }}"{% if not k.buka %} hidden{% endif %}{% endif %}>
     <td{% if r %} style="padding-left:28px"{% endif %}>{% if r %}<span class="redup">↳ </span>{% endif %}<a href="{% url 'master:pembelian_detail' p.id %}"><b>{{ p.nomor }}</b></a>{% if p.nomor_faktur %}<span class="masalah-teks" style="color:var(--redup)">Faktur {{ p.nomor_faktur }}</span>{% endif %}
       {% if p.kiriman_id %}<a class="masalah-teks" href="{% url 'master:kiriman_detail' p.kiriman_id %}" onclick="event.stopPropagation()">Surat jalan {{ p.kiriman.nomor_surat_jalan|default:"(tanpa nomor)" }}{% if p.pengirim_teks %} · {{ p.pengirim_teks }}{% endif %}</a>{% elif p.pengirim_teks %}<span class="masalah-teks" style="color:var(--redup)">{{ p.pengirim_teks }}</span>{% endif %}</td>
-    {% if banyak_toko %}<td>{{ p.toko.kode }}</td>{% endif %}<td>{{ p.supplier.nama }}</td>
+    {% if banyak_toko %}<td>{% if not r %}{{ p.toko.kode }}{% endif %}</td>{% endif %}<td>{% if not r %}{{ p.supplier.nama }}{% endif %}</td>
     <td>{{ p.tanggal_pesan|date:"d M Y" }}</td>
     <td>{% if p.status == "diterima" %}{% if p.lunas %}<span class="label baik">Lunas</span>{% else %}<span class="label">Belum lunas</span>{% endif %}{% elif p.status == "menunggu" %}<span class="label bahaya">Menunggu ACC</span>{% elif p.status == "batal" %}<span class="label netral">Batal</span>{% else %}<span class="label netral">Dipesan</span>{% if not p.penerima_id %} <span class="label bahaya" title="Tidak muncul di tablet siapa pun">belum ditugaskan</span>{% endif %}{% endif %}</td>
     <td class="angka">{% if p.status == "diterima" %}{{ p.total|ribuan }}{% else %}<span class="redup">-</span>{% endif %}</td>
@@ -79,4 +80,11 @@
     {% if halaman.has_next %}<a class="tombol kecil" href="?{{ qs_halaman }}{% if qs_halaman %}&{% endif %}hal={{ halaman.next_page_number }}">Berikutnya</a>{% endif %}
   </span>
 </div>
+<style>tr[data-grup][hidden]{display:none}</style>
+<script>
+document.querySelectorAll('[data-grup-kepala]').forEach(h => h.addEventListener('click', () => {
+  const anak = [...document.querySelectorAll('[data-grup="' + h.dataset.grupKepala + '"]')], buka = anak.some(x => x.hidden);
+  anak.forEach(x => x.hidden = !buka); h.querySelector('[data-panah]').textContent = buka ? '▾' : '▸';
+}));
+</script>
 {% endblock %}

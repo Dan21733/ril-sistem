@@ -1016,7 +1016,8 @@ def ringkas_pesanan(akar):
     return {"faktur": len(kel), "barang": len(pesan),
             "lengkap": sum(1 for v, n in pesan.items() if datang.get(v, 0) >= n),
             "tunggu": sum(1 for x, _ in kel if x.status == "dibuat"),
-            "total": sum(x.total or 0 for x, _ in kel if x.status == "diterima")}
+            "total": sum(x.total or 0 for x, _ in kel if x.status == "diterima"),
+            "sisa": sum(x.sisa or 0 for x, _ in kel if x.status == "diterima")}
 
 
 def kelompokkan(daftar):
@@ -1035,6 +1036,8 @@ def kelompokkan(daftar):
     for g in urut:
         if g["akar"].pk in berkeluarga or len(g["anggota"]) > 1:
             g["ringkas"] = ringkas_pesanan(g["akar"])
+        g["anggota"].sort(key=lambda p: (p.pk != g["akar"].pk, p.pk))             # pesanan asal dulu
+        g["buka"] = any(p.status in ("dibuat", "menunggu") for p in g["anggota"])   # masih perlu diurus = terbuka
     return urut
 
 

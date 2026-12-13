@@ -15,7 +15,7 @@
     if (n){
       const w = new Date(d.waktu), info = document.createElement('div'); info.className = 'pesan info'; info.style.marginTop = '0';
       info.innerHTML = 'Isian yang belum disimpan dipulihkan (' + w.toLocaleDateString('id-ID', {day: 'numeric', month: 'short'}) + ' ' + w.toLocaleTimeString('id-ID', {hour: '2-digit', minute: '2-digit'}) + '). <button type="button" class="tombol kecil">Buang</button>';
-      info.querySelector('button').onclick = () => { try { localStorage.removeItem(KUNCI); } catch (e) {} location.reload(); };
+      info.querySelector('button').onclick = () => { try { localStorage.removeItem(KUNCI); localStorage.removeItem('draf-pecah:' + location.pathname + ':' + form.id); } catch (e) {} location.reload(); };
       form.prepend(info);
       const lipat = form.closest('details'); if (lipat) lipat.open = true;
       form.dispatchEvent(new Event('input', {bubbles: true}));
