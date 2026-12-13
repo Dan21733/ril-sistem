@@ -967,6 +967,77 @@ def riwayat_kedatangan(po):
             "ongkir": sum(k["ongkir"] for k in kedatangan), "bongkar": sum(k["bongkar"] for k in kedatangan)}
 
 
+# ---------------------------------------------------------------------------
+# Daftar Pembelian dikelompokkan per pesanan (13 Des 2026)
+# Satu pesanan = PO asal + faktur yang dipisah darinya (pesanan_asal) + PO sisa (lanjutan_dari), turun-temurun.
+# ---------------------------------------------------------------------------
+
+
+def akar_pesanan(po):
+    """PO asal paling atas dari sebuah faktur."""
+    x, lihat = po, {po.pk}
+    while True:
+        induk = x.pesanan_asal_id or x.lanjutan_dari_id
+        if not induk or induk in lihat:
+            return x
+        lihat.add(induk)
+        x = x.pesanan_asal if x.pesanan_asal_id else x.lanjutan_dari
+
+
+def keluarga_pesanan(akar):
+    """[(po, lewat_sisa)]: semua faktur satu pesanan. lewat_sisa = PO itu (turunan dari) PO sisa,
+    jadi jumlah pesannya bukan pesanan baru."""
+    hasil, antre, lihat = [], [(akar, False)], {akar.pk}
+    while antre:
+        x, sisa = antre.pop(0)
+        hasil.append((x, sisa))
+        for y in x.pecahan.all().order_by("id"):
+            if y.pk not in lihat:
+                lihat.add(y.pk)
+                antre.append((y, sisa))
+        for y in x.lanjutan.all().order_by("id"):
+            if y.pk not in lihat:
+                lihat.add(y.pk)
+                antre.append((y, True))
+    return hasil
+
+
+def ringkas_pesanan(akar):
+    """Ringkasan satu pesanan untuk baris kepala di daftar: jumlah faktur, barang lengkap / barang dipesan,
+    kiriman yang masih ditunggu, total faktur yang sudah diterima."""
+    kel = [(x, s) for x, s in keluarga_pesanan(akar) if x.status != "batal"]
+    pesan, datang = {}, {}
+    for x, sisa in kel:
+        for b in x.baris.all():
+            if not sisa and not b.di_luar_pesanan:
+                pesan[b.varian_id] = pesan.get(b.varian_id, 0) + (b.jumlah_pesan or 0)
+            if x.status in ("menunggu", "diterima") and b.jumlah_terima:
+                datang[b.varian_id] = datang.get(b.varian_id, 0) + b.jumlah_terima
+    return {"faktur": len(kel), "barang": len(pesan),
+            "lengkap": sum(1 for v, n in pesan.items() if datang.get(v, 0) >= n),
+            "tunggu": sum(1 for x, _ in kel if x.status == "dibuat"),
+            "total": sum(x.total or 0 for x, _ in kel if x.status == "diterima")}
+
+
+def kelompokkan(daftar):
+    """Urutan daftar tetap. Faktur satu pesanan dikumpulkan di bawah kemunculan pertamanya.
+    [{"akar", "anggota": [po], "ringkas": dict atau None (pesanan satu faktur)}]."""
+    grup, urut = {}, []
+    for po in daftar:
+        a = akar_pesanan(po) if (po.pesanan_asal_id or po.lanjutan_dari_id) else po
+        if a.pk not in grup:
+            grup[a.pk] = {"akar": a, "anggota": [], "ringkas": None}
+            urut.append(grup[a.pk])
+        grup[a.pk]["anggota"].append(po)
+    ids = list(grup)
+    berkeluarga = set(Pembelian.objects.filter(pesanan_asal_id__in=ids).values_list("pesanan_asal_id", flat=True)) \
+        | set(Pembelian.objects.filter(lanjutan_dari_id__in=ids).values_list("lanjutan_dari_id", flat=True))
+    for g in urut:
+        if g["akar"].pk in berkeluarga or len(g["anggota"]) > 1:
+            g["ringkas"] = ringkas_pesanan(g["akar"])
+    return urut
+
+
 def calon_ongkir_bersama(po):
     """PO lain dari supplier yang sama yang belum di-ACC: bisa ikut menanggung satu ongkir."""
     return list(Pembelian.objects.filter(supplier_id=po.supplier_id, status__in=("dibuat", "menunggu"))

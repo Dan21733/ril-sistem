@@ -472,6 +472,8 @@ class Pembelian(models.Model):
     # True = penerima dipilih pemilik (atau sengaja dikosongkan); False = otomatis dari PIC barangnya.
     penerima_manual = models.BooleanField(default=False)
     lanjutan_dari = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="lanjutan")
+    # Faktur yang dipisah dari pesanan ini saat barang datang (satu surat jalan, beda faktur). 13 Des 2026.
+    pesanan_asal = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="pecahan")
     # Tanda terima (TT) dari supplier yang merangkum faktur ini (3 Des 2026).
     tt = models.ForeignKey("TandaTerima", null=True, blank=True, on_delete=models.SET_NULL, related_name="pembelian")
     # Total akhir yang tertulis di faktur (opsional). Kalau beda sedikit dari hitungan (pembulatan supplier),

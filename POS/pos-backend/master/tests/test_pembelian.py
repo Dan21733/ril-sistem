@@ -169,6 +169,8 @@ class PembelianTest(Dasar):
         self.assertEqual((baru.status, baru.supplier_id, baru.catatan), ("dibuat", self.supplier.id, f"Sisa dari {po.nomor}"))
         self.assertEqual([(b.variant, b.jumlah_pesan, b.harga) for b in baru.baris.all()], [("Kecil", 4, 1110)])
         self.assertEqual(po.lanjutan_baru, baru)
+        r = svc.ringkas_pesanan(svc.akar_pesanan(baru))                                # 13 Des: kelompok per pesanan
+        self.assertEqual((r["faktur"], r["barang"], r["lengkap"], r["tunggu"]), (2, 2, 1, 1))
 
     def test_stok_minus_dianggap_nol_untuk_modal_rata(self):
         from master.layanan import pembelian as svc
@@ -1009,6 +1011,10 @@ class SuratJalanTest(Dasar):
         self.assertEqual(list(lain.baris.values_list("variant", flat=True)), ["Besar"])
         self.assertEqual((po.ongkir_kiriman, lain.ongkir_kiriman), (6000, 6000))              # nilai 30.000 : 30.000
         self.assertContains(self.client.get(reverse("master:pembelian_detail", args=[po.id])), "surat jalan")
+        self.assertEqual(lain.pesanan_asal_id, po.id)                                      # 13 Des: induk pesanan
+        r = self.client.get(reverse("master:pembelian"))
+        self.assertContains(r, f"Pesanan {po.nomor}")
+        self.assertContains(r, "2 faktur")
 
     def test_gabung_sesudah_acc_hanya_pemilik_dan_lepas(self):
         from django.contrib.auth import get_user_model

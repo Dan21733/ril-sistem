@@ -53,7 +53,7 @@ def daftar(request):
     halaman = Paginator(qs.select_related("kiriman"), 50).get_page(request.GET.get("hal"))
     from master.layanan import kiriman as svc_kiriman
     return render(request, "master/pembelian.html", {
-        "menu": "pembelian", "halaman": halaman, "g": request.GET,
+        "menu": "pembelian", "halaman": halaman, "g": request.GET, "kelompok": svc.kelompokkan(list(halaman.object_list)),
         "boleh_gabung_acc": svc_kiriman.boleh_sesudah_acc(request.user, hak_pengguna(request.user)),
         "cara_bagi_kiriman": svc_kiriman.Kiriman.CARA_BAGI, "daftar_ekspedisi": svc.daftar_ekspedisi(), "pengirim_pilihan": Pembelian.PENGIRIM,
         "qs_halaman": _qs_tanpa(request, "hal"),

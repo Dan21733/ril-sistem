@@ -22,9 +22,14 @@
 <div class="gulir"><table>
   <tr><th>Nomor</th>{% if banyak_toko %}<th>Toko</th>{% endif %}<th>Supplier</th><th>Tanggal pesan</th><th>Status</th><th class="angka">Total</th><th class="angka">Sisa hutang</th><th>Jatuh tempo</th>
     <th title="Centang beberapa faktur yang datang dengan satu surat jalan">1 surat jalan</th></tr>
-  {% for p in halaman.object_list %}
+  {% for k in kelompok %}{% with r=k.ringkas %}
+  {% if r %}<tr style="cursor:pointer;background:var(--latar)" onclick="location.href='{% url 'master:pembelian_detail' k.akar.id %}'" title="Satu pesanan: faktur yang dipisah dan kiriman sisanya">
+    <td colspan="{% if banyak_toko %}9{% else %}8{% endif %}"><b>Pesanan {{ k.akar.nomor }}</b> · {{ k.akar.supplier.nama }} · {{ r.faktur }} faktur
+      · barang lengkap <b{% if r.lengkap < r.barang %} style="color:var(--bahaya)"{% endif %}>{{ r.lengkap }}/{{ r.barang }}</b>{% if r.tunggu %} · {{ r.tunggu }} kiriman ditunggu{% endif %}{% if r.total %} · diterima {{ r.total|ribuan }}{% endif %}
+      {% if k.anggota|length < r.faktur %}<span class="kecil redup">(sebagian di halaman lain atau tersaring)</span>{% endif %}</td></tr>{% endif %}
+  {% for p in k.anggota %}
   <tr style="cursor:pointer" onclick="location.href='{% url 'master:pembelian_detail' p.id %}'">
-    <td><a href="{% url 'master:pembelian_detail' p.id %}"><b>{{ p.nomor }}</b></a>{% if p.nomor_faktur %}<span class="masalah-teks" style="color:var(--redup)">Faktur {{ p.nomor_faktur }}</span>{% endif %}
+    <td{% if r %} style="padding-left:28px"{% endif %}>{% if r %}<span class="redup">↳ </span>{% endif %}<a href="{% url 'master:pembelian_detail' p.id %}"><b>{{ p.nomor }}</b></a>{% if p.nomor_faktur %}<span class="masalah-teks" style="color:var(--redup)">Faktur {{ p.nomor_faktur }}</span>{% endif %}
       {% if p.kiriman_id %}<a class="masalah-teks" href="{% url 'master:kiriman_detail' p.kiriman_id %}" onclick="event.stopPropagation()">Surat jalan {{ p.kiriman.nomor_surat_jalan|default:"(tanpa nomor)" }}{% if p.pengirim_teks %} · {{ p.pengirim_teks }}{% endif %}</a>{% elif p.pengirim_teks %}<span class="masalah-teks" style="color:var(--redup)">{{ p.pengirim_teks }}</span>{% endif %}</td>
     {% if banyak_toko %}<td>{{ p.toko.kode }}</td>{% endif %}<td>{{ p.supplier.nama }}</td>
     <td>{{ p.tanggal_pesan|date:"d M Y" }}</td>
@@ -34,6 +39,7 @@
     <td>{% if p.jatuh_tempo %}<span style="color:{% if p.status == "diterima" and p.sisa > 0 and p.jatuh_tempo < hari_ini %}var(--bahaya){% else %}inherit{% endif %}">{{ p.jatuh_tempo|date:"d M Y" }}</span>{% else %}<span class="redup">-</span>{% endif %}</td>
     <td onclick="event.stopPropagation()" style="text-align:center">{% if p.status != "batal" %}{% if p.status != "diterima" or boleh_gabung_acc or p.kiriman_id %}<input type="checkbox" form="form-sj" name="pilih" value="{{ p.id }}" data-sj="{{ p.kiriman_id|default:'' }}" aria-label="Pilih {{ p.nomor }} untuk satu surat jalan" style="width:20px;height:20px;accent-color:var(--aksen)">{% endif %}{% endif %}</td>
   </tr>
+  {% endfor %}{% endwith %}
   {% empty %}<tr><td colspan="9" class="redup" style="padding:28px;text-align:center">Belum ada pembelian.</td></tr>
   {% endfor %}
 </table></div>

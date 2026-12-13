@@ -308,7 +308,7 @@ def pecah_dari_form(pengguna, po, data):
         p2 = Pembelian.objects.create(
             nomor=svc._nomor_baru(po.tanggal_pesan), toko=po.toko, supplier=po.supplier, status=po.status,
             tanggal_pesan=po.tanggal_pesan, dibuat_oleh=pengguna.username,
-            catatan=f"Dipisah dari {po.nomor} (satu surat jalan, beda faktur).",
+            catatan=f"Dipisah dari {po.nomor} (satu surat jalan, beda faktur).", pesanan_asal=po,
             tanggal_terima=po.tanggal_terima, diterima_oleh=po.diterima_oleh, catatan_terima=po.catatan_terima,
             nomor_faktur=rapikan_teks(data.get(f"nomor_faktur_{n}"))[:60], tanggal_faktur=tanggal_faktur,
             jatuh_tempo=svc.baca_tanggal(data.get(f"jatuh_tempo_{n}"), label=f"Jatuh tempo {label.lower()}"),
