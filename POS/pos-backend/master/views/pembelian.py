@@ -49,15 +49,68 @@ def daftar(request):
                        | Q(supplier__nama__icontains=cari) | Q(supplier__alias__icontains=cari) | Q(baris__item_name__icontains=cari)).distinct()
     if saring == "hutang":
         qs = qs.order_by(F("jatuh_tempo").asc(nulls_last=True), "id")
-    halaman = Paginator(qs, 50).get_page(request.GET.get("hal"))
+    halaman = Paginator(qs.select_related("kiriman"), 50).get_page(request.GET.get("hal"))
+    from master.layanan import kiriman as svc_kiriman
     return render(request, "master/pembelian.html", {
         "menu": "pembelian", "halaman": halaman, "g": request.GET,
+        "boleh_gabung_acc": svc_kiriman.boleh_sesudah_acc(request.user, hak_pengguna(request.user)),
+        "cara_bagi_kiriman": svc_kiriman.Kiriman.CARA_BAGI,
         "qs_halaman": _qs_tanpa(request, "hal"),
         "hutang": svc.ringkasan_hutang(toko=toko_aktif(request)),
         "menunggu": saring_toko(Pembelian.objects.filter(status="menunggu"), request).count(),
         "daftar_supplier": Supplier.objects.filter(aktif=True),
         "hari_ini": timezone.localdate(),
     })
+
+
+@perlu("pembelian")
+def kiriman_gabung(request):
+    """Centang di daftar Pembelian -> satu surat jalan untuk beberapa faktur (13 Des 2026)."""
+    from master.layanan import kiriman as svc_kiriman
+    if request.method != "POST":
+        return redirect("master:pembelian")
+    try:
+        k = svc_kiriman.gabung(request.user, request.POST.getlist("pilih"), request.POST, hak=hak_pengguna(request.user))
+    except Tolak as tolak:
+        messages.error(request, str(tolak))
+        return redirect(request.POST.get("kembali") or "master:pembelian")
+    messages.success(request, f"{k.faktur.count()} faktur sekarang satu surat jalan.")
+    return redirect("master:kiriman_detail", kiriman_id=k.pk)
+
+
+@perlu("pembelian")
+def kiriman_detail(request, kiriman_id):
+    from master.layanan import kiriman as svc_kiriman
+    from master.models import Kiriman
+    k = get_object_or_404(Kiriman, pk=kiriman_id)
+    hak = hak_pengguna(request.user)
+    if request.method == "POST":
+        try:
+            if request.POST.get("aksi") == "lepas":
+                po = get_object_or_404(Pembelian, pk=request.POST.get("po"), kiriman=k)
+                svc_kiriman.lepas(request.user, po, hak=hak)
+                messages.success(request, f"{po.nomor} dilepas dari surat jalan ini.")
+                if not Kiriman.objects.filter(pk=kiriman_id).exists():
+                    return redirect("master:pembelian_detail", po_id=po.pk)
+            else:
+                svc_kiriman.ubah(request.user, k, request.POST, hak=hak)
+                messages.success(request, "Surat jalan disimpan; ongkir dan bongkar sudah dibagi ulang.")
+        except Tolak as tolak:
+            messages.error(request, str(tolak))
+        return redirect("master:kiriman_detail", kiriman_id=kiriman_id)
+    r = svc_kiriman.ringkas(k)
+    for p in r["faktur"]:
+        p.nilai_barang = int(round(svc_kiriman.bobot(p, "nilai")))
+        p.bagian_isi = (k.bagian_manual or {}).get(str(p.pk), p.ongkir_kiriman)
+    return render(request, "master/kiriman_detail.html", {"menu": "pembelian", **r})
+
+
+def _pesan_pecah(po):
+    baru = getattr(po, "faktur_baru", None) or []
+    if not baru:
+        return ""
+    return (f" {len(baru) + 1} faktur dalam satu surat jalan: {po.nomor} dan "
+            + ", ".join(p.nomor for p in baru) + ". Ongkir & bongkar surat jalan dibagi ke semuanya.")
 
 
 def _rp_koma(d):
@@ -380,10 +433,10 @@ def detail(request, po_id):
                 messages.success(request, "Dipecah: " + ", ".join(f"{p.nomor} ({p.penerima.first_name or p.penerima.username})" for p in baru) + ".")
             elif aksi == "datang":
                 svc.catat_datang(request.user, po, request.POST)
-                messages.success(request, "Barang datang dicatat. Menunggu ACC.")
+                messages.success(request, "Barang datang dicatat. Menunggu ACC." + _pesan_pecah(po))
             elif aksi == "faktur":
                 svc.lengkapi_faktur(request.user, po, request.POST)
-                messages.success(request, "Data faktur tersimpan.")
+                messages.success(request, "Data faktur tersimpan." + _pesan_pecah(po))
             elif aksi == "kembalikan":
                 svc.kembalikan(request.user, po)
                 messages.info(request, "Dikembalikan untuk diperbaiki.")

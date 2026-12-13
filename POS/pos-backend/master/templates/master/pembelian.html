@@ -20,20 +20,49 @@
 </form>
 
 <div class="gulir"><table>
-  <tr><th>Nomor</th>{% if banyak_toko %}<th>Toko</th>{% endif %}<th>Supplier</th><th>Tanggal pesan</th><th>Status</th><th class="angka">Total</th><th class="angka">Sisa hutang</th><th>Jatuh tempo</th></tr>
+  <tr><th>Nomor</th>{% if banyak_toko %}<th>Toko</th>{% endif %}<th>Supplier</th><th>Tanggal pesan</th><th>Status</th><th class="angka">Total</th><th class="angka">Sisa hutang</th><th>Jatuh tempo</th>
+    <th title="Centang beberapa faktur yang datang dengan satu surat jalan">1 surat jalan</th></tr>
   {% for p in halaman.object_list %}
   <tr style="cursor:pointer" onclick="location.href='{% url 'master:pembelian_detail' p.id %}'">
-    <td><a href="{% url 'master:pembelian_detail' p.id %}"><b>{{ p.nomor }}</b></a>{% if p.nomor_faktur %}<span class="masalah-teks" style="color:var(--redup)">Faktur {{ p.nomor_faktur }}</span>{% endif %}</td>
+    <td><a href="{% url 'master:pembelian_detail' p.id %}"><b>{{ p.nomor }}</b></a>{% if p.nomor_faktur %}<span class="masalah-teks" style="color:var(--redup)">Faktur {{ p.nomor_faktur }}</span>{% endif %}
+      {% if p.kiriman_id %}<a class="masalah-teks" href="{% url 'master:kiriman_detail' p.kiriman_id %}" onclick="event.stopPropagation()">Surat jalan {{ p.kiriman.nomor_surat_jalan|default:"(tanpa nomor)" }}</a>{% endif %}</td>
     {% if banyak_toko %}<td>{{ p.toko.kode }}</td>{% endif %}<td>{{ p.supplier.nama }}</td>
     <td>{{ p.tanggal_pesan|date:"d M Y" }}</td>
     <td>{% if p.status == "diterima" %}{% if p.lunas %}<span class="label baik">Lunas</span>{% else %}<span class="label">Belum lunas</span>{% endif %}{% elif p.status == "menunggu" %}<span class="label bahaya">Menunggu ACC</span>{% elif p.status == "batal" %}<span class="label netral">Batal</span>{% else %}<span class="label netral">Dipesan</span>{% if not p.penerima_id %} <span class="label bahaya" title="Tidak muncul di tablet siapa pun">belum ditugaskan</span>{% endif %}{% endif %}</td>
     <td class="angka">{% if p.status == "diterima" %}{{ p.total|ribuan }}{% else %}<span class="redup">-</span>{% endif %}</td>
     <td class="angka">{% if p.status == "diterima" and p.sisa > 0 %}<b>{{ p.sisa|ribuan }}</b>{% else %}<span class="redup">-</span>{% endif %}</td>
     <td>{% if p.jatuh_tempo %}<span style="color:{% if p.status == "diterima" and p.sisa > 0 and p.jatuh_tempo < hari_ini %}var(--bahaya){% else %}inherit{% endif %}">{{ p.jatuh_tempo|date:"d M Y" }}</span>{% else %}<span class="redup">-</span>{% endif %}</td>
+    <td onclick="event.stopPropagation()" style="text-align:center">{% if p.status != "batal" %}{% if p.status != "diterima" or boleh_gabung_acc or p.kiriman_id %}<input type="checkbox" form="form-sj" name="pilih" value="{{ p.id }}" data-sj="{{ p.kiriman_id|default:'' }}" aria-label="Pilih {{ p.nomor }} untuk satu surat jalan" style="width:20px;height:20px;accent-color:var(--aksen)">{% endif %}{% endif %}</td>
   </tr>
-  {% empty %}<tr><td colspan="8" class="redup" style="padding:28px;text-align:center">Belum ada pembelian.</td></tr>
+  {% empty %}<tr><td colspan="9" class="redup" style="padding:28px;text-align:center">Belum ada pembelian.</td></tr>
   {% endfor %}
 </table></div>
+<form method="post" action="{% url 'master:kiriman_gabung' %}" id="form-sj" class="kartu" hidden style="position:sticky;bottom:12px;margin:12px 0;box-shadow:0 6px 24px rgba(0,0,0,.15);z-index:5">{% csrf_token %}
+  <input type="hidden" name="kembali" value="{{ request.get_full_path }}">
+  <div class="baris" style="align-items:end;gap:10px">
+    <div style="flex-basis:100%"><b id="sj-jumlah">0 faktur</b> dicentang <span class="kecil redup" id="sj-ket">· satu surat jalan untuk faktur-faktur ini (boleh beda supplier). Hutang, tempo, dan ACC tetap per faktur.</span></div>
+    <div data-sj-baru style="min-width:160px"><label>Nomor surat jalan</label><input type="text" name="nomor_surat_jalan" maxlength="60" placeholder="boleh kosong"></div>
+    <div data-sj-baru style="width:150px"><label>Ongkir dibayar sendiri</label><input type="text" name="ongkir" inputmode="numeric" placeholder="0"></div>
+    <div data-sj-baru style="width:150px"><label>Ongkos bongkar</label><input type="text" name="bongkar" inputmode="numeric" placeholder="0"></div>
+    <div data-sj-baru style="min-width:190px"><label>Dibagi</label><select name="cara_bagi">{% for k, l in cara_bagi_kiriman %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div><button class="tombol utama" type="submit" id="sj-tombol">Gabung jadi 1 surat jalan</button></div>
+  </div>
+  <p class="kecil redup" style="margin:6px 0 0">{% if boleh_gabung_acc %}Faktur yang sudah di-ACC boleh ikut; ongkir/modalnya tidak dihitung ulang, ongkir surat jalan hanya dibagi ke faktur yang belum di-ACC.{% else %}Hanya faktur yang belum di-ACC.{% endif %} Ongkir yang ditagih supplier di fakturnya tetap diisi di faktur itu.</p>
+</form>
+<script>
+(() => {
+  const f = document.getElementById('form-sj'), kotak = [...document.querySelectorAll('input[form=form-sj][name=pilih]')];
+  const segar = () => {
+    const pilih = kotak.filter(c => c.checked), sj = new Set(pilih.map(c => c.dataset.sj).filter(Boolean));
+    f.hidden = !pilih.length;
+    document.getElementById('sj-jumlah').textContent = pilih.length + ' faktur';
+    const masuk = sj.size === 1;   // ada yang sudah punya surat jalan: yang lain ikut masuk ke situ
+    f.querySelectorAll('[data-sj-baru]').forEach(el => el.hidden = masuk);
+    document.getElementById('sj-tombol').textContent = masuk ? 'Masukkan ke surat jalan yang sama' : 'Gabung jadi 1 surat jalan';
+  };
+  kotak.forEach(c => c.addEventListener('change', segar));
+})();
+</script>
 <div class="halaman">
   <span class="redup kecil">Halaman {{ halaman.number }} dari {{ halaman.paginator.num_pages }}</span>
   <span>

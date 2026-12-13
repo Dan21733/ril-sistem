@@ -471,6 +471,11 @@ class Pembelian(models.Model):
     total_faktur = models.BigIntegerField(null=True, blank=True)
     # Asal ongkir kalau ongkir ini bagian dari ongkir gabungan beberapa PO (3 Des 2026).
     ongkir_ket = models.CharField(max_length=200, blank=True, default="")
+    # Satu surat jalan untuk beberapa faktur (13 Des 2026): bagian faktur ini dari ongkir & bongkar kiriman.
+    # Dibagi ulang selama faktur belum di-ACC; dibekukan saat ACC. Hanya masuk modal, tidak masuk hutang.
+    kiriman = models.ForeignKey("Kiriman", null=True, blank=True, on_delete=models.SET_NULL, related_name="faktur")
+    ongkir_kiriman = models.BigIntegerField(default=0)
+    bongkar_kiriman = models.BigIntegerField(default=0)
 
     # Dibekukan saat ACC
     acc_oleh = models.CharField(max_length=150, blank=True, default="")
@@ -635,6 +640,39 @@ class BayarFaktur(models.Model):
     class Meta:
         db_table = "master_faktur_bayar"
         ordering = ["tanggal", "id"]
+
+
+class Kiriman(models.Model):
+    """Satu surat jalan (satu truk) yang membawa beberapa faktur, boleh dari supplier berbeda (13 Des 2026).
+
+    Hutang, jatuh tempo, TT, PPN, dan ACC tetap per faktur (Pembelian). Ongkir dan bongkar yang dibayar
+    sendiri diisi sekali di sini, lalu dibagi ke faktur yang belum di-ACC (`Pembelian.ongkir_kiriman` /
+    `bongkar_kiriman`) dan ikut modal saat faktur itu di-ACC. Ongkir yang ditagih supplier tetap di fakturnya.
+    """
+    CARA_BAGI = [
+        ("nilai", "Menurut nilai barang"),
+        ("berat", "Menurut berat"),
+        ("rata", "Rata per jumlah barang"),
+        ("manual", "Isi sendiri per faktur"),
+    ]
+    toko = models.ForeignKey(Toko, on_delete=models.PROTECT, related_name="kiriman", null=True)
+    nomor_surat_jalan = models.CharField(max_length=60, blank=True, default="")
+    tanggal = models.DateField(null=True, blank=True)
+    catatan = models.CharField(max_length=300, blank=True, default="")
+    ongkir = models.BigIntegerField(default=0)
+    bongkar = models.BigIntegerField(default=0)
+    cara_bagi = models.CharField(max_length=10, choices=CARA_BAGI, default="nilai")
+    # Cara manual: {"<id pembelian>": ongkir faktur itu}; bongkar dibagi sebanding isian ini.
+    bagian_manual = models.JSONField(default=dict, blank=True)
+    dibuat_oleh = models.CharField(max_length=150, blank=True, default="")
+    dibuat_waktu = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "master_kiriman"
+        ordering = ["-dibuat_waktu", "-id"]
+
+    def __str__(self):
+        return f"Surat jalan {self.nomor_surat_jalan or self.pk}"
 
 
 class TandaTerima(models.Model):

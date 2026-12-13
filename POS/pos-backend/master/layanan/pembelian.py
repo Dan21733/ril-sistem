@@ -184,6 +184,7 @@ def hitung(po, *, tarif=None, toko_pkp=None):
     return {"baris": baris, "total_dpp": total_dpp, "total_ppn": total_ppn, "ongkir": po.ongkir or 0,
             "pembulatan": pembulatan, "total_hitung": total_dpp - pembulatan + total_ppn + ongkir_hutang,
             "bongkar": po.bongkar or 0, "kurang_berat": kurang_berat,
+            "ongkir_kiriman": po.ongkir_kiriman or 0, "bongkar_kiriman": po.bongkar_kiriman or 0,
             "ongkir_hutang": ongkir_hutang, "total": total_dpp + total_ppn + ongkir_hutang,
             "tarif": tarif, "toko_pkp": toko_pkp}
 
@@ -239,6 +240,19 @@ def _bagi_biaya(baris, po):
     if cara != "manual":
         _bagi(kena, po.ongkir or 0, bobot, "ongkir")
     _bagi(kena, po.bongkar or 0, bobot, "bongkar")
+    # Bagian faktur ini dari ongkir/bongkar surat jalan (13 Des 2026): dibagi ke barang dengan bobot yang sama.
+    # Cara manual tanpa isian ongkir per barang: pakai nilai barang supaya bagian kiriman tidak hilang.
+    bobot_k = bobot if any(w > 0 for w in bobot) else [Decimal(h["qty"]) for h in kena]
+    if cara == "manual" and not any(Decimal(h["objek"].ongkir_isi or 0) > 0 for h in kena):
+        bobot_k = [_bobot(h, "nilai") or Decimal(h["qty"]) for h in kena]
+    for kunci in ("ongkir", "bongkar"):
+        total = getattr(po, f"{kunci}_kiriman", 0) or 0
+        if total:
+            for h in kena:
+                h["_k"] = 0
+            _bagi(kena, total, bobot_k, "_k")
+            for h in kena:
+                h[kunci] += h.pop("_k", 0)
     return kurang
 
 
@@ -280,7 +294,8 @@ def _isi_biaya(po, data):
         po.ongkir_ket = ""
     po.bongkar = angka("bongkar")
     po.ongkir_ke_supplier = data.get("ongkir_tagihan") != "terpisah"
-    po.nomor_surat_jalan = rapikan_teks(data.get("nomor_surat_jalan"))[:60]
+    if not po.kiriman_id:   # nomor surat jalan faktur di dalam kiriman ikut kirimannya
+        po.nomor_surat_jalan = rapikan_teks(data.get("nomor_surat_jalan"))[:60]
     if "total_faktur" in data:
         t = baca_angka(data.get("total_faktur"), boleh_kosong=True)
         if t is not None and t <= 0:
@@ -747,6 +762,9 @@ def catat_datang(pengguna, po, data):
         _isi_biaya(po, data)
         bagi_ongkir_bersama(pengguna, po, data.getlist("ongkir_bersama") if hasattr(data, "getlist") else (data.get("ongkir_bersama") or []))
         po.save()
+        from master.layanan import kiriman as svc_kiriman
+        po.faktur_baru = svc_kiriman.pecah_dari_form(pengguna, po, data)
+        _bagi_kiriman(po)
         layanan.catat(pengguna, sumber="pembelian", objek="pembelian", kolom="status",
                       lama="Dipesan", baru="Menunggu ACC", catatan=po.nomor)
 
@@ -991,6 +1009,15 @@ def lengkapi_faktur(pengguna, po, data):
         _isi_biaya(po, data)
         bagi_ongkir_bersama(pengguna, po, data.getlist("ongkir_bersama") if hasattr(data, "getlist") else (data.get("ongkir_bersama") or []))
         po.save()
+        from master.layanan import kiriman as svc_kiriman
+        po.faktur_baru = svc_kiriman.pecah_dari_form(pengguna, po, data)
+        _bagi_kiriman(po)
+
+
+def _bagi_kiriman(po):
+    if po.kiriman_id:
+        from master.layanan import kiriman as svc_kiriman
+        svc_kiriman.bagi(po.kiriman)
 
 
 def kembalikan(pengguna, po):
@@ -1011,6 +1038,9 @@ def batal(pengguna, po, alasan):
     po.status = "batal"
     po.catatan = (po.catatan + "\n" if po.catatan else "") + f"Dibatalkan: {alasan}"
     po.save(update_fields=["status", "catatan"])
+    if po.kiriman_id:
+        from master.layanan import kiriman as svc_kiriman
+        svc_kiriman.bagi(po.kiriman)
     layanan.catat(pengguna, sumber="pembelian", objek="pembelian", kolom="status", lama=lama, baru="Batal",
                   catatan=f"{po.nomor}: {alasan}")
 
@@ -1025,6 +1055,10 @@ def acc(pengguna, po, sisa=None):
     with transaction.atomic():
         po = Pembelian.objects.select_for_update().get(pk=po.pk)
         _harus(po, "menunggu")
+        if po.kiriman_id:   # bagian ongkir surat jalan dihitung ulang sekali lagi sebelum dibekukan
+            from master.layanan import kiriman as svc_kiriman
+            svc_kiriman.bagi(po.kiriman)
+            po.refresh_from_db()
         kurang = sisa_belum_datang(po)
         if kurang and sisa not in ("tunggu", "batal"):
             raise Tolak("Ada barang yang datang kurang dari pesanan. Pilih: sisanya ditunggu (PO lanjutan) atau tidak jadi.")
@@ -1034,7 +1068,7 @@ def acc(pengguna, po, sisa=None):
             raise Tolak("Tarif PPN untuk tanggal faktur belum diisi di Pengaturan.")
         toko_pkp = _toko(po).pkp_pada(tanggal)
         hasil = hitung(po, tarif=tarif, toko_pkp=toko_pkp)
-        if hasil["kurang_berat"] and (po.ongkir or po.bongkar):
+        if hasil["kurang_berat"] and (po.ongkir or po.bongkar or po.ongkir_kiriman or po.bongkar_kiriman):
             raise Tolak("Ongkir dibagi menurut berat, tapi berat belum diisi untuk: "
                         + ", ".join(f"{b.item_name} {b.variant}".strip() for b in hasil["kurang_berat"][:5])
                         + ". Isi beratnya atau ganti cara bagi.")

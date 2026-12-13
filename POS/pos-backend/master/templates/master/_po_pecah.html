@@ -1,0 +1,76 @@
+{# Satu surat jalan, beberapa faktur (13 Des 2026): pecah barang ke Faktur 2, 3, ... dengan klik nama barang. #}
+<div data-faktur-pecah style="margin-top:16px">
+  {% if not po.kiriman_id %}<p class="kecil redup" style="margin:0 0 6px">Satu surat jalan berisi beberapa faktur?</p>{% endif %}
+  <button type="button" class="tombol" data-pecah-mulai>+ Faktur lain (surat jalan sama)</button>
+  <div data-pecah-panel hidden class="kartu" style="margin-top:10px;background:var(--latar)">
+    <div class="baris" style="gap:6px;align-items:center" data-pecah-chip></div>
+    <p class="kecil redup" style="margin:8px 0">Pilih faktur, lalu <b>klik baris barang</b> di tabel atas untuk memindahkannya; warna baris ikut fakturnya. Faktur 1 = isian di atas. Saat disimpan, tiap faktur jadi PO sendiri (hutang, tempo, dan ACC per faktur) dalam satu surat jalan; ongkir yang dibayar sendiri dan bongkar dibagi ke semuanya.</p>
+    <div data-pecah-isi></div>
+  </div>
+  <template data-pecah-template>
+    <div class="kisi" data-pecah-blok style="margin-top:10px;padding:10px;border-radius:10px">
+      <div style="grid-column:1/-1"><b data-judul></b> <button type="button" class="tombol kecil" data-hapus-faktur>Hapus faktur ini</button></div>
+      <div><label>Nomor faktur</label><input type="text" data-n="nomor_faktur"></div>
+      <div><label>Tanggal faktur</label><input type="date" data-n="tanggal_faktur"></div>
+      <div><label>Jatuh tempo</label><input type="date" data-n="jatuh_tempo"></div>
+      <div><label>PPN di faktur</label><select data-n="mode_ppn">{% for k, l in mode_ppn %}<option value="{{ k }}" {% if po.mode_ppn == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div><label>Nomor faktur pajak (kalau ada)</label><input type="text" data-n="nomor_faktur_pajak"></div>
+    </div>
+  </template>
+</div>
+<script>
+(() => {
+  const wadah = document.currentScript.previousElementSibling, form = wadah.closest('form');
+  const WARNA = ['', '#dceafb', '#fde6cc', '#dcefdf', '#f3def1', '#efe9c9'];
+  const panel = wadah.querySelector('[data-pecah-panel]'), chip = wadah.querySelector('[data-pecah-chip]');
+  const isi = wadah.querySelector('[data-pecah-isi]'), cetakan = wadah.querySelector('[data-pecah-template]');
+  const baris = [...form.querySelectorAll('tr[data-baris]')];
+  let jumlah = 1, aktif = 1;
+  const milik = {};   // id baris -> nomor faktur (0 = Faktur 1)
+  function tanda(tr){
+    const id = tr.dataset.baris, n = milik[id] || 0;
+    let h = form.querySelector('input[name="faktur_' + id + '"]');
+    if (!h){ h = document.createElement('input'); h.type = 'hidden'; h.name = 'faktur_' + id; form.append(h); }
+    h.value = n;
+    tr.style.background = WARNA[n] || '';
+    tr.title = jumlah > 1 ? 'Faktur ' + (n + 1) + ' (klik untuk pindah ke faktur yang dipilih)' : '';
+  }
+  function gambarChip(){
+    chip.innerHTML = '';
+    for (let i = 0; i < jumlah; i++){
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'tombol kecil' + (i === aktif ? ' utama' : '');
+      b.textContent = 'Faktur ' + (i + 1) + ' · ' + baris.filter(tr => (milik[tr.dataset.baris] || 0) === i).length + ' barang';
+      if (i) b.style.background = i === aktif ? '' : WARNA[i];
+      b.onclick = () => { aktif = i; gambarChip(); };
+      chip.append(b);
+    }
+    if (jumlah < WARNA.length){ const t = document.createElement('button'); t.type = 'button'; t.className = 'tombol kecil'; t.textContent = '+ Faktur ' + (jumlah + 1); t.onclick = tambah; chip.append(t); }
+  }
+  function tambah(){
+    const n = jumlah, el = cetakan.content.firstElementChild.cloneNode(true);
+    el.dataset.n = n; el.style.background = WARNA[n];
+    el.querySelector('[data-judul]').textContent = 'Faktur ' + (n + 1);
+    el.querySelectorAll('[data-n]').forEach(x => x.name = x.dataset.n + '_' + n);
+    el.querySelector('[data-hapus-faktur]').onclick = () => hapus(n);
+    isi.append(el); jumlah++; aktif = n; gambarChip();
+  }
+  function hapus(n){
+    if (n !== jumlah - 1){ kabar('Hapus faktur terakhir dulu.', true); return; }
+    baris.forEach(tr => { if (milik[tr.dataset.baris] === n){ milik[tr.dataset.baris] = 0; tanda(tr); } });
+    isi.querySelector('[data-n="' + n + '"]').remove(); jumlah--; aktif = Math.min(aktif, jumlah - 1); gambarChip();
+  }
+  wadah.querySelector('[data-pecah-mulai]').onclick = e => {
+    panel.hidden = false; e.currentTarget.hidden = true; baris.forEach(tanda); tambah();
+  };
+  baris.forEach(tr => tr.addEventListener('click', e => {
+    if (panel.hidden || e.target.closest('input,select,button,a,label')) return;
+    milik[tr.dataset.baris] = aktif; tanda(tr); gambarChip();
+  }));
+  form.addEventListener('submit', e => {
+    if (panel.hidden || jumlah < 2) return;
+    for (let i = 0; i < jumlah; i++){
+      if (!baris.some(tr => (milik[tr.dataset.baris] || 0) === i)){ e.preventDefault(); e.stopImmediatePropagation(); kabar('Faktur ' + (i + 1) + ' belum punya barang. Klik baris barang untuk memindahkannya, atau hapus fakturnya.', true); return; }
+    }
+  }, true);
+})();
+</script>

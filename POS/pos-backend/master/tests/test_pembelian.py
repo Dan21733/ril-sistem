@@ -925,3 +925,114 @@ class TandaTerimaTest(Dasar):
         self.assertContains(self.client.get(reverse("hp:tt_baru", args=[self.supplier.id])), "INV-C")
         r = self.client.post(reverse("hp:tt_baru", args=[self.supplier.id]), {"nota": [f"faktur:{c.id}"], "tanggal": "2026-12-03"})
         self.assertEqual(r.json()["ok"], True)
+
+
+class SuratJalanTest(Dasar):
+    """13 Des 2026: satu surat jalan untuk beberapa faktur (boleh beda supplier); ongkir & bongkar dibagi."""
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from datetime import date
+        from master.models import Supplier, TarifPPN
+        cls.sup_a = Supplier.objects.create(nama="PT Kinarya")
+        cls.sup_b = Supplier.objects.create(nama="CV Metro")
+        TarifPPN.objects.create(mulai=date(2025, 1, 1), persen="11")
+
+    def _po(self, sup, baris):
+        from master.layanan import pembelian as svc
+        po = svc.buat(self.admin, supplier_id=sup.id, tanggal_pesan="2026-12-10")
+        for nama, varian, qty, harga in baris:
+            svc.tambah_baris(po, varian_id=self.info(nama, varian).id, jumlah=qty, harga=harga)
+        return po
+
+    def _data(self, po, **lain):
+        d = {"mode_ppn": "tanpa", "tanggal_terima": "2026-12-12", "catatan_terima": "", "ongkir_tagihan": "terpisah", **lain}
+        for b in po.baris.all():
+            d[f"terima_{b.id}"] = b.jumlah_pesan
+            d[f"harga_{b.id}"] = b.harga
+        return d
+
+    def _datang(self, po, **lain):
+        from master.layanan import pembelian as svc
+        svc.catat_datang(self.admin, po, self._data(po, **lain))
+        po.refresh_from_db()
+        return po
+
+    def test_gabung_dua_supplier_ongkir_dibagi_lalu_acc(self):
+        from master.layanan import pembelian as svc
+        from master.models import Kiriman
+        a = self._datang(self._po(self.sup_a, [("Palu", "Kecil", 10, 3000)]))          # nilai 30.000
+        b = self._datang(self._po(self.sup_b, [("Palu", "Besar", 10, 6000)]))          # nilai 60.000
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse("master:pembelian"))
+        self.assertContains(r, 'form="form-sj"')
+        r = self.client.post(reverse("master:kiriman_gabung"), {"pilih": [a.id, b.id], "nomor_surat_jalan": "SJ-77",
+                                                                "ongkir": "30.000", "bongkar": "9.000", "cara_bagi": "nilai"})
+        k = Kiriman.objects.get()
+        self.assertRedirects(r, reverse("master:kiriman_detail", args=[k.id]))
+        a.refresh_from_db(); b.refresh_from_db()
+        self.assertEqual((a.ongkir_kiriman, b.ongkir_kiriman, a.bongkar_kiriman, b.bongkar_kiriman), (10000, 20000, 3000, 6000))
+        self.assertEqual((a.nomor_surat_jalan, b.nomor_surat_jalan), ("SJ-77", "SJ-77"))
+        self.assertContains(self.client.get(reverse("master:kiriman_detail", args=[k.id])), "CV Metro")
+        svc.acc(self.admin, a)
+        a.refresh_from_db()
+        self.assertEqual(a.total, 30000)                                                  # ongkir surat jalan tidak masuk hutang
+        self.assertEqual(a.baris.get().modal_satuan, 3000 + 1300)                         # (10.000 + 3.000) / 10
+        # Ongkir diubah setelah faktur A di-ACC: bagian A beku, sisanya ke B.
+        self.client.post(reverse("master:kiriman_detail", args=[k.id]), {"aksi": "ubah", "nomor_surat_jalan": "SJ-77",
+                                                                       "ongkir": "40.000", "bongkar": "9.000", "cara_bagi": "nilai"})
+        a.refresh_from_db(); b.refresh_from_db()
+        self.assertEqual((a.ongkir_kiriman, b.ongkir_kiriman), (10000, 30000))
+        svc.acc(self.admin, b)
+        b.refresh_from_db()
+        self.assertEqual(b.baris.get().modal_satuan, 6000 + 3600)
+        r = self.client.post(reverse("master:kiriman_detail", args=[k.id]), {"aksi": "ubah", "ongkir": "50.000", "bongkar": "9.000",
+                                                                           "cara_bagi": "nilai"}, follow=True)
+        self.assertContains(r, "sudah di-ACC")
+
+    def test_pecah_faktur_saat_barang_datang(self):
+        from master.models import Kiriman, Pembelian
+        po = self._po(self.sup_a, [("Palu", "Kecil", 10, 3000), ("Palu", "Besar", 5, 6000)])
+        besar = po.baris.get(variant="Besar")
+        d = self._data(po, nomor_faktur="F-1", nomor_surat_jalan="SJ-9", ongkir="12.000", bongkar="6.000",
+                       cara_bagi="nilai", jatuh_tempo="2027-01-10")
+        d.update({f"faktur_{besar.id}": "1", "nomor_faktur_1": "F-2", "jatuh_tempo_1": "2027-01-20", "mode_ppn_1": "tanpa"})
+        self.client.force_login(self.admin)
+        r = self.client.post(reverse("master:pembelian_detail", args=[po.id]), {"aksi": "datang", **d}, follow=True)
+        self.assertContains(r, "2 faktur dalam satu surat jalan")
+        po.refresh_from_db()
+        lain = Pembelian.objects.exclude(pk=po.pk).get()
+        k = Kiriman.objects.get()
+        self.assertEqual((po.kiriman_id, lain.kiriman_id, k.nomor_surat_jalan, k.ongkir, k.bongkar), (k.id, k.id, "SJ-9", 12000, 6000))
+        self.assertEqual((po.nomor_faktur, lain.nomor_faktur, str(lain.jatuh_tempo), lain.status), ("F-1", "F-2", "2027-01-20", "menunggu"))
+        self.assertEqual((po.ongkir, po.bongkar), (0, 0))                                    # pindah ke surat jalan
+        self.assertEqual(list(lain.baris.values_list("variant", flat=True)), ["Besar"])
+        self.assertEqual((po.ongkir_kiriman, lain.ongkir_kiriman), (6000, 6000))              # nilai 30.000 : 30.000
+        self.assertContains(self.client.get(reverse("master:pembelian_detail", args=[po.id])), "surat jalan")
+
+    def test_gabung_sesudah_acc_hanya_pemilik_dan_lepas(self):
+        from django.contrib.auth import get_user_model
+        from master.layanan import kiriman
+        from master.layanan import pembelian as svc
+        from master.models import HakAkun
+        a = self._datang(self._po(self.sup_a, [("Palu", "Kecil", 10, 3000)]))
+        svc.acc(self.admin, a)
+        b = self._datang(self._po(self.sup_b, [("Palu", "Besar", 10, 6000)]))
+        c = self._datang(self._po(self.sup_b, [("Palu", "Besar", 5, 6000)]))
+        admin_keu = get_user_model().objects.create_user("keu", password="rahasia-123")
+        HakAkun.objects.create(user=admin_keu, hak=["master", "pembelian", "lihat_modal"])
+        from master.akun.akses import SEMUA_HAK, hak_pengguna
+        with self.assertRaises(Tolak):
+            kiriman.gabung(admin_keu, [a.id, b.id], {}, hak=hak_pengguna(admin_keu))
+        k = kiriman.gabung(self.admin, [a.id, b.id, c.id], {"ongkir": "15.000", "cara_bagi": "nilai"}, hak=set(SEMUA_HAK))
+        a.refresh_from_db(); b.refresh_from_db(); c.refresh_from_db()
+        self.assertEqual((a.ongkir_kiriman, b.ongkir_kiriman, c.ongkir_kiriman), (0, 10000, 5000))   # yang sudah ACC tidak kebagian
+        kiriman.lepas(self.admin, c, hak=set(SEMUA_HAK))
+        b.refresh_from_db(); c.refresh_from_db()
+        self.assertEqual((b.ongkir_kiriman, c.ongkir_kiriman, c.kiriman_id), (15000, 0, None))
+        with self.assertRaises(Tolak):
+            kiriman.lepas(self.admin, a, hak=set(SEMUA_HAK))
+        svc.batal(self.admin, b, "tidak jadi")
+        b.refresh_from_db()
+        self.assertEqual(b.ongkir_kiriman, 0)
+        self.assertEqual(k.faktur.count(), 2)

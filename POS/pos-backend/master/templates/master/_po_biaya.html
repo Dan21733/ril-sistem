@@ -1,5 +1,6 @@
 {% load master_tags %}{# Ongkir, bongkar, cara bagi, surat jalan (24 Nov 2026). Dipakai form barang datang dan form data faktur. #}
-<div><label>Nomor surat jalan</label><input type="text" name="nomor_surat_jalan" value="{{ po.nomor_surat_jalan }}"></div>
+{% if po.kiriman_id %}<div style="flex-basis:100%" class="pesan info">Faktur ini ikut <a href="{% url 'master:kiriman_detail' po.kiriman_id %}">surat jalan {{ po.kiriman.nomor_surat_jalan|default:"(tanpa nomor)" }}</a>{% if po.ongkir_kiriman or po.bongkar_kiriman %}: bagian faktur ini ongkir {{ po.ongkir_kiriman|ribuan }}{% if po.bongkar_kiriman %} + bongkar {{ po.bongkar_kiriman|ribuan }}{% endif %}{% endif %}. Ongkir &amp; bongkar surat jalan diatur di halaman surat jalan; di bawah ini hanya yang <b>khusus faktur ini</b> (mis. ongkir yang ditagih di faktur).</div>
+{% else %}<div><label>Nomor surat jalan</label><input type="text" name="nomor_surat_jalan" value="{{ po.nomor_surat_jalan }}"></div>{% endif %}
 <div class="po-ongkir-total"><label>Ongkir (kosongkan kalau tidak ada)</label><input type="text" name="ongkir" inputmode="numeric" value="{% if po.ongkir %}{{ po.ongkir|ribuan }}{% endif %}">
   {% if po.ongkir_ket %}<div class="kecil redup">{{ po.ongkir_ket }}</div>{% endif %}
   {% if calon_ongkir %}<details class="kecil" style="margin-top:4px"><summary style="cursor:pointer;color:var(--aksen)">Satu ongkir untuk beberapa nota?</summary>

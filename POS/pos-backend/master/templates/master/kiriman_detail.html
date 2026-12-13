@@ -1,0 +1,48 @@
+{% extends "master/base.html" %}{% load master_tags %}
+{% block judul %}Surat jalan {{ k.nomor_surat_jalan }}{% endblock %}
+{% block isi %}
+<p class="kecil"><a href="{% url 'master:pembelian' %}">Pembelian</a> /</p>
+<h2>Surat jalan {{ k.nomor_surat_jalan|default:"(tanpa nomor)" }}</h2>
+<p class="sub">{{ faktur|length }} faktur{% if supplier %} · {{ supplier|join:", " }}{% endif %}{% if k.tanggal %} · datang {{ k.tanggal|date:"d M Y" }}{% endif %} · dibuat {{ k.dibuat_oleh }}</p>
+
+<div class="kisi" style="margin-bottom:18px">
+  <div class="kartu"><div class="redup kecil">Ongkir dibayar sendiri</div><div style="font-size:22px;font-weight:600">{{ k.ongkir|rupiah }}</div><div class="kecil redup">terbagi {{ ongkir_terbagi|ribuan }}</div></div>
+  <div class="kartu"><div class="redup kecil">Ongkos bongkar</div><div style="font-size:22px;font-weight:600">{{ k.bongkar|rupiah }}</div><div class="kecil redup">terbagi {{ bongkar_terbagi|ribuan }}</div></div>
+</div>
+{% if ongkir_terbagi != k.ongkir or bongkar_terbagi != k.bongkar %}<div class="pesan warning">Ada bagian yang belum terbagi: semua faktur di surat jalan ini sudah di-ACC atau dibatalkan sebelum ongkirnya diisi.</div>{% endif %}
+
+<form method="post" class="kartu">{% csrf_token %}<input type="hidden" name="aksi" value="ubah">
+  <div class="baris" style="align-items:end;gap:10px">
+    <div style="min-width:170px"><label>Nomor surat jalan</label><input type="text" name="nomor_surat_jalan" value="{{ k.nomor_surat_jalan }}" maxlength="60"></div>
+    <div style="width:170px"><label>Tanggal datang</label><input type="date" name="tanggal" value="{{ k.tanggal|date:'Y-m-d' }}"></div>
+    <div style="width:160px" data-bukan-manual><label>Ongkir dibayar sendiri</label><input type="text" name="ongkir" inputmode="numeric" value="{% if k.ongkir %}{{ k.ongkir|ribuan }}{% endif %}" placeholder="0" {% if not ada_terbuka %}readonly{% endif %}></div>
+    <div style="width:160px"><label>Ongkos bongkar</label><input type="text" name="bongkar" inputmode="numeric" value="{% if k.bongkar %}{{ k.bongkar|ribuan }}{% endif %}" placeholder="0" {% if not ada_terbuka %}readonly{% endif %}></div>
+    <div style="min-width:200px"><label>Dibagi ke faktur</label><select name="cara_bagi" id="cara-sj">{% for kode, l in k.CARA_BAGI %}<option value="{{ kode }}" {% if k.cara_bagi == kode %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    <div style="flex:1;min-width:200px"><label>Catatan / ekspedisi</label><input type="text" name="catatan" value="{{ k.catatan }}" maxlength="300"></div>
+    <div><button class="tombol utama" type="submit">Simpan</button></div>
+  </div>
+
+  <div class="gulir" style="margin-top:14px"><table>
+    <tr><th>PO</th><th>Faktur</th><th>Supplier</th><th>Status</th><th class="angka">Nilai barang</th><th class="angka">Bagian ongkir</th><th class="angka">Bagian bongkar</th><th></th></tr>
+    {% for p in faktur %}<tr>
+      <td><a href="{% url 'master:pembelian_detail' p.id %}"><b>{{ p.nomor }}</b></a></td>
+      <td>{{ p.nomor_faktur|default:"-" }}</td><td>{{ p.supplier.nama }}</td>
+      <td>{% if p.status == "diterima" %}<span class="label baik">Diterima</span>{% elif p.status == "menunggu" %}<span class="label bahaya">Menunggu ACC</span>{% elif p.status == "batal" %}<span class="label netral">Batal</span>{% else %}<span class="label netral">Dipesan</span>{% endif %}</td>
+      <td class="angka">{{ p.nilai_barang|ribuan }}</td>
+      <td class="angka">{% if k.cara_bagi == "manual" and p.status != "diterima" and p.status != "batal" %}<input type="text" name="bagian_{{ p.id }}" inputmode="numeric" value="{% if p.bagian_isi %}{{ p.bagian_isi|ribuan }}{% endif %}" placeholder="0" style="width:120px;text-align:right">{% else %}{{ p.ongkir_kiriman|ribuan }}{% endif %}</td>
+      <td class="angka">{{ p.bongkar_kiriman|ribuan }}</td>
+      <td>{% if p.status != "diterima" %}<button class="tombol kecil" type="submit" form="lepas-{{ p.id }}">Lepas</button>{% else %}<span class="kecil redup" title="Sudah di-ACC: bagian ongkirnya sudah masuk modal">beku</span>{% endif %}</td>
+    </tr>{% endfor %}
+  </table></div>
+  <p class="kecil redup" style="margin:8px 0 0">Bagian tiap faktur dihitung ulang selama faktur belum di-ACC, lalu dibekukan saat ACC dan ikut modal barangnya (tidak masuk hutang). Cara "isi sendiri": ketik ongkir per faktur; bongkar dibagi sebanding isian itu. Ongkir yang ditagih supplier di fakturnya diisi di halaman faktur itu.</p>
+</form>
+{% for p in faktur %}{% if p.status != "diterima" %}<form method="post" id="lepas-{{ p.id }}" data-tanya="Lepas {{ p.nomor }} dari surat jalan ini? Bagian ongkirnya dibagi ulang ke faktur lain.">{% csrf_token %}<input type="hidden" name="aksi" value="lepas"><input type="hidden" name="po" value="{{ p.id }}"></form>{% endif %}{% endfor %}
+<p class="kecil redup">Tambah faktur lain ke surat jalan ini: centang faktur itu bersama salah satu faktur di sini di daftar <a href="{% url 'master:pembelian' %}">Pembelian</a>.</p>
+<script>
+(() => {
+  const c = document.getElementById('cara-sj');
+  const segar = () => document.querySelectorAll('[data-bukan-manual]').forEach(el => el.hidden = c.value === 'manual');
+  c.addEventListener('change', segar); segar();
+})();
+</script>
+{% endblock %}
