@@ -25,7 +25,7 @@
   {% for p in halaman.object_list %}
   <tr style="cursor:pointer" onclick="location.href='{% url 'master:pembelian_detail' p.id %}'">
     <td><a href="{% url 'master:pembelian_detail' p.id %}"><b>{{ p.nomor }}</b></a>{% if p.nomor_faktur %}<span class="masalah-teks" style="color:var(--redup)">Faktur {{ p.nomor_faktur }}</span>{% endif %}
-      {% if p.kiriman_id %}<a class="masalah-teks" href="{% url 'master:kiriman_detail' p.kiriman_id %}" onclick="event.stopPropagation()">Surat jalan {{ p.kiriman.nomor_surat_jalan|default:"(tanpa nomor)" }}</a>{% endif %}</td>
+      {% if p.kiriman_id %}<a class="masalah-teks" href="{% url 'master:kiriman_detail' p.kiriman_id %}" onclick="event.stopPropagation()">Surat jalan {{ p.kiriman.nomor_surat_jalan|default:"(tanpa nomor)" }}{% if p.pengirim_teks %} · {{ p.pengirim_teks }}{% endif %}</a>{% elif p.pengirim_teks %}<span class="masalah-teks" style="color:var(--redup)">{{ p.pengirim_teks }}</span>{% endif %}</td>
     {% if banyak_toko %}<td>{{ p.toko.kode }}</td>{% endif %}<td>{{ p.supplier.nama }}</td>
     <td>{{ p.tanggal_pesan|date:"d M Y" }}</td>
     <td>{% if p.status == "diterima" %}{% if p.lunas %}<span class="label baik">Lunas</span>{% else %}<span class="label">Belum lunas</span>{% endif %}{% elif p.status == "menunggu" %}<span class="label bahaya">Menunggu ACC</span>{% elif p.status == "batal" %}<span class="label netral">Batal</span>{% else %}<span class="label netral">Dipesan</span>{% if not p.penerima_id %} <span class="label bahaya" title="Tidak muncul di tablet siapa pun">belum ditugaskan</span>{% endif %}{% endif %}</td>
@@ -42,6 +42,8 @@
   <div class="baris" style="align-items:end;gap:10px">
     <div style="flex-basis:100%"><b id="sj-jumlah">0 faktur</b> dicentang <span class="kecil redup" id="sj-ket">· satu surat jalan untuk faktur-faktur ini (boleh beda supplier). Hutang, tempo, dan ACC tetap per faktur.</span></div>
     <div data-sj-baru style="min-width:160px"><label>Nomor surat jalan</label><input type="text" name="nomor_surat_jalan" maxlength="60" placeholder="boleh kosong"></div>
+    <div data-sj-baru style="min-width:170px"><label>Dikirim oleh</label><select name="pengirim"><option value="">- pilih -</option>{% for k, l in pengirim_pilihan %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+    <div data-sj-baru style="min-width:180px"><label>Nama ekspedisi / sopir</label><input type="text" name="ekspedisi" maxlength="100" list="daftar-ekspedisi" placeholder="boleh kosong"><datalist id="daftar-ekspedisi">{% for n in daftar_ekspedisi %}<option value="{{ n }}">{% endfor %}</datalist></div>
     <div data-sj-baru style="width:150px"><label>Ongkir dibayar sendiri</label><input type="text" name="ongkir" inputmode="numeric" placeholder="0"></div>
     <div data-sj-baru style="width:150px"><label>Ongkos bongkar</label><input type="text" name="bongkar" inputmode="numeric" placeholder="0"></div>
     <div data-sj-baru style="min-width:190px"><label>Dibagi</label><select name="cara_bagi">{% for k, l in cara_bagi_kiriman %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>

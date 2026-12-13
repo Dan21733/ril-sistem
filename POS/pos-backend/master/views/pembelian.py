@@ -45,7 +45,8 @@ def daftar(request):
         qs = qs.filter(supplier_id=request.GET["supplier"])
     cari = layanan.rapikan_teks(request.GET.get("q"))
     if cari:
-        qs = qs.filter(Q(nomor__icontains=cari) | Q(nomor_faktur__icontains=cari)
+        qs = qs.filter(Q(nomor__icontains=cari) | Q(nomor_faktur__icontains=cari) | Q(nomor_surat_jalan__icontains=cari)
+                       | Q(ekspedisi__icontains=cari)
                        | Q(supplier__nama__icontains=cari) | Q(supplier__alias__icontains=cari) | Q(baris__item_name__icontains=cari)).distinct()
     if saring == "hutang":
         qs = qs.order_by(F("jatuh_tempo").asc(nulls_last=True), "id")
@@ -54,7 +55,7 @@ def daftar(request):
     return render(request, "master/pembelian.html", {
         "menu": "pembelian", "halaman": halaman, "g": request.GET,
         "boleh_gabung_acc": svc_kiriman.boleh_sesudah_acc(request.user, hak_pengguna(request.user)),
-        "cara_bagi_kiriman": svc_kiriman.Kiriman.CARA_BAGI,
+        "cara_bagi_kiriman": svc_kiriman.Kiriman.CARA_BAGI, "daftar_ekspedisi": svc.daftar_ekspedisi(), "pengirim_pilihan": Pembelian.PENGIRIM,
         "qs_halaman": _qs_tanpa(request, "hal"),
         "hutang": svc.ringkasan_hutang(toko=toko_aktif(request)),
         "menunggu": saring_toko(Pembelian.objects.filter(status="menunggu"), request).count(),
@@ -102,7 +103,8 @@ def kiriman_detail(request, kiriman_id):
     for p in r["faktur"]:
         p.nilai_barang = int(round(svc_kiriman.bobot(p, "nilai")))
         p.bagian_isi = (k.bagian_manual or {}).get(str(p.pk), p.ongkir_kiriman)
-    return render(request, "master/kiriman_detail.html", {"menu": "pembelian", **r})
+    return render(request, "master/kiriman_detail.html", {"menu": "pembelian", "daftar_ekspedisi": svc.daftar_ekspedisi(),
+                                                          "pengirim_pilihan": Pembelian.PENGIRIM, **r})
 
 
 def _pesan_pecah(po):
@@ -487,7 +489,8 @@ def detail(request, po_id):
         "foto": list(po.foto.all()),
         "daftar_retur": daftar_retur, "bisa_retur": any(h.get("boleh_retur") for h in hasil["baris"]),
         "mode_ppn": Pembelian.MODE_PPN, "cara_bagi": Pembelian.CARA_BAGI, "cara_bayar": Pembayaran.CARA,
-        "hari_ini": timezone.localdate(),
+        "hari_ini": timezone.localdate(), "daftar_ekspedisi": svc.daftar_ekspedisi() if po.status in ("dibuat", "menunggu") else [],
+        "pengirim_pilihan": Pembelian.PENGIRIM,
         "boleh_harga": "ubah_harga" in hak_pengguna(request.user),
         "tarif_sekarang": svc.tarif_pada(tanggal),
         "terlambat": bool(po.status == "diterima" and po.sisa > 0 and po.jatuh_tempo and po.jatuh_tempo < timezone.localdate()),

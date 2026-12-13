@@ -1,6 +1,22 @@
 {% load master_tags %}{# Ongkir, bongkar, cara bagi, surat jalan (24 Nov 2026). Dipakai form barang datang dan form data faktur. #}
 {% if po.kiriman_id %}<div style="flex-basis:100%" class="pesan info">Faktur ini ikut <a href="{% url 'master:kiriman_detail' po.kiriman_id %}">surat jalan {{ po.kiriman.nomor_surat_jalan|default:"(tanpa nomor)" }}</a>{% if po.ongkir_kiriman or po.bongkar_kiriman %}: bagian faktur ini ongkir {{ po.ongkir_kiriman|ribuan }}{% if po.bongkar_kiriman %} + bongkar {{ po.bongkar_kiriman|ribuan }}{% endif %}{% endif %}. Ongkir &amp; bongkar surat jalan diatur di halaman surat jalan; di bawah ini hanya yang <b>khusus faktur ini</b> (mis. ongkir yang ditagih di faktur).</div>
-{% else %}<div><label>Nomor surat jalan</label><input type="text" name="nomor_surat_jalan" value="{{ po.nomor_surat_jalan }}"></div>{% endif %}
+{% else %}<div><label>Nomor surat jalan</label><input type="text" name="nomor_surat_jalan" value="{{ po.nomor_surat_jalan }}"></div>
+<div><label>Dikirim oleh</label><select name="pengirim" data-pengirim><option value="">- pilih -</option>{% for k, l in pengirim_pilihan %}<option value="{{ k }}" {% if po.pengirim == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+<div><label data-label-ekspedisi>Nama ekspedisi / sopir</label><input type="text" name="ekspedisi" value="{{ po.ekspedisi }}" maxlength="100" list="daftar-ekspedisi" placeholder="boleh kosong"><datalist id="daftar-ekspedisi">{% for n in daftar_ekspedisi %}<option value="{{ n }}">{% endfor %}</datalist></div>
+<script>
+(() => {
+  const s = document.currentScript, f = s.closest('form'), p = f.querySelector('[data-pengirim]'); if (!p) return;
+  const lbl = f.querySelector('[data-label-ekspedisi]'), nama = f.elements.ekspedisi, tagih = f.elements.ongkir_tagihan;
+  const KET = {supplier: ['Nama sopir / kendaraan', 'boleh kosong: Diantar {{ po.supplier.nama|escapejs }}'],
+               ekspedisi: ['Nama ekspedisi', 'mis. JNE Trucking'], sopir: ['Nama sopir', 'mis. Pak Udin (semen)'], '': ['Nama ekspedisi / sopir', 'boleh kosong']};
+  const segar = ubah => {
+    const [l, ph] = KET[p.value] || KET['']; lbl.textContent = l; nama.placeholder = ph;
+    // Ekspedisi & sopir panggilan dibayar sendiri; diantar supplier biasanya ikut faktur (bisa diganti).
+    if (ubah && tagih && p.value) tagih.value = p.value === 'supplier' ? 'supplier' : 'terpisah';
+  };
+  p.addEventListener('change', () => segar(true)); segar(false);
+})();
+</script>{% endif %}
 <div class="po-ongkir-total"><label>Ongkir (kosongkan kalau tidak ada)</label><input type="text" name="ongkir" inputmode="numeric" value="{% if po.ongkir %}{{ po.ongkir|ribuan }}{% endif %}">
   {% if po.ongkir_ket %}<div class="kecil redup">{{ po.ongkir_ket }}</div>{% endif %}
   {% if calon_ongkir %}<details class="kecil" style="margin-top:4px"><summary style="cursor:pointer;color:var(--aksen)">Satu ongkir untuk beberapa nota?</summary>

@@ -1036,3 +1036,39 @@ class SuratJalanTest(Dasar):
         b.refresh_from_db()
         self.assertEqual(b.ongkir_kiriman, 0)
         self.assertEqual(k.faktur.count(), 2)
+
+    def test_ekspedisi(self):
+        """13 Des 2026: nama ekspedisi di surat jalan; faktur dalam satu surat jalan ikut ekspedisinya."""
+        from master.layanan import kiriman
+        from master.akun.akses import SEMUA_HAK
+        a = self._datang(self._po(self.sup_a, [("Palu", "Kecil", 10, 3000)]), ekspedisi="JNE Trucking", nomor_surat_jalan="SJ-1")
+        self.assertEqual(a.ekspedisi, "JNE Trucking")
+        b = self._datang(self._po(self.sup_b, [("Palu", "Besar", 10, 6000)]))
+        k = kiriman.gabung(self.admin, [a.id, b.id], {}, hak=set(SEMUA_HAK))
+        b.refresh_from_db()
+        self.assertEqual((k.ekspedisi, b.ekspedisi, b.nomor_surat_jalan), ("JNE Trucking", "JNE Trucking", "SJ-1"))
+        kiriman.ubah(self.admin, k, {"ekspedisi": "Sopir Kinarya", "ongkir": "0", "bongkar": "0"}, hak=set(SEMUA_HAK))
+        a.refresh_from_db()
+        self.assertEqual(a.ekspedisi, "Sopir Kinarya")
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("master:pembelian") + "?q=kinarya"), a.nomor)
+        self.assertContains(self.client.get(reverse("master:kiriman_detail", args=[k.id])), 'list="daftar-ekspedisi"')
+
+    def test_pengirim(self):
+        """13 Des 2026: dikirim oleh supplier / ekspedisi / sopir panggilan; gabungan beda supplier bukan "diantar supplier"."""
+        from master.layanan import kiriman
+        from master.akun.akses import SEMUA_HAK
+        a = self._datang(self._po(self.sup_a, [("Palu", "Kecil", 10, 3000)]), pengirim="supplier")
+        self.assertEqual(a.pengirim_teks, "Diantar PT Kinarya")
+        b = self._datang(self._po(self.sup_b, [("Palu", "Besar", 10, 6000)]), pengirim="sopir", ekspedisi="Pak Udin")
+        self.assertEqual(b.pengirim_teks, "Sopir Pak Udin")
+        with self.assertRaises(Tolak):
+            kiriman.gabung(self.admin, [a.id, b.id], {"pengirim": "supplier"}, hak=set(SEMUA_HAK))
+        k = kiriman.gabung(self.admin, [a.id, b.id], {"pengirim": "ekspedisi", "ekspedisi": "JNE", "ongkir": "10.000"},
+                           hak=set(SEMUA_HAK))
+        a.refresh_from_db()
+        self.assertEqual((k.pengirim_teks, a.pengirim, a.ekspedisi), ("Ekspedisi JNE", "ekspedisi", "JNE"))
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("master:pembelian")), "Ekspedisi JNE")
+        with self.assertRaises(Tolak):
+            self._datang(self._po(self.sup_a, [("Palu", "Kecil", 1, 3000)]), pengirim="kapal")

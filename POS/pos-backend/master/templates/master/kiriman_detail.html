@@ -3,7 +3,7 @@
 {% block isi %}
 <p class="kecil"><a href="{% url 'master:pembelian' %}">Pembelian</a> /</p>
 <h2>Surat jalan {{ k.nomor_surat_jalan|default:"(tanpa nomor)" }}</h2>
-<p class="sub">{{ faktur|length }} faktur{% if supplier %} · {{ supplier|join:", " }}{% endif %}{% if k.tanggal %} · datang {{ k.tanggal|date:"d M Y" }}{% endif %} · dibuat {{ k.dibuat_oleh }}</p>
+<p class="sub">{% if k.pengirim_teks %}{{ k.pengirim_teks }} · {% endif %}{{ faktur|length }} faktur{% if supplier %} · {{ supplier|join:", " }}{% endif %}{% if k.tanggal %} · datang {{ k.tanggal|date:"d M Y" }}{% endif %} · dibuat {{ k.dibuat_oleh }}</p>
 
 <div class="kisi" style="margin-bottom:18px">
   <div class="kartu"><div class="redup kecil">Ongkir dibayar sendiri</div><div style="font-size:22px;font-weight:600">{{ k.ongkir|rupiah }}</div><div class="kecil redup">terbagi {{ ongkir_terbagi|ribuan }}</div></div>
@@ -14,11 +14,13 @@
 <form method="post" class="kartu">{% csrf_token %}<input type="hidden" name="aksi" value="ubah">
   <div class="baris" style="align-items:end;gap:10px">
     <div style="min-width:170px"><label>Nomor surat jalan</label><input type="text" name="nomor_surat_jalan" value="{{ k.nomor_surat_jalan }}" maxlength="60"></div>
+    <div style="min-width:170px"><label>Dikirim oleh</label><select name="pengirim"><option value="">- pilih -</option>{% for kode, l in pengirim_pilihan %}<option value="{{ kode }}" {% if k.pengirim == kode %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    <div style="min-width:180px"><label>Nama ekspedisi / sopir</label><input type="text" name="ekspedisi" value="{{ k.ekspedisi }}" maxlength="100" list="daftar-ekspedisi"><datalist id="daftar-ekspedisi">{% for n in daftar_ekspedisi %}<option value="{{ n }}">{% endfor %}</datalist></div>
     <div style="width:170px"><label>Tanggal datang</label><input type="date" name="tanggal" value="{{ k.tanggal|date:'Y-m-d' }}"></div>
     <div style="width:160px" data-bukan-manual><label>Ongkir dibayar sendiri</label><input type="text" name="ongkir" inputmode="numeric" value="{% if k.ongkir %}{{ k.ongkir|ribuan }}{% endif %}" placeholder="0" {% if not ada_terbuka %}readonly{% endif %}></div>
     <div style="width:160px"><label>Ongkos bongkar</label><input type="text" name="bongkar" inputmode="numeric" value="{% if k.bongkar %}{{ k.bongkar|ribuan }}{% endif %}" placeholder="0" {% if not ada_terbuka %}readonly{% endif %}></div>
     <div style="min-width:200px"><label>Dibagi ke faktur</label><select name="cara_bagi" id="cara-sj">{% for kode, l in k.CARA_BAGI %}<option value="{{ kode }}" {% if k.cara_bagi == kode %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-    <div style="flex:1;min-width:200px"><label>Catatan / ekspedisi</label><input type="text" name="catatan" value="{{ k.catatan }}" maxlength="300"></div>
+    <div style="flex:1;min-width:200px"><label>Catatan</label><input type="text" name="catatan" value="{{ k.catatan }}" maxlength="300"></div>
     <div><button class="tombol utama" type="submit">Simpan</button></div>
   </div>
 

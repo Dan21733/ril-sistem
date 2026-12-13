@@ -294,8 +294,12 @@ def _isi_biaya(po, data):
         po.ongkir_ket = ""
     po.bongkar = angka("bongkar")
     po.ongkir_ke_supplier = data.get("ongkir_tagihan") != "terpisah"
-    if not po.kiriman_id:   # nomor surat jalan faktur di dalam kiriman ikut kirimannya
+    if not po.kiriman_id:   # nomor surat jalan & ekspedisi faktur di dalam kiriman ikut kirimannya
         po.nomor_surat_jalan = rapikan_teks(data.get("nomor_surat_jalan"))[:60]
+        if "ekspedisi" in data:
+            po.ekspedisi = rapikan_teks(data.get("ekspedisi"))[:100]
+        if "pengirim" in data:
+            po.pengirim = baca_pengirim(data.get("pengirim"))
     if "total_faktur" in data:
         t = baca_angka(data.get("total_faktur"), boleh_kosong=True)
         if t is not None and t <= 0:
@@ -308,6 +312,38 @@ def _nomor_baru(tanggal):
     terakhir = Pembelian.objects.filter(nomor__startswith=awalan).order_by("-nomor").values_list("nomor", flat=True).first()
     urut = int(terakhir.rsplit("-", 1)[1]) + 1 if terakhir else 1
     return f"{awalan}{urut:04d}"
+
+
+def baca_pengirim(nilai):
+    nilai = str(nilai or "")
+    if nilai and nilai not in dict(Pembelian.PENGIRIM):
+        raise Tolak("Pilih siapa yang mengantar barang.")
+    return nilai
+
+
+def teks_pengirim(x):
+    """"Diantar PT X" / "Ekspedisi JNE" / "Sopir Pak Udin" untuk tampilan (Pembelian atau Kiriman)."""
+    nama = x.ekspedisi
+    if x.pengirim == "supplier":
+        sup = getattr(x, "supplier", None)
+        return "Diantar " + (nama or (sup.nama if sup else "supplier"))
+    if x.pengirim == "ekspedisi":
+        return "Ekspedisi " + nama if nama else "Ekspedisi"
+    if x.pengirim == "sopir":
+        return "Sopir " + nama if nama else "Sopir panggilan"
+    return nama
+
+
+def daftar_ekspedisi():
+    """Nama ekspedisi yang pernah dipakai, untuk pilihan cepat (yang terakhir dipakai dulu)."""
+    from master.models import Kiriman
+    nama = list(Pembelian.objects.exclude(ekspedisi="").order_by("-id").values_list("ekspedisi", flat=True)[:300])
+    nama += list(Kiriman.objects.exclude(ekspedisi="").order_by("-id").values_list("ekspedisi", flat=True)[:300])
+    hasil, lihat = [], set()
+    for n in nama:
+        if n.lower() not in lihat:
+            lihat.add(n.lower()); hasil.append(n)
+    return hasil[:60]
 
 
 def beli_terakhir(info, kecuali=None):

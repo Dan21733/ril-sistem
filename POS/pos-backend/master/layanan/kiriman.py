@@ -96,6 +96,14 @@ def _isi_kepala(kiriman, data):
     kiriman.cara_bagi = cara
     if "nomor_surat_jalan" in data:
         kiriman.nomor_surat_jalan = rapikan_teks(data.get("nomor_surat_jalan"))[:60]
+    if "ekspedisi" in data:
+        kiriman.ekspedisi = rapikan_teks(data.get("ekspedisi"))[:100]
+    if "pengirim" in data:
+        from master.layanan.pembelian import baca_pengirim
+        kiriman.pengirim = baca_pengirim(data.get("pengirim"))
+        if kiriman.pengirim == "supplier" and kiriman.pk and kiriman.faktur.values("supplier").distinct().count() > 1:
+            raise Tolak("Surat jalan ini berisi faktur dari beberapa supplier, jadi tidak bisa \"diantar supplier\". "
+                        "Pilih ekspedisi atau sopir panggilan.")
     if "tanggal" in data:
         from master.layanan.pembelian import baca_tanggal
         kiriman.tanggal = baca_tanggal(data.get("tanggal"), label="Tanggal datang")
@@ -133,8 +141,8 @@ def _total_manual(kiriman):
 
 
 def _samakan_nomor(kiriman):
-    """Nomor surat jalan di tiap faktur ikut kiriman (dipakai tampilan lama dan pencarian)."""
-    kiriman.faktur.exclude(nomor_surat_jalan=kiriman.nomor_surat_jalan).update(nomor_surat_jalan=kiriman.nomor_surat_jalan)
+    """Nomor surat jalan & ekspedisi di tiap faktur ikut kiriman (dipakai tampilan lama dan pencarian)."""
+    kiriman.faktur.update(nomor_surat_jalan=kiriman.nomor_surat_jalan, ekspedisi=kiriman.ekspedisi, pengirim=kiriman.pengirim)
 
 
 def gabung(pengguna, po_ids, data, *, hak):
@@ -167,11 +175,20 @@ def gabung(pengguna, po_ids, data, *, hak):
             k = Kiriman(toko_id=daftar[0].toko_id, dibuat_oleh=pengguna.username)
             nomor = next((p.nomor_surat_jalan for p in daftar if p.nomor_surat_jalan), "")
             k.nomor_surat_jalan = nomor
+            k.ekspedisi = next((p.ekspedisi for p in daftar if p.ekspedisi), "")
+            k.pengirim = next((p.pengirim for p in daftar if p.pengirim), "")
+            if k.pengirim == "supplier" and len({p.supplier_id for p in daftar}) > 1:
+                k.pengirim = ""
             k.tanggal = next((p.tanggal_terima for p in daftar if p.tanggal_terima), None)
-            _isi_kepala(k, data)
+            # Isian kosong di panel gabung tidak menimpa yang sudah tercatat di fakturnya.
+            isian = {a: b for a, b in (data.items() if hasattr(data, "items") else [])
+                     if not (a in ("nomor_surat_jalan", "ekspedisi", "pengirim") and not b)}
+            _isi_kepala(k, isian)
             k.save()
         for p in baru:
             Pembelian.objects.filter(pk=p.pk).update(kiriman=k)
+        if k.pengirim == "supplier" and k.faktur.values("supplier").distinct().count() > 1:
+            raise Tolak("Faktur dari beberapa supplier tidak bisa \"diantar supplier\". Pilih ekspedisi atau sopir panggilan.")
         if k.cara_bagi == "manual":
             k.ongkir = _total_manual(k)
             k.save(update_fields=["ongkir"])
@@ -263,7 +280,8 @@ def pecah_dari_form(pengguna, po, data):
     k = po.kiriman
     if k is None:
         k = Kiriman.objects.create(
-            toko=po.toko, nomor_surat_jalan=po.nomor_surat_jalan, tanggal=po.tanggal_terima,
+            toko=po.toko, nomor_surat_jalan=po.nomor_surat_jalan, ekspedisi=po.ekspedisi, pengirim=po.pengirim,
+            tanggal=po.tanggal_terima,
             cara_bagi="nilai" if po.cara_bagi == "manual" else po.cara_bagi, dibuat_oleh=pengguna.username)
         if po.cara_bagi != "manual" and not po.ongkir_ke_supplier:
             k.ongkir, po.ongkir = po.ongkir or 0, 0
@@ -291,6 +309,7 @@ def pecah_dari_form(pengguna, po, data):
             jatuh_tempo=svc.baca_tanggal(data.get(f"jatuh_tempo_{n}"), label=f"Jatuh tempo {label.lower()}"),
             mode_ppn=mode, nomor_faktur_pajak=rapikan_teks(data.get(f"nomor_faktur_pajak_{n}"))[:60],
             cara_bagi=po.cara_bagi, ongkir_ke_supplier=po.ongkir_ke_supplier, nomor_surat_jalan=k.nomor_surat_jalan,
+            ekspedisi=k.ekspedisi, pengirim=k.pengirim,
             lokasi=po.lokasi, penerima=po.penerima, penerima_manual=po.penerima_manual, kiriman=k,
             ongkir=sum(b.ongkir_isi or 0 for b in baris) if po.cara_bagi == "manual" else 0)
         PembelianBaris.objects.filter(pk__in=[b.pk for b in baris]).update(pembelian=p2)

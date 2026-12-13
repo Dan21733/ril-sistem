@@ -95,8 +95,8 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
   <div><div class="redup kecil">Barang datang</div>{{ po.tanggal_terima|date:"d M Y" }} · dicatat {{ po.diterima_oleh }}</div>
   <div><div class="redup kecil">Faktur</div>{{ po.nomor_faktur|default:"-" }}{% if po.tanggal_faktur %} · {{ po.tanggal_faktur|date:"d M Y" }}{% endif %}</div>
   <div><div class="redup kecil">Jatuh tempo</div><span style="color:{% if terlambat %}var(--bahaya){% endif %}">{{ po.jatuh_tempo|date:"d M Y"|default:"-" }}{% if terlambat %} (lewat){% endif %}</span></div>
-  {% if po.kiriman_id %}<div><div class="redup kecil">Surat jalan</div><a href="{% url 'master:kiriman_detail' po.kiriman_id %}">{{ po.kiriman.nomor_surat_jalan|default:"(tanpa nomor)" }}</a> <span class="kecil redup">· {{ po.kiriman.faktur.count }} faktur</span></div>
-  {% elif po.nomor_surat_jalan %}<div><div class="redup kecil">Surat jalan</div>{{ po.nomor_surat_jalan }}</div>{% endif %}
+  {% if po.kiriman_id %}<div><div class="redup kecil">Surat jalan</div><a href="{% url 'master:kiriman_detail' po.kiriman_id %}">{{ po.kiriman.nomor_surat_jalan|default:"(tanpa nomor)" }}</a> <span class="kecil redup">· {{ po.kiriman.faktur.count }} faktur</span>{% if po.pengirim_teks %}<div class="kecil">{{ po.pengirim_teks }}</div>{% endif %}</div>
+  {% elif po.nomor_surat_jalan or po.pengirim_teks %}<div><div class="redup kecil">Surat jalan</div>{{ po.nomor_surat_jalan|default:"-" }}{% if po.pengirim_teks %}<div class="kecil">{{ po.pengirim_teks }}</div>{% endif %}</div>{% endif %}
   <div><div class="redup kecil">PPN di faktur</div>{{ po.get_mode_ppn_display }}{% if po.mode_ppn != "tanpa" %} · {{ hasil.tarif|floatformat:"-2" }}%{% endif %}{% if po.nomor_faktur_pajak %}<br><span class="kecil redup">Faktur pajak {{ po.nomor_faktur_pajak }}</span>{% endif %}</div>
   {% if po.acc_oleh %}<div><div class="redup kecil">ACC</div>{{ po.acc_waktu|date:"d M Y H:i" }} · {{ po.acc_oleh }}</div>{% endif %}
 </div>
@@ -291,7 +291,11 @@ document.querySelectorAll('select[data-cara-bagi]').forEach(sel => {
     const ong = datang.elements.ongkir, bkr = datang.elements.bongkar, cara = datang.elements.cara_bagi;
     if ({{ po.kiriman_id|yesno:"true,false" }} || datang.querySelector('[data-faktur-pecah] [name^=faktur_]:not([value="0"])')) return;   // ongkir ada di surat jalan
     if ((cara && cara.value === 'manual') || (ong && ong.value.trim()) || (bkr && bkr.value.trim())) return;
-    if (!confirm('Kiriman ini tanpa ongkir dan tanpa bongkar? (OK = memang tidak ada, Batal = isi dulu)')){ e.preventDefault(); ong && ong.focus(); }
+    const pengirim = (datang.elements.pengirim || {}).value || '';
+    if (pengirim === 'supplier') return;   // diantar supplier: banyak yang gratis
+    const tanya = pengirim ? 'Ekspedisi / sopir panggilan biasanya minta ongkir, tapi ongkirnya belum diisi. Memang gratis? (OK = gratis, Batal = isi dulu)'
+                           : 'Kiriman ini tanpa ongkir dan tanpa bongkar? (OK = memang tidak ada, Batal = isi dulu)';
+    if (!confirm(tanya)){ e.preventDefault(); ong && ong.focus(); }
   });
 })();
 </script>

@@ -453,6 +453,14 @@ class Pembelian(models.Model):
     bongkar = models.BigIntegerField(default=0)
     cara_bagi = models.CharField(max_length=10, choices=CARA_BAGI, default="nilai")
     nomor_surat_jalan = models.CharField(max_length=60, blank=True, default="")
+    # Siapa yang mengantar + namanya (13 Des 2026). Faktur di dalam Kiriman ikut kirimannya.
+    # supplier: diantar supplier sendiri (ada yang minta ongkir, ada yang tidak); ekspedisi: perusahaan ekspedisi;
+    # sopir: sopir panggilan / pribadi (mis. pembawa semen). Dua yang terakhir pasti minta ongkir.
+    # "jemput" (diambil mobil toko, ongkir = bensin) menyusul 2027.
+    PENGIRIM = [("supplier", "Diantar supplier"), ("ekspedisi", "Ekspedisi (perusahaan)"),
+                ("sopir", "Sopir panggilan / pribadi")]
+    pengirim = models.CharField(max_length=10, choices=PENGIRIM, blank=True, default="")
+    ekspedisi = models.CharField(max_length=100, blank=True, default="")
     # Terima buta oleh gudang: id baris yang jumlahnya beda dari pesanan dan sedang
     # diminta dihitung ulang (gudang tidak tahu angka pesanannya).
     hitung_ulang = models.JSONField(default=list, blank=True)
@@ -497,6 +505,11 @@ class Pembelian(models.Model):
     def sisa(self):
         """Hutang yang masih harus dibayar. Minus berarti supplier yang harus mengembalikan uang."""
         return self.total - self.diretur - self.terbayar
+
+    @property
+    def pengirim_teks(self):
+        from master.layanan.pembelian import teks_pengirim
+        return teks_pengirim(self)
 
     @property
     def lebih_bayar(self):
@@ -657,6 +670,8 @@ class Kiriman(models.Model):
     ]
     toko = models.ForeignKey(Toko, on_delete=models.PROTECT, related_name="kiriman", null=True)
     nomor_surat_jalan = models.CharField(max_length=60, blank=True, default="")
+    pengirim = models.CharField(max_length=10, choices=Pembelian.PENGIRIM, blank=True, default="")
+    ekspedisi = models.CharField(max_length=100, blank=True, default="")
     tanggal = models.DateField(null=True, blank=True)
     catatan = models.CharField(max_length=300, blank=True, default="")
     ongkir = models.BigIntegerField(default=0)
@@ -673,6 +688,11 @@ class Kiriman(models.Model):
 
     def __str__(self):
         return f"Surat jalan {self.nomor_surat_jalan or self.pk}"
+
+    @property
+    def pengirim_teks(self):
+        from master.layanan.pembelian import teks_pengirim
+        return teks_pengirim(self)
 
 
 class TandaTerima(models.Model):
