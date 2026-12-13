@@ -8,6 +8,11 @@
 {% if not k %}
 <div class="grup"><div class="kosong">Kas hanya untuk toko yang memegang kasir.</div></div>
 {% else %}
+{% for s in k.belum_dihitung %}
+<div class="grup" style="margin-bottom:10px"><a class="sel panah" href="{% url 'hp:kas_detail' s.id %}"><div class="utama"><div class="nama"><b>Kas {{ s.dibuka_waktu|date:"D, d M" }} ditutup otomatis</b></div>
+  <div class="sub" style="white-space:normal">jam {{ s.ditutup_waktu|date:"H.i" }} · isi uang yang kamu hitung malam itu</div></div>
+  <div class="nilai"><span class="lencana merah">isi</span></div></a></div>
+{% endfor %}
 {% for s in k.menunggu_acc %}
 <div class="grup" style="margin-bottom:10px"><a class="sel" href="{% url 'hp:kas_detail' s.id %}"><div class="utama"><div class="nama"><b>Tutup kas menunggu ACC</b></div>
   <div class="sub">{{ s.ditutup_waktu|date:"d M H.i" }} · {{ s.ditutup_oleh }}</div></div>
@@ -98,8 +103,8 @@
 
 <div class="kepala-grup"><h2>Riwayat</h2></div>
 <div class="grup">{% for s in riwayat %}<a class="sel" href="{% url 'hp:kas_detail' s.id %}"><div class="utama"><div class="nama" style="font-size:15px">{{ s.dibuka_waktu|date:"D, d M" }}</div>
-  <div class="sub">{% if s.status == 'ditutup' %}ditutup {{ s.ditutup_waktu|date:"H.i" }} · {{ s.get_acc_status_display|lower }}{% else %}masih buka{% endif %}</div></div>
-  {% if s.status == 'ditutup' %}<span class="nilai{% if s.selisih %} turun{% endif %}">{{ s.selisih|rupiah }}</span>{% endif %}</a>
+  <div class="sub">{% if s.status == 'ditutup' %}ditutup {% if s.ditutup_oleh == 'otomatis' %}otomatis {% endif %}{{ s.ditutup_waktu|date:"H.i" }} · {% if s.rincian.belum_dihitung %}belum dihitung{% else %}{{ s.get_acc_status_display|lower }}{% endif %}{% else %}masih buka{% endif %}</div></div>
+  {% if s.status == 'ditutup' and not s.rincian.belum_dihitung %}<span class="nilai{% if s.selisih %} turun{% endif %}">{{ s.selisih|rupiah }}</span>{% endif %}</a>
   {% empty %}<div class="kosong">Belum pernah buka kas.</div>{% endfor %}</div>
 {% endif %}
 <div style="height:16px"></div>

@@ -6,7 +6,22 @@
 <h1 class="judul-besar">{% if s.status == 'ditutup' %}Tutup kas{% else %}Kas dibuka{% endif %}</h1>
 <p class="anak-judul">{{ s.dibuka_waktu|date:"l, j M" }} · buka {{ s.dibuka_waktu|date:"H.i" }} {{ s.dibuka_oleh }}{% if s.ditutup_waktu %} · tutup {{ s.ditutup_waktu|date:"H.i" }} {{ s.ditutup_oleh }}{% endif %}</p>
 
-{% if s.status == 'ditutup' %}
+{% if belum_dihitung %}
+<div class="grup"><div class="sel"><div class="utama"><div class="nama"><b>Ditutup otomatis jam {{ s.ditutup_waktu|date:"H.i" }}</b></div>
+  <div class="sub" style="white-space:normal">Kas ini lupa ditutup. Isi uang yang kamu hitung malam itu (mis. dari riwayat kalkulator). Penjualan sesudah jam {{ s.ditutup_waktu|date:"H.i" }} masuk kas berikutnya.</div></div></div></div>
+<div class="grup" style="margin-top:12px">
+  <label class="isian"><span>Uang diambil</span><input id="h-ambil" inputmode="numeric" placeholder="0" data-uang></label>
+  <label class="isian"><span>Uang sisa di laci</span><input id="h-sisa" inputmode="numeric" placeholder="0" data-uang></label>
+  <label class="isian"><span>Catatan</span><input id="h-catatan" placeholder="opsional"></label>
+</div>
+<div class="grup" style="margin-top:12px">
+  <div class="sel"><div class="utama"><div class="nama">Total dihitung</div></div><b class="nilai" style="color:var(--teks)" id="h-total">Rp0</b></div>
+  <div class="sel"><div class="utama"><div class="nama">Seharusnya</div></div><span class="nilai">{{ hitung.seharusnya|rupiah }}</span></div>
+  <div class="sel"><div class="utama"><div class="nama">Selisih</div></div><b class="nilai" id="h-selisih">–</b></div>
+</div>
+<p class="ket-grup">Uang sisa jadi patokan modal saat kas dibuka berikutnya.</p>
+<button class="tombol penuh" id="tombol-hitungan" style="margin-top:10px">Simpan hitungan</button>
+{% elif s.status == 'ditutup' %}
 <div class="ubin">
   <div><div class="lbl">Selisih</div><div class="angka{% if s.selisih %} turun{% else %} naik{% endif %}">{% if s.selisih %}{{ s.selisih|rupiah }}{% else %}Cocok{% endif %}</div>
     <div class="ket">{% if s.selisih < 0 %}uang kurang{% elif s.selisih > 0 %}uang lebih{% else %}cocok{% endif %}</div></div>
@@ -48,6 +63,31 @@
 <div style="height:16px"></div>
 {% endblock %}
 {% block skrip %}
+<script>
+(() => {
+  const el = id => document.getElementById(id), tombol = el('tombol-hitungan'); if (!tombol) return;
+  const SEHARUSNYA = {{ hitung.seharusnya|default:0 }};
+  const rupiah = n => (n < 0 ? '−' : '') + 'Rp' + ribuan(Math.abs(n));
+  function segar(){
+    const ambil = angka(el('h-ambil').value) || 0, sisa = angka(el('h-sisa').value);
+    el('h-total').textContent = rupiah(ambil + (sisa || 0));
+    const s = el('h-selisih');
+    if (sisa === null && !ambil) { s.textContent = '–'; return; }
+    const beda = ambil + (sisa || 0) - SEHARUSNYA;
+    s.textContent = beda === 0 ? 'cocok' : rupiah(beda) + (beda < 0 ? ' (kurang)' : ' (lebih)');
+    s.style.color = beda === 0 ? 'var(--hijau)' : 'var(--merah)';
+  }
+  ['h-ambil', 'h-sisa'].forEach(id => el(id).addEventListener('input', segar));
+  tombol.addEventListener('click', async () => {
+    const sisa = angka(el('h-sisa').value);
+    if (sisa === null) { kabar('Isi uang sisa di laci (boleh 0).', true); return; }
+    tombol.disabled = true;
+    try { const d = await kirim("{% url 'hp:kas_detail' s.id %}", {aksi: 'isi_hitungan', diambil: angka(el('h-ambil').value) ?? 0,
+            uang_sisa: sisa, catatan: el('h-catatan').value}); kabar(d.pesan); setTimeout(() => location.reload(), 700); }
+    catch (e) { kabar(e.message, true); tombol.disabled = false; }
+  });
+})();
+</script>
 <script>
 document.querySelectorAll('[data-acc]').forEach(b => b.addEventListener('click', async () => {
   const catatan = document.getElementById('acc-catatan').value.trim();

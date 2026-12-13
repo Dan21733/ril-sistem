@@ -12,9 +12,13 @@
 </div>
 <div class="grup" style="margin-top:12px"><a class="sel panah" href="{% url 'hp:supplier_nota_semua' %}"><div class="utama"><div class="nama">Semua nota & faktur</div><div class="sub">Cari nomor faktur dari semua supplier</div></div></a></div>
 <div class="cari" style="margin:12px 0"><input type="search" id="cari-sup" placeholder="Cari supplier, mis. kuda" autocomplete="off" enterkeyhint="search"></div>
+<style>.chip.aktif{background:var(--tint);color:#fff;border-color:var(--tint)}.gulir-chip{display:flex;overflow-x:auto;padding-bottom:2px;align-items:center}.gulir-chip .chip{flex:none;color:inherit;text-decoration:none}</style>
+<div class="gulir-chip" style="margin-bottom:8px"><span class="kecil redup" style="flex:none;margin-right:6px">Urutkan:</span>
+  {% for k, l in pilihan_urut %}<a class="chip {% if urut == k %}aktif{% endif %}" href="?urut={{ k }}">{{ l }}</a>{% endfor %}
+</div>
 <div class="grup" id="daftar-sup">
   {% for s in daftar %}<a class="sel panah" href="{% url 'hp:supplier_nota' s.id %}" data-nama="{{ s.nama_lengkap|lower }}"><div class="utama"><div class="nama">{{ s.nama }}</div>
-    <div class="sub">{% if s.info.belum %}{{ s.info.belum }} belum bayar{% endif %}{% if s.info.belum and s.info.dipesan %} · {% endif %}{% if s.info.dipesan %}{{ s.info.dipesan }} dipesan{% endif %}{% if not s.info.belum and not s.info.dipesan %}{% if s.info.terakhir %}terakhir {{ s.info.terakhir|date:"d M Y" }}{% else %}belum ada nota{% endif %}{% endif %}</div></div>
+    <div class="sub">{% if s.info.belum %}{{ s.info.belum }} belum bayar{% endif %}{% if s.info.belum and s.info.dipesan %} · {% endif %}{% if s.info.dipesan %}{{ s.info.dipesan }} dipesan{% endif %}{% if not s.info.belum and not s.info.dipesan %}{% if s.info.terakhir %}terakhir {{ s.info.terakhir|date:"d M Y" }}{% else %}belum ada nota{% endif %}{% endif %}{% if urut == "input" and s.info.diinput %} · diinput {{ s.info.diinput|date:"d M H:i" }}{% elif urut == "tempo" and s.info.tempo %} · <span {% if s.info.tempo < hari_ini %}class="turun"{% endif %}>tempo {{ s.info.tempo|date:"d M" }}</span>{% endif %}</div></div>
     {% if s.info.hutang %}<div class="nilai"><b style="color:var(--teks)">{{ s.info.hutang|rupiah }}</b></div>{% endif %}</a>
   {% empty %}<div class="kosong">Belum ada supplier.</div>{% endfor %}
   <div class="kosong" id="sup-kosong" hidden>Tidak ada yang cocok.</div>

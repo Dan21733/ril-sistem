@@ -313,6 +313,61 @@ class KasMasterTest(_KasDasar):
         self.assertNotEqual(self.client.get("/master/kas/").status_code, 200)
 
 
+class TutupOtomatisTest(_KasDasar):
+    """13 Des 2026: kas yang lupa ditutup ditutup jam 21.00; uang yang dihitung diisi besok pagi."""
+
+    def setUp(self):
+        Transactions.objects.filter(pk=self.nota.pk).update(transaction_time=timezone.now() - datetime.timedelta(days=5))
+
+    def _jam(self, hari, jam, menit=0):
+        d = timezone.localdate() - datetime.timedelta(days=hari)
+        return timezone.make_aware(datetime.datetime.combine(d, datetime.time(jam, menit)))
+
+    def test_tutup_jam_21_lalu_isi_hitungan_besok(self):
+        from master.layanan import kas as svc
+        s = kas.buka(self.toko.id, modal=300000, cadangan_lengkap=True, oleh="Daniel", dari="master")
+        KasSesi.objects.filter(pk=s.pk).update(dibuka_waktu=self._jam(1, 8), awal_hitung=self._jam(1, 7))
+        self._jual(250000, waktu=self._jam(1, 15))
+        self._jual(40000, waktu=self._jam(1, 22))                       # sesudah jam 21.00: kas berikutnya
+        self.assertEqual(svc.tutup_otomatis.__name__, "tutup_otomatis")
+        self.assertEqual(kas.tutup_otomatis(sekarang=self._jam(1, 20, 59)), [])      # belum jamnya
+        self.assertEqual(len(svc.tutup_otomatis()), 1)
+        s.refresh_from_db()
+        self.assertEqual((s.status, s.ditutup_waktu, s.ditutup_oleh, s.seharusnya, s.acc_status),
+                         ("ditutup", self._jam(1, 21), "otomatis", 550000, ""))
+        self.assertTrue(kas.belum_dihitung(s))
+        with self.assertRaises(kas.KasDitolak):
+            kas.acc(s.id, setuju=True, oleh="Daniel")                    # belum bisa ACC sebelum dihitung
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get("/master/kas/"), "ditutup otomatis")
+        r = self.client.get(f"/master/kas/{s.id}/")
+        self.assertContains(r, "Simpan hitungan"); self.assertNotContains(r, "menunggu ACC")
+        self.client.post(f"/master/kas/{s.id}/", {"aksi": "isi_hitungan", "diambil": "250.000", "uang_sisa": "295.000"})
+        s.refresh_from_db()
+        self.assertEqual((s.dihitung, s.selisih, s.acc_status, kas.belum_dihitung(s)), (545000, -5000, "menunggu", False))
+        self.assertEqual(kas.modal_saran(self.toko.id), 295000)
+        # Kas berikutnya mulai dari jam 21.00, jadi nota jam 22.00 ikut kas besok.
+        s2 = kas.buka(self.toko.id, modal=295000, cadangan_lengkap=True, oleh="Daniel", dari="master")
+        self.assertEqual(kas.hitung(s2)["tunai_nota"], 40000)
+        self.assertEqual(kas.tutup_otomatis(), [])                       # kas hari ini belum lewat jamnya
+
+    def test_hp_isi_hitungan(self):
+        from master.tests.test_hp import masuk_hp
+        s = kas.buka(self.toko.id, modal=100000, cadangan_lengkap=True, oleh="Daniel", dari="master")
+        KasSesi.objects.filter(pk=s.pk).update(dibuka_waktu=self._jam(2, 8), awal_hitung=self._jam(2, 7))
+        kas.tutup_otomatis()
+        masuk_hp(self.client, self.admin)
+        self.assertContains(self.client.get("/hp/kas/"), "ditutup otomatis")
+        self.assertContains(self.client.get(f"/hp/kas/{s.id}/"), "Simpan hitungan")
+        r = self.client.post(f"/hp/kas/{s.id}/", {"aksi": "isi_hitungan", "diambil": 0, "uang_sisa": 100000},
+                             content_type="application/json")
+        self.assertTrue(r.json()["ok"], r.json())
+        s.refresh_from_db()
+        self.assertEqual((s.selisih, s.acc_status), (0, "menunggu"))
+        r = self.client.post(f"/hp/kas/{s.id}/", {"aksi": "isi_hitungan", "uang_sisa": 1}, content_type="application/json")
+        self.assertFalse(r.json()["ok"])                                  # tidak bisa diisi dua kali
+
+
 class KasTampilTabletTest(_KasDasar):
     """Toko yang kasnya dipegang pemilik: tablet tidak menerima angka modal/sisa/tambah modal (12 Nov 2026)."""
 

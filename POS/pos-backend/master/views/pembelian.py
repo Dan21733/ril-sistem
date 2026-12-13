@@ -89,6 +89,7 @@ def _baris_editor(po):
             "harga": _rp_koma(b.harga_tepat * k) if b.harga_tepat is not None else rp(harga_qty(b.harga, b)),
             "jual": rp(harga_qty(h.get("jual"), b)),
             "floor": rp(harga_qty(h.get("floor"), b)), "kunci": bool(h.get("kunci")),
+            "lama": svc.ket_beli_terakhir(b.varian, k, kecuali=po) if b.varian_id else "",
         })
     return hasil
 
@@ -332,6 +333,7 @@ def cari_barang(request):
             # Barang per meter/kg: stok & harga beli per satuan (isian PO juga per satuan).
             "stok": b["in_stock"] if k <= 1 else format_jumlah(b["in_stock"] or 0, sat, k),
             "harga": hb if (hb is None or k <= 1) else hb * k, "satuan": sat if k > 1 else "", "t": b["t"],
+            "lama": svc.ket_beli_terakhir(v, k),
             "jual": b["max_price"] if (b["max_price"] is None or k <= 1) else b["max_price"] * k,
             "floor": b["min_price"] if (b["min_price"] is None or k <= 1) else b["min_price"] * k,
             "kunci": titipan.floor_dikunci(v),

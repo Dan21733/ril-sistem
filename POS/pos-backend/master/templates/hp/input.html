@@ -89,7 +89,7 @@ function gambar(){
     el.innerHTML = `<div class="utama"><div class="nama" style="white-space:normal"></div><div class="sub"></div></div><button type="button" class="hapus" aria-label="Hapus">⊖</button>
       <div class="angka-baris"><label>Jumlah<input inputmode="decimal" data-k="jumlah"></label><label>Harga beli<input inputmode="numeric" data-k="harga"></label><div class="sub-total"></div></div>`;
     el.querySelector('.nama').textContent = b.nama + (b.varian ? ' / ' + b.varian : '');
-    el.querySelector('.sub').textContent = 'stok ' + ribuan(b.stok ?? 0) + (b.harga_lama ? ' · terakhir ' + rp(b.harga_lama) : '');
+    el.querySelector('.sub').textContent = 'stok ' + ribuan(b.stok ?? 0) + (b.lama ? ' · ' + b.lama : b.harga_lama ? ' · terakhir ' + rp(b.harga_lama) : '');
     el.querySelector('[data-k=jumlah]').value = b.jumlah ?? '';
     el.querySelector('[data-k=harga]').value = b.harga != null ? ribuan(b.harga) : '';
     el.querySelector('.sub-total').textContent = rp((b.jumlah || 0) * (b.harga || 0));
@@ -122,7 +122,7 @@ cari.addEventListener('input', () => {
       el.onclick = () => {
         const ada = baris.find(b => b.id === h.id);
         if (ada) ada.jumlah = (ada.jumlah || 0) + 1;
-        else baris.push({id: h.id, nama: h.nama, varian: h.varian, stok: h.stok, harga: hargaCari ?? h.harga ?? null, harga_lama: h.harga ?? null, jumlah: 1});
+        else baris.push({id: h.id, nama: h.nama, varian: h.varian, stok: h.stok, harga: hargaCari ?? h.harga ?? null, harga_lama: h.harga ?? null, lama: h.lama || '', jumlah: 1});
         cari.value = ''; hasil.hidden = true; gambar(); kabar((ada ? 'Jumlah ditambah: ' : 'Ditambahkan: ') + h.nama);
       };
       hasil.appendChild(el);

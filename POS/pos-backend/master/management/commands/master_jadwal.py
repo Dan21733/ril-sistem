@@ -26,6 +26,12 @@ def satu_putaran():
         import logging
         logging.getLogger(__name__).exception("Sinkron piutang kasir gagal")
     try:
+        from master.layanan import kas
+        kas.tutup_otomatis()
+    except Exception:  # kas tidak boleh menghentikan pekerjaan lain
+        import logging
+        logging.getLogger(__name__).exception("Tutup kas otomatis gagal")
+    try:
         from master.layanan import push
         push.kirim_baru()
     except Exception:  # notifikasi tidak boleh menghentikan pekerjaan lain

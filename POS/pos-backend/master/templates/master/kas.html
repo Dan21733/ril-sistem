@@ -8,6 +8,10 @@
 <p class="sub">{% if k.tablet_kas %}Kas dibuka &amp; ditutup dari tablet: {% for t in k.tablet_kas %}<b>{{ t.nama }}</b>{% if not forloop.last %}, {% endif %}{% endfor %}. Pemilik tetap bisa membuka/menutup dari sini.{% else %}Belum ada tablet yang boleh buka &amp; tutup kas, jadi kas dibuka dan ditutup pemilik dari sini atau HP.{% endif %}
   Atur di <a href="{% url 'master:tablet' %}">Perangkat &gt; Tablet</a>.</p>
 
+{% for s in k.belum_dihitung %}
+<div class="pesan warning">Kas {{ s.dibuka_waktu|date:"D, d M" }} <b>ditutup otomatis</b> jam {{ s.ditutup_waktu|date:"H:i" }} (lupa ditutup) · uang yang dihitung belum diisi
+  · <a href="{% url 'master:kas_detail' s.id %}">Isi hitungan</a></div>
+{% endfor %}
 {% for s in k.menunggu_acc %}
 <div class="pesan warning">Tutup kas {{ s.ditutup_waktu|date:"d M H:i" }} oleh {{ s.ditutup_oleh }} menunggu ACC · selisih <b>{{ s.selisih|ribuan }}</b>
   · <a href="{% url 'master:kas_detail' s.id %}">Periksa</a></div>
@@ -97,9 +101,9 @@
   <td>{% if s.ditutup_waktu %}{{ s.ditutup_waktu|date:"d M H:i" }} <span class="kecil redup">{{ s.ditutup_oleh }}</span>{% else %}<span class="label baik">masih buka</span>{% endif %}</td>
   <td class="angka">{{ s.modal_awal|ribuan }}</td>
   <td class="angka">{% if s.status == 'ditutup' %}{{ s.seharusnya|ribuan }}{% endif %}</td>
-  <td class="angka">{% if s.status == 'ditutup' %}{{ s.dihitung|ribuan }}{% endif %}</td>
-  <td class="angka" {% if s.status == 'ditutup' and s.selisih %}style="color:var(--bahaya);font-weight:600"{% endif %}>{% if s.status == 'ditutup' %}{{ s.selisih|ribuan }}{% endif %}</td>
-  <td>{% if s.acc_status == 'menunggu' %}<span class="label">menunggu</span>{% elif s.acc_status == 'diterima' %}<span class="label baik">diterima</span>{% elif s.acc_status == 'ditolak' %}<span class="label bahaya">ditolak</span>{% endif %}</td></tr>
+  <td class="angka">{% if s.status == 'ditutup' and not s.rincian.belum_dihitung %}{{ s.dihitung|ribuan }}{% endif %}</td>
+  <td class="angka" {% if s.status == 'ditutup' and s.selisih %}style="color:var(--bahaya);font-weight:600"{% endif %}>{% if s.status == 'ditutup' and not s.rincian.belum_dihitung %}{{ s.selisih|ribuan }}{% endif %}</td>
+  <td>{% if s.rincian.belum_dihitung %}<span class="label bahaya">belum dihitung</span>{% elif s.acc_status == 'menunggu' %}<span class="label">menunggu</span>{% elif s.acc_status == 'diterima' %}<span class="label baik">diterima</span>{% elif s.acc_status == 'ditolak' %}<span class="label bahaya">ditolak</span>{% endif %}</td></tr>
 {% empty %}<tr><td colspan="7" class="redup">Belum pernah buka kas.</td></tr>{% endfor %}</table></div>
 {% endif %}
 {% endblock %}

@@ -6,7 +6,24 @@
 <p class="sub">Dibuka {{ s.dibuka_waktu|date:"H:i" }} oleh {{ s.dibuka_oleh }}{% if s.dibuka_dari %} ({{ s.dibuka_dari }}){% endif %}
   {% if s.ditutup_waktu %}· ditutup {{ s.ditutup_waktu|date:"d M H:i" }} oleh {{ s.ditutup_oleh }}{% if s.ditutup_dari %} ({{ s.ditutup_dari }}){% endif %}{% else %}· masih buka{% endif %}</p>
 
-{% if s.acc_status == 'menunggu' %}
+{% if belum_dihitung %}
+<div class="pesan warning"><b>Ditutup otomatis jam {{ s.ditutup_waktu|date:"H:i" }}</b> karena lupa ditutup. Isi uang yang dihitung malam itu (mis. dari riwayat kalkulator); setelah itu baru bisa di-ACC. Penjualan sesudah jam {{ s.ditutup_waktu|date:"H:i" }} masuk kas berikutnya.
+  <form method="post" class="baris" style="margin-top:10px;align-items:end" id="form-hitungan">{% csrf_token %}<input type="hidden" name="aksi" value="isi_hitungan">
+    <div style="width:170px"><label>Uang diambil</label><input type="text" name="diambil" inputmode="numeric" placeholder="0"></div>
+    <div style="width:170px"><label>Uang sisa di laci</label><input type="text" name="uang_sisa" inputmode="numeric" placeholder="0" required></div>
+    <div style="flex:1;min-width:180px"><label>Catatan</label><input type="text" name="catatan" maxlength="300" placeholder="opsional"></div>
+    <button class="tombol utama" type="submit">Simpan hitungan</button>
+    <span class="kecil" id="hitungan-ket" style="flex-basis:100%"></span></form></div>
+<script>
+(() => {
+  const f = document.getElementById('form-hitungan'), ket = document.getElementById('hitungan-ket'), SEHARUSNYA = {{ hitung.seharusnya|default:0 }};
+  f.addEventListener('input', () => {
+    const a = +String(f.diambil.value).replace(/\D/g, '') || 0, s = +String(f.uang_sisa.value).replace(/\D/g, '') || 0, beda = a + s - SEHARUSNYA;
+    ket.textContent = 'Total ' + ribuan(a + s) + ' · seharusnya ' + ribuan(SEHARUSNYA) + ' · ' + (beda === 0 ? 'cocok' : (beda < 0 ? 'kurang ' : 'lebih ') + ribuan(Math.abs(beda)));
+  });
+})();
+</script>
+{% elif s.acc_status == 'menunggu' %}
 <div class="pesan warning">Tutup kas menunggu ACC.
   <form method="post" class="baris" style="margin-top:10px;align-items:end">{% csrf_token %}
     <div style="flex:1;min-width:200px"><label>Catatan (wajib kalau menolak)</label><input type="text" name="catatan" maxlength="300"></div>
@@ -20,7 +37,7 @@
 
 <div class="kisi">
   <div class="kartu"><div class="redup kecil">Seharusnya di laci</div><div style="font-size:24px;font-weight:600">{{ hitung.seharusnya|ribuan }}</div></div>
-  {% if s.status == 'ditutup' %}
+  {% if s.status == 'ditutup' and not belum_dihitung %}
   <div class="kartu"><div class="redup kecil">Dihitung</div><div style="font-size:24px;font-weight:600">{{ s.dihitung|ribuan }}</div>
     <div class="kecil redup">diambil {{ s.diambil|ribuan }} + sisa {{ s.uang_sisa|ribuan }}</div></div>
   <div class="kartu" {% if s.selisih %}style="border-color:var(--bahaya)"{% endif %}><div class="redup kecil">Selisih</div>

@@ -6,6 +6,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.http import QueryDict
 from django.test import override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from pos.models import Item
 
@@ -377,6 +378,19 @@ class PembelianTest(Dasar):
                              {"aksi": "simpan_pesanan", **data, "baris_json": json.dumps(baris * 2)})
         self.assertContains(r, "ada dua kali")
         self.assertEqual(po.baris.count(), 1)
+
+    def test_patokan_harga_beli_terakhir_di_editor(self):
+        """13 Des 2026: isian harga beli menampilkan harga beli terakhir (+ tanggal, supplier) sebagai patokan."""
+        from master.layanan import pembelian as svc
+        self.client.force_login(self.admin)
+        cari = lambda: {h["varian"]: h for h in self.client.get(reverse("master:pembelian_cari") + "?q=palu").json()["hasil"]}
+        self.assertEqual(cari()["Kecil"]["lama"], "terakhir 800 · modal di kasir")     # belum pernah beli
+        po = self._datang(self._po(), tanggal_faktur="2026-10-02")
+        svc.acc(self.admin, po)
+        self.assertEqual(cari()["Kecil"]["lama"], "terakhir 1.110 · 2 Okt 26 · PT Sumber")
+        baru = self._po(baris=(("Palu", "Kecil", 5, 1300),))
+        r = self.client.get(reverse("master:pembelian_detail", args=[baru.id]))
+        self.assertContains(r, "terakhir 1.110 \\u00b7 2 Okt 26 \\u00b7 PT Sumber")      # di json_script
 
     def test_alur_lewat_layar_dan_hak(self):
         from master.models import Pembelian
@@ -769,6 +783,31 @@ class NotaSupplierTest(Dasar):
         po = svc.buat(self.admin, supplier_id=self.supplier.id, tanggal_pesan="2026-10-01")
         svc.tambah_baris(po, varian_id=self.info("Palu", "Kecil").id, jumlah=3, harga=harga)
         return po
+
+    def test_urutkan_nota_dan_supplier_di_hp(self):
+        """13 Des 2026: urutan Tanggal nota / Terakhir diinput / Jatuh tempo di HP."""
+        from datetime import timedelta
+        from master.layanan import faktur
+        from master.layanan import supplier as svc_sup
+        from master.models import FakturManual, Supplier
+        from master.tests.test_hp import masuk_hp
+        lama = faktur.buat(self.admin, self._data(nomor_faktur="LAMA", tanggal_faktur="2026-11-01", jatuh_tempo="2026-12-30"))
+        baru = faktur.buat(self.admin, self._data(nomor_faktur="BARU", tanggal_faktur="2026-09-01", jatuh_tempo="2026-12-20"))
+        FakturManual.objects.filter(pk=lama.pk).update(dibuat_waktu=timezone.now() - timedelta(days=3))
+        semua = svc_sup.nota(supplier=self.supplier)
+        urut = lambda u: [x["nomor"] for x in svc_sup.urutkan(svc_sup.saring_status(semua, ""), u)]
+        self.assertEqual(urut("tanggal"), ["LAMA", "BARU"])          # tanggal nota terbaru dulu
+        self.assertEqual(urut("input"), ["BARU", "LAMA"])            # yang terakhir dicatat dulu
+        self.assertEqual(urut("tempo"), ["BARU", "LAMA"])            # jatuh tempo terdekat dulu
+        lain = Supplier.objects.create(nama="CV Kemarin")
+        faktur.buat(self.admin, self._data(supplier="CV Kemarin", nomor_faktur="K1", jatuh_tempo="2026-12-15"))
+        masuk_hp(self.client, self.admin)
+        r = self.client.get(reverse("hp:supplier") + "?urut=tempo")
+        self.assertEqual([s.nama for s in r.context["daftar"]][:2], ["CV Kemarin", "PT Sumber"])
+        self.assertContains(r, "tempo 15 Des")
+        r = self.client.get(reverse("hp:supplier_nota", args=[self.supplier.id]) + "?urut=input&status=belum_bayar")
+        self.assertEqual([x["nomor"] for x in r.context["daftar"]], ["BARU", "LAMA"])
+        self.assertContains(r, "diinput ")
 
     def test_daftar_gabungan_dan_status(self):
         from master.layanan import faktur

@@ -353,6 +353,79 @@ def tutup(sesi_id, *, uang_sisa, oleh, dari, diambil=None, ambil_100=0, ambil_50
     return s
 
 
+# ---------------------------------------------------------------------------
+# Tutup kas otomatis (13 Des 2026): kas yang lupa ditutup ditutup sendiri malam itu;
+# uang yang dihitung boleh diisi besok paginya.
+# ---------------------------------------------------------------------------
+
+JAM_TUTUP_OTOMATIS = datetime.time(21, 0)
+
+
+def batas_otomatis(dibuka):
+    """Jam tutup otomatis pertama sesudah kas dibuka (jam 21.00 hari itu, atau besok kalau dibuka lewat 21.00)."""
+    lokal = timezone.localtime(dibuka)
+    batas = timezone.make_aware(datetime.datetime.combine(lokal.date(), JAM_TUTUP_OTOMATIS))
+    return batas if lokal < batas else batas + datetime.timedelta(days=1)
+
+
+def belum_dihitung(sesi):
+    return bool(sesi.status == "ditutup" and (sesi.rincian or {}).get("belum_dihitung"))
+
+
+def tutup_otomatis(sekarang=None):
+    """Tutup semua kas yang masih buka padahal jam tutup otomatisnya sudah lewat. Dijalankan penjadwal.
+
+    Jam tutupnya = batas itu, bukan jam penjadwal jalan: kalau server mati semalam, kas tetap ditutup
+    jam 21.00 kemarin dan penjualan pagi ini masuk kas berikutnya. Uang belum dihitung: selisih belum
+    ada dan ACC menunggu sampai pemilik mengisi hitungannya (`isi_hitungan`).
+    """
+    sekarang = sekarang or timezone.now()
+    hasil = []
+    for sid in KasSesi.objects.filter(status="buka").values_list("pk", flat=True):
+        with transaction.atomic():
+            s = KasSesi.objects.select_for_update().filter(pk=sid, status="buka").first()
+            if s is None:
+                continue
+            batas = batas_otomatis(s.dibuka_waktu)
+            if batas > sekarang:
+                continue
+            s.ditutup_waktu = batas
+            s.ditutup_oleh, s.ditutup_dari = "otomatis", "otomatis"
+            s.rincian = hitung(s)
+            s.rincian.update({"otomatis": True, "belum_dihitung": True})
+            s.seharusnya = s.rincian["seharusnya"]
+            s.ambil_100 = s.ambil_50 = s.diambil_uang = s.uang_sisa = 0
+            s.selisih = 0
+            s.status = "ditutup"
+            s.acc_status = ""
+            s.save()
+            hasil.append(s)
+    return hasil
+
+
+def isi_hitungan(sesi_id, *, uang_sisa, oleh, dari, diambil=None, catatan=""):
+    """Uang yang dihitung untuk kas yang ditutup otomatis (diisi belakangan, mis. dari riwayat kalkulator).
+
+    Angka seharusnya tetap yang dibekukan saat tutup otomatis. Setelah diisi, tutup kas menunggu ACC.
+    """
+    with transaction.atomic():
+        s = KasSesi.objects.select_for_update().filter(pk=_uuid(sesi_id)).first()
+        if s is None or not belum_dihitung(s):
+            raise KasDitolak("Kas ini tidak sedang menunggu hitungan.")
+        if uang_sisa in (None, ""):
+            raise KasDitolak("Isi uang yang ditinggal di laci (boleh 0).")
+        s.diambil_uang = _int(diambil, "Uang diambil")
+        s.uang_sisa = _int(uang_sisa, "Uang sisa")
+        s.selisih = s.dihitung - s.seharusnya
+        s.rincian = {**(s.rincian or {}), "belum_dihitung": False,
+                     "diisi_oleh": oleh[:150], "diisi_waktu": timezone.now().isoformat()}
+        if catatan:
+            s.catatan_tutup = str(catatan)[:300]
+        s.acc_status = "menunggu"
+        s.save()
+    return s
+
+
 def cek_laci(sesi_id, *, dihitung, oleh, dari, catatan=""):
     """Simpan hasil hitung laci saat ini (pencocokan kas, 27 Nov 2026). Tidak mengubah sesi."""
     s = KasSesi.objects.filter(pk=_uuid(sesi_id)).first()

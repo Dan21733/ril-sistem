@@ -123,7 +123,7 @@ def nota(*, supplier=None, saring=None, cari=""):
             "tanggal": p.tanggal_faktur or p.tanggal_terima or p.tanggal_pesan, "supplier": p.supplier,
             "status": st, "label": label[st], "total": total, "sisa": max(sisa, 0), "jatuh_tempo": p.jatuh_tempo,
             "terlambat": bool(st == "belum_bayar" and p.jatuh_tempo and p.jatuh_tempo < hari_ini),
-            "foto": foto_po.get(p.pk, 0), "perkiraan": st in ("dipesan", "datang"),
+            "foto": foto_po.get(p.pk, 0), "perkiraan": st in ("dipesan", "datang"), "dibuat": p.dibuat_waktu,
             "tt": p.tt if p.tt_id and p.tt.status != "batal" else None,
             "bisa_tt": st == "belum_bayar" and not (p.tt_id and p.tt.status == "belum"),
         })
@@ -134,7 +134,7 @@ def nota(*, supplier=None, saring=None, cari=""):
             "tanggal": f.tanggal_faktur, "supplier": f.supplier, "status": st, "label": label[st],
             "total": f.total, "sisa": max(f.sisa, 0), "jatuh_tempo": f.jatuh_tempo,
             "terlambat": bool(st == "belum_bayar" and f.jatuh_tempo and f.jatuh_tempo < hari_ini),
-            "foto": foto_fk.get(f.pk, 0), "perkiraan": False,
+            "foto": foto_fk.get(f.pk, 0), "perkiraan": False, "dibuat": f.dibuat_waktu,
             "tt": f.tt if f.tt_id and f.tt.status != "batal" else None,
             "bisa_tt": st == "belum_bayar" and not (f.tt_id and f.tt.status == "belum"),
         })
@@ -158,6 +158,23 @@ def ringkas(daftar):
     hutang = sum(x["sisa"] for x in daftar if x["status"] == "belum_bayar")
     return {"n": n, "semua": len(daftar) - n["batal"], "hutang": hutang,
             "terlambat": sum(1 for x in daftar if x["terlambat"])}
+
+
+URUT_NOTA = [("tanggal", "Tanggal nota"), ("input", "Terakhir diinput"), ("tempo", "Jatuh tempo")]
+
+
+def urutkan(daftar, urut):
+    """Urutan daftar nota (13 Des 2026). tanggal = tanggal nota terbaru (bawaan); input = yang terakhir dicatat
+    dulu; tempo = belum bayar dengan jatuh tempo terdekat dulu (yang lewat tempo paling atas), sisanya per tanggal."""
+    from datetime import date
+    if urut == "input":
+        return sorted(daftar, key=lambda x: (x["dibuat"].timestamp() if x.get("dibuat") else 0, x["id"]), reverse=True)
+    if urut == "tempo":
+        ada = sorted([x for x in daftar if x["status"] == "belum_bayar" and x["jatuh_tempo"]],
+                     key=lambda x: (x["jatuh_tempo"], x["tanggal"] or date.min, x["id"]))
+        tanpa = [x for x in daftar if not (x["status"] == "belum_bayar" and x["jatuh_tempo"])]
+        return ada + tanpa
+    return daftar
 
 
 def saring_status(daftar, status):

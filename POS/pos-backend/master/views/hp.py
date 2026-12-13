@@ -1074,8 +1074,26 @@ def supplier(request):
     for s in Supplier.objects.filter(aktif=True):
         s.info = per.get(s.pk, {"hutang": 0, "belum": 0, "dipesan": 0, "terakhir": None})
         daftar.append(s)
-    daftar.sort(key=lambda s: (-s.info["hutang"], -(s.info["terakhir"].toordinal() if s.info["terakhir"] else 0), s.nama.lower()))
-    return _tampil(request, "hp/supplier.html", {"tab": "", "daftar": daftar, "ringkas": svc_sup.ringkas(semua)})
+    # Urutan (13 Des 2026): hutang terbesar (bawaan), nota terakhir diinput, atau jatuh tempo terdekat.
+    for x in semua:
+        r = per.get(x["supplier"].pk)
+        if r is None:
+            continue
+        if x.get("dibuat") and (r.get("diinput") is None or x["dibuat"] > r["diinput"]):
+            r["diinput"] = x["dibuat"]
+        if x["status"] == "belum_bayar" and x["jatuh_tempo"] and (r.get("tempo") is None or x["jatuh_tempo"] < r["tempo"]):
+            r["tempo"] = x["jatuh_tempo"]
+    urut = request.GET.get("urut") if request.GET.get("urut") in ("input", "tempo") else "hutang"
+    if urut == "input":
+        daftar.sort(key=lambda s: (-(s.info["diinput"].timestamp() if s.info.get("diinput") else 0), s.nama.lower()))
+    elif urut == "tempo":
+        daftar.sort(key=lambda s: (s.info.get("tempo") is None, s.info.get("tempo") or timezone.localdate(), s.nama.lower()))
+    else:
+        daftar.sort(key=lambda s: (-s.info["hutang"], -(s.info["terakhir"].toordinal() if s.info["terakhir"] else 0), s.nama.lower()))
+    return _tampil(request, "hp/supplier.html", {"tab": "", "daftar": daftar, "ringkas": svc_sup.ringkas(semua),
+                                                 "urut": urut, "hari_ini": timezone.localdate(),
+                                                 "pilihan_urut": [("hutang", "Hutang terbesar"), ("input", "Terakhir diinput"),
+                                                                  ("tempo", "Jatuh tempo")]})
 
 
 @perlu_hp("pembelian")
@@ -1086,12 +1104,14 @@ def supplier_nota(request, supplier_id=None):
     cari = request.GET.get("q") or ""
     semua = svc_sup.nota(supplier=sup, saring=_saring_hp(request), cari=cari)
     status = request.GET.get("status") or ""
-    daftar = svc_sup.saring_status(semua, status)
+    urut = request.GET.get("urut") if request.GET.get("urut") in dict(svc_sup.URUT_NOTA) else "tanggal"
+    daftar = svc_sup.urutkan(svc_sup.saring_status(semua, status), urut)
     from master.layanan import tt as svc_tt
     return _tampil(request, "hp/supplier_nota.html", {
         "tt_buka": svc_tt.terbuka(sup, saring=_saring_hp(request)), "hari_ini": timezone.localdate(),
         "tab": "", "sup": sup, "daftar": daftar[:200], "lebih": max(len(daftar) - 200, 0), "cari": cari,
-        "status": status, "ringkas": svc_sup.ringkas(semua), "pilihan_status": svc_sup.STATUS_NOTA})
+        "status": status, "ringkas": svc_sup.ringkas(semua), "pilihan_status": svc_sup.STATUS_NOTA,
+        "urut": urut, "pilihan_urut": svc_sup.URUT_NOTA})
 
 
 @perlu_hp("pembelian")
@@ -1314,6 +1334,9 @@ def kas_detail(request, sesi_id):
     if request.method == "POST":
         b = _json_badan(request)
         try:
+            if b.get("aksi") == "isi_hitungan":
+                s = svc.isi_hitungan(request.user, sesi_id, b, dari="hp")
+                return _jawab(pesan="Hitungan disimpan. Selisih " + svc.rp(s.selisih) + ".")
             svc.acc(request.user, sesi_id, b.get("aksi") == "terima", b.get("catatan") or "")
         except Tolak as e:
             return _jawab(False, str(e), 400)

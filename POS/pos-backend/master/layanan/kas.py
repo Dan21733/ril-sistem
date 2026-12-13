@@ -80,6 +80,8 @@ def ringkas(toko):
         "menunggu_acc": list(KasSesi.objects.filter(toko_id=toko.pk, status="ditutup", acc_status="menunggu")
                              .order_by("-ditutup_waktu")),
         "terakhir": inti.sesi_tutup_terakhir(toko.pk),
+        "belum_dihitung": [x for x in KasSesi.objects.filter(toko_id=toko.pk, status="ditutup", acc_status="")
+                           .order_by("-ditutup_waktu")[:10] if inti.belum_dihitung(x)],
     }
     hasil["tutup_hari_ini"] = bool(s is None and hasil["terakhir"] and
                                    timezone.localdate(hasil["terakhir"].ditutup_waktu) == timezone.localdate())
@@ -112,6 +114,23 @@ def tutup(pengguna, sesi_id, data, dari="master"):
                   catatan=data.get("catatan") or "",
                   oleh=nama(pengguna), dari=dari, paksa=bool(data.get("paksa")))
     layanan.catat(pengguna, aksi="ubah", objek="kas", kolom="tutup kas",
+                  baru=f"dihitung {rp(s.dihitung)}, seharusnya {rp(s.seharusnya)}, selisih {rp(s.selisih)}")
+    return s
+
+
+def tutup_otomatis():
+    """Untuk penjadwal: kas yang lupa ditutup ditutup jam 21.00 (13 Des 2026)."""
+    tutup = inti.tutup_otomatis()
+    for s in tutup:
+        layanan.catat(None, aksi="ubah", objek="kas", kolom="tutup kas otomatis",
+                      baru=f"ditutup otomatis {timezone.localtime(s.ditutup_waktu):%d %b %H.%M}, seharusnya {rp(s.seharusnya)}")
+    return tutup
+
+
+def isi_hitungan(pengguna, sesi_id, data, dari="master"):
+    s = _jalankan(inti.isi_hitungan, sesi_id, diambil=data.get("diambil"), uang_sisa=data.get("uang_sisa"),
+                  catatan=data.get("catatan") or "", oleh=nama(pengguna), dari=dari)
+    layanan.catat(pengguna, aksi="ubah", objek="kas", kolom="hitungan tutup otomatis",
                   baru=f"dihitung {rp(s.dihitung)}, seharusnya {rp(s.seharusnya)}, selisih {rp(s.selisih)}")
     return s
 
@@ -166,6 +185,7 @@ def detail(sesi_id):
     r = s.rincian if s.status == "ditutup" and s.rincian else inti.hitung(s)
     sekarang = inti.hitung(s) if s.status == "ditutup" else r
     return {"s": s, "hitung": r, "rincian": rincian_baris(r), "gerak": inti.gerak_sesi(s), "cek": inti.daftar_cek(s),
+            "belum_dihitung": inti.belum_dihitung(s), "otomatis": bool((s.rincian or {}).get("otomatis")),
             # Nota yang masuk telat sesudah tutup (seharusnya jarang: tutup ditahan selama ada antrean).
             "berubah": s.status == "ditutup" and sekarang["seharusnya"] != r["seharusnya"],
             "sekarang": sekarang}

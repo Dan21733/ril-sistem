@@ -295,6 +295,41 @@ def _nomor_baru(tanggal):
     return f"{awalan}{urut:04d}"
 
 
+def beli_terakhir(info, kecuali=None):
+    """Patokan harga beli (13 Des 2026): {"harga", "tanggal", "supplier"} dari PO diterima terakhir untuk barang ini.
+
+    Tanpa pembelian sama sekali: modal di kasir (tanpa tanggal/supplier). `kecuali` = PO yang sedang diisi.
+    """
+    qs = PembelianBaris.objects.filter(varian=info, pembelian__status="diterima").select_related("pembelian__supplier")
+    if kecuali is not None:
+        qs = qs.exclude(pembelian=kecuali)
+    b = qs.order_by("-pembelian__acc_waktu", "-id").first()
+    if b:
+        p = b.pembelian
+        return {"harga": b.harga, "tanggal": p.tanggal_faktur or p.tanggal_terima or p.tanggal_pesan, "supplier": p.supplier.nama}
+    modal = Item.objects.filter(item_name=info.item_name, variant=info.variant).values_list("cost_amount", flat=True).first()
+    return {"harga": modal, "tanggal": None, "supplier": ""} if modal else None
+
+
+def ket_beli_terakhir(info, k=1, kecuali=None):
+    """Teks kecil di bawah isian harga beli: "terakhir 12.500 · 3 Des · PT Maju" (per satuan isian)."""
+    t = beli_terakhir(info, kecuali=kecuali)
+    if not t or not t["harga"]:
+        return ""
+    harga = t["harga"] * (k if k > 1 else 1)
+    bagian = ["terakhir " + f"{harga:,}".replace(",", ".")]
+    if t["tanggal"]:
+        bagian.append(f"{t['tanggal'].day} {BULAN_PENDEK[t['tanggal'].month - 1]} {t['tanggal']:%y}")
+    if t["supplier"]:
+        bagian.append(t["supplier"])
+    elif not t["tanggal"]:
+        bagian.append("modal di kasir")
+    return " · ".join(bagian)
+
+
+BULAN_PENDEK = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"]
+
+
 def harga_beli_terakhir(info):
     b = (PembelianBaris.objects.filter(varian=info, pembelian__status="diterima")
          .order_by("-pembelian__acc_waktu").first())

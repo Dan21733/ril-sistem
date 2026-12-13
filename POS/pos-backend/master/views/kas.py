@@ -49,6 +49,10 @@ def detail(request, sesi_id):
         raise Http404
     if request.method == "POST":
         try:
+            if request.POST.get("aksi") == "isi_hitungan":
+                s = svc.isi_hitungan(request.user, sesi_id, request.POST)
+                messages.success(request, "Hitungan disimpan. Selisih " + svc.rp(s.selisih) + ".")
+                return redirect("master:kas_detail", sesi_id=sesi_id)
             svc.acc(request.user, sesi_id, request.POST.get("aksi") == "terima", request.POST.get("catatan") or "")
             messages.success(request, "Tutup kas diterima." if request.POST.get("aksi") == "terima" else "Tutup kas ditolak.")
         except Tolak as tolak:
