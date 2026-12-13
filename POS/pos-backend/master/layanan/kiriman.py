@@ -101,7 +101,7 @@ def _isi_kepala(kiriman, data):
     if "pengirim" in data:
         from master.layanan.pembelian import baca_pengirim
         kiriman.pengirim = baca_pengirim(data.get("pengirim"))
-        if kiriman.pengirim == "supplier" and kiriman.pk and kiriman.faktur.values("supplier").distinct().count() > 1:
+        if kiriman.pengirim == "supplier" and kiriman.pk and kiriman.faktur.order_by().values("supplier").distinct().count() > 1:
             raise Tolak("Surat jalan ini berisi faktur dari beberapa supplier, jadi tidak bisa \"diantar supplier\". "
                         "Pilih ekspedisi atau sopir panggilan.")
     if "tanggal" in data:
@@ -152,7 +152,8 @@ def gabung(pengguna, po_ids, data, *, hak):
         raise Tolak("Akun ini tidak boleh mengubah pembelian.")
     ids = {int(i) for i in po_ids if str(i).isdigit()}
     with transaction.atomic():
-        daftar = list(Pembelian.objects.select_for_update().filter(pk__in=ids).select_related("supplier", "kiriman"))
+        # PostgreSQL menolak FOR UPDATE pada sisi LEFT JOIN (kiriman boleh kosong): kunci baris pembeliannya saja.
+        daftar = list(Pembelian.objects.select_for_update(of=("self",)).filter(pk__in=ids).select_related("supplier", "kiriman"))
         if len(daftar) != len(ids) or not daftar:
             raise Tolak("Centang faktur yang mau digabung.")
         if any(p.status == "batal" for p in daftar):
@@ -187,7 +188,7 @@ def gabung(pengguna, po_ids, data, *, hak):
             k.save()
         for p in baru:
             Pembelian.objects.filter(pk=p.pk).update(kiriman=k)
-        if k.pengirim == "supplier" and k.faktur.values("supplier").distinct().count() > 1:
+        if k.pengirim == "supplier" and k.faktur.order_by().values("supplier").distinct().count() > 1:
             raise Tolak("Faktur dari beberapa supplier tidak bisa \"diantar supplier\". Pilih ekspedisi atau sopir panggilan.")
         if k.cara_bagi == "manual":
             k.ongkir = _total_manual(k)
