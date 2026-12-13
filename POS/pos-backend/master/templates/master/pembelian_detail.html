@@ -55,7 +55,7 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
     {% endfor %}
   </table></div>
   <div class="kisi">
-    <div><label>Tanggal barang datang</label><input type="date" name="tanggal_terima" value="{{ hari_ini|date:'Y-m-d' }}" required></div>
+    <div><label>Tanggal barang datang</label><input type="date" name="tanggal_terima" value="{% if po.kiriman.tanggal %}{{ po.kiriman.tanggal|date:'Y-m-d' }}{% else %}{{ hari_ini|date:'Y-m-d' }}{% endif %}" required>{% if po.kiriman.tanggal %}<div class="kecil redup">dari surat jalan</div>{% endif %}</div>
     <div><label>Nomor faktur</label><input type="text" name="nomor_faktur">{% if po.lanjutan_dari and po.lanjutan_dari.nomor_faktur %}<button type="button" class="tombol kecil" style="margin-top:6px" data-faktur-sama data-nomor="{{ po.lanjutan_dari.nomor_faktur }}" data-tanggal="{{ po.lanjutan_dari.tanggal_faktur|date:'Y-m-d' }}" data-tempo="{{ po.lanjutan_dari.jatuh_tempo|date:'Y-m-d' }}" data-ppn="{{ po.lanjutan_dari.mode_ppn }}">Faktur sama: {{ po.lanjutan_dari.nomor_faktur }}</button>{% endif %}</div>
     <div><label>Tanggal faktur</label><input type="date" name="tanggal_faktur"></div>
     <div><label>Jatuh tempo</label><input type="date" name="jatuh_tempo"></div>

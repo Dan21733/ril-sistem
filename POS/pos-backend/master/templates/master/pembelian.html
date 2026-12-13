@@ -44,6 +44,7 @@
     <div data-sj-baru style="min-width:160px"><label>Nomor surat jalan</label><input type="text" name="nomor_surat_jalan" maxlength="60" placeholder="boleh kosong"></div>
     <div data-sj-baru style="min-width:170px"><label>Dikirim oleh</label><select name="pengirim"><option value="">- pilih -</option>{% for k, l in pengirim_pilihan %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
     <div data-sj-baru style="min-width:180px"><label>Nama ekspedisi / sopir</label><input type="text" name="ekspedisi" maxlength="100" list="daftar-ekspedisi" placeholder="boleh kosong"><datalist id="daftar-ekspedisi">{% for n in daftar_ekspedisi %}<option value="{{ n }}">{% endfor %}</datalist></div>
+    <div data-sj-baru style="width:170px"><label title="Kosong = tanggal datang yang sudah tercatat di fakturnya, atau hari ini">Tanggal barang datang</label><input type="date" name="tanggal"></div>
     <div data-sj-baru style="width:150px"><label>Ongkir dibayar sendiri</label><input type="text" name="ongkir" inputmode="numeric" placeholder="0"></div>
     <div data-sj-baru style="width:150px"><label>Ongkos bongkar</label><input type="text" name="bongkar" inputmode="numeric" placeholder="0"></div>
     <div data-sj-baru style="min-width:190px"><label>Dibagi</label><select name="cara_bagi">{% for k, l in cara_bagi_kiriman %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>

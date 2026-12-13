@@ -143,6 +143,9 @@ def _total_manual(kiriman):
 def _samakan_nomor(kiriman):
     """Nomor surat jalan & ekspedisi di tiap faktur ikut kiriman (dipakai tampilan lama dan pencarian)."""
     kiriman.faktur.update(nomor_surat_jalan=kiriman.nomor_surat_jalan, ekspedisi=kiriman.ekspedisi, pengirim=kiriman.pengirim)
+    # Satu surat jalan = satu kali datang: tanggal datang faktur yang belum di-ACC ikut surat jalan.
+    if kiriman.tanggal:
+        kiriman.faktur.filter(status="menunggu").exclude(tanggal_terima=kiriman.tanggal).update(tanggal_terima=kiriman.tanggal)
 
 
 def gabung(pengguna, po_ids, data, *, hak):
@@ -180,10 +183,11 @@ def gabung(pengguna, po_ids, data, *, hak):
             k.pengirim = next((p.pengirim for p in daftar if p.pengirim), "")
             if k.pengirim == "supplier" and len({p.supplier_id for p in daftar}) > 1:
                 k.pengirim = ""
-            k.tanggal = next((p.tanggal_terima for p in daftar if p.tanggal_terima), None)
+            from django.utils import timezone
+            k.tanggal = next((p.tanggal_terima for p in daftar if p.tanggal_terima), None) or timezone.localdate()
             # Isian kosong di panel gabung tidak menimpa yang sudah tercatat di fakturnya.
             isian = {a: b for a, b in (data.items() if hasattr(data, "items") else [])
-                     if not (a in ("nomor_surat_jalan", "ekspedisi", "pengirim") and not b)}
+                     if not (a in ("nomor_surat_jalan", "ekspedisi", "pengirim", "tanggal") and not b)}
             _isi_kepala(k, isian)
             k.save()
         for p in baru:

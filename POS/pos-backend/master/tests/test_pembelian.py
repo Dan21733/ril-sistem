@@ -1072,3 +1072,16 @@ class SuratJalanTest(Dasar):
         self.assertContains(self.client.get(reverse("master:pembelian")), "Ekspedisi JNE")
         with self.assertRaises(Tolak):
             self._datang(self._po(self.sup_a, [("Palu", "Kecil", 1, 3000)]), pengirim="kapal")
+
+    def test_tanggal_datang_dari_surat_jalan(self):
+        """13 Des 2026: surat jalan = barang sudah sampai; tanggal datang faktur di dalamnya ikut surat jalan."""
+        from datetime import date
+        from master.layanan import kiriman
+        from master.akun.akses import SEMUA_HAK
+        a = self._po(self.sup_a, [("Palu", "Kecil", 10, 3000)])                       # masih dipesan
+        b = self._datang(self._po(self.sup_b, [("Palu", "Besar", 10, 6000)]))         # datang 12 Des
+        k = kiriman.gabung(self.admin, [a.id, b.id], {"tanggal": "2026-12-11"}, hak=set(SEMUA_HAK))
+        b.refresh_from_db()
+        self.assertEqual((k.tanggal, b.tanggal_terima), (date(2026, 12, 11), date(2026, 12, 11)))
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("master:pembelian_detail", args=[a.id])), 'value="2026-12-11"')
