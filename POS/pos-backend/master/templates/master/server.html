@@ -1,0 +1,76 @@
+{% extends "master/base.html" %}{% load master_tags %}
+{% block judul %}Performa server{% endblock %}
+{% block isi %}
+<div class="baris" style="justify-content:space-between;align-items:start;flex-wrap:wrap;gap:8px">
+  <div><h2>Performa server</h2><p class="sub">Beban server rumah dan kecepatan aplikasi. Angka di kotak atas hanya dihitung selama halaman ini dibuka.</p></div>
+  <div class="baris" style="gap:6px"><a class="tombol{% if jam == 24 %} utama{% endif %}" href="?">24 jam</a><a class="tombol{% if jam == 168 %} utama{% endif %}" href="?rentang=7">7 hari</a></div>
+</div>
+{% if not aktif %}<div class="pesan error">Catatan performa sedang mati (RIL_PERFORMA bukan 1). Riwayat di bawah tidak bertambah.</div>{% endif %}
+
+<div class="kartu" id="langsung">
+  <div class="baris" style="justify-content:space-between"><b>Sekarang</b><span class="kecil redup" data-k="waktu">memuat…</span></div>
+  <div class="baris" style="gap:10px 28px;flex-wrap:wrap;margin-top:8px">
+    <div><div class="kecil redup">CPU</div><div style="font-size:24px"><b data-k="cpu">-</b></div></div>
+    <div title="Rata-rata antrean kerja 1 menit. Aman kalau di bawah jumlah inti CPU."><div class="kecil redup">Beban <span data-k="inti"></span></div><div style="font-size:24px"><b data-k="beban">-</b></div></div>
+    <div><div class="kecil redup">RAM terpakai</div><div style="font-size:24px"><b data-k="ram">-</b></div></div>
+    <div><div class="kecil redup">Database</div><div style="font-size:24px"><b data-k="db">-</b></div></div>
+    <div data-k="disk"></div>
+  </div>
+</div>
+
+<div class="kartu">
+  <b>Permintaan per {% if lebar_menit == 15 %}15 menit{% else %}2 jam{% endif %}</b>
+  <span class="kecil redup">· batang merah = ada yang lambat (≥ 0,5 detik){% if puncak %} · menit tersibuk {{ puncak.waktu|date:"d M H:i" }}: {{ puncak.jumlah }} permintaan{% endif %}</span>
+  <div style="display:flex;align-items:flex-end;gap:1px;height:120px;margin-top:10px;border-bottom:1px solid var(--garis)">
+    {% for b in batang %}<div title="{{ b.mulai|date:'d M H:i' }}: {{ b.jumlah }} permintaan, {{ b.lambat }} lambat, terlama {{ b.maks_ms }} ms" style="flex:1;min-width:2px;height:{{ b.tinggi }}%;background:{% if b.lambat %}var(--bahaya){% else %}var(--aksen){% endif %};opacity:.85"></div>{% endfor %}
+  </div>
+  <b style="display:block;margin-top:16px">CPU tertinggi</b>
+  <div style="display:flex;align-items:flex-end;gap:1px;height:80px;margin-top:6px;border-bottom:1px solid var(--garis)">
+    {% for b in batang %}<div title="{{ b.mulai|date:'d M H:i' }}: CPU {{ b.cpu|default_if_none:'-' }}%, beban {{ b.beban|default_if_none:'-' }}" style="flex:1;min-width:2px;height:{{ b.tinggi_cpu }}%;background:{% if b.tinggi_cpu >= 80 %}var(--bahaya){% else %}var(--redup){% endif %};opacity:.7"></div>{% endfor %}
+  </div>
+  <div class="baris kecil redup" style="justify-content:space-between;margin-top:4px"><span>{{ batang.0.mulai|date:"d M H:i" }}</span><span>sekarang</span></div>
+</div>
+
+<div class="kartu">
+  <b>Per aplikasi</b>
+  {% if per_layanan %}<div class="gulir"><table>
+    <tr><th>Aplikasi</th><th class="angka">Permintaan</th><th class="angka">Rata-rata</th><th class="angka">Terlama</th><th class="angka">Lambat</th><th class="angka">Query / permintaan</th></tr>
+    {% for d in per_layanan %}<tr{% if forloop.last %} style="font-weight:600"{% endif %}><td>{{ d.layanan }}</td><td class="angka">{{ d.jumlah|ribuan }}</td><td class="angka">{{ d.rata_ms }} ms</td><td class="angka">{{ d.maks|ribuan }} ms</td><td class="angka">{{ d.lambat }}</td><td class="angka">{{ d.rata_query }}</td></tr>{% endfor %}
+  </table></div>{% else %}<p class="redup">Belum ada catatan di rentang ini.</p>{% endif %}
+</div>
+
+<div class="kartu">
+  <b>Halaman yang paling sering lambat</b> <span class="kecil redup">· ≥ 0,5 detik atau error server</span>
+  {% if lambat_teratas %}<div class="gulir"><table>
+    <tr><th>Aplikasi</th><th>Alamat</th><th class="angka">Kali</th><th class="angka">Rata-rata</th><th class="angka">Terlama</th><th class="angka">Query</th></tr>
+    {% for d in lambat_teratas %}<tr><td>{{ d.layanan|capfirst }}</td><td><code>{{ d.alamat }}</code></td><td class="angka">{{ d.n }}</td><td class="angka">{{ d.rata|floatformat:0 }} ms</td><td class="angka">{{ d.maks|ribuan }} ms</td><td class="angka">{{ d.q|floatformat:0 }}</td></tr>{% endfor %}
+  </table></div>
+  <details style="margin-top:8px"><summary class="kecil">20 kejadian lambat terakhir</summary><div class="gulir"><table>
+    <tr><th>Waktu</th><th>Aplikasi</th><th>Alamat</th><th class="angka">Status</th><th class="angka">Lama</th><th class="angka">Query</th></tr>
+    {% for d in lambat_terakhir %}<tr><td>{{ d.waktu|date:"d M H:i:s" }}</td><td>{{ d.layanan|capfirst }}</td><td><code>{{ d.metode }} {{ d.alamat }}</code></td><td class="angka">{{ d.status }}</td><td class="angka">{{ d.ms|ribuan }} ms</td><td class="angka">{{ d.jml_query }}</td></tr>{% endfor %}
+  </table></div></details>
+  {% else %}<p class="redup">Tidak ada permintaan lambat di rentang ini.</p>{% endif %}
+</div>
+<p class="kecil redup">Dicatat: jumlah dan lama permintaan per menit, permintaan yang lambat (alamat tanpa isi), dan keadaan server tiap menit. Tidak ada isi transaksi atau data toko. Disimpan 14 hari. CPU, RAM, dan beban adalah angka seluruh mesin server.</p>
+
+<script>
+(() => {
+  const kotak = document.getElementById('langsung'), set = (k, v) => { const el = kotak.querySelector('[data-k="' + k + '"]'); if (el) el.innerHTML = v; };
+  let t = null;
+  async function muat(){
+    if (document.hidden) return;
+    try {
+      const d = await (await fetch('{% url "master:server_langsung" %}', {headers: {'X-Requested-With': 'fetch'}})).json();
+      set('waktu', 'diperbarui ' + d.waktu + ' · tiap 5 detik');
+      set('cpu', d.cpu == null ? '-' : d.cpu + '%');
+      set('beban', d.beban == null ? '-' : d.beban.toFixed(2)); set('inti', d.inti ? '(' + d.inti + ' inti)' : '');
+      set('ram', d.ram_total_mb ? (d.ram_pakai_mb / 1024).toFixed(1) + ' / ' + (d.ram_total_mb / 1024).toFixed(1) + ' GB' : '-');
+      set('db', d.db_mb == null ? '-' : d.db_mb + ' MB · ' + d.koneksi_db + ' koneksi');
+      set('disk', (d.disk || []).map(x => '<div class="kecil redup">' + x.label + '</div><div><b>' + x.bebas_gb + '</b> GB bebas dari ' + x.total_gb + '</div>').join(''));
+    } catch (e) { set('waktu', 'gagal memuat'); }
+  }
+  function jalan(){ clearInterval(t); t = null; if (!document.hidden){ muat(); t = setInterval(muat, 5000); } }
+  document.addEventListener('visibilitychange', jalan); jalan();
+})();
+</script>
+{% endblock %}

@@ -2018,3 +2018,47 @@ class BayarGaji(models.Model):
         db_table = "master_bayar_gaji"
         ordering = ["-tanggal_gajian", "-id"]
         constraints = [models.UniqueConstraint(fields=["gaji", "tanggal_gajian"], name="master_bayar_gaji_unik")]
+
+
+# ---------------------------------------------------------------------------
+# Performa server (14 Des 2026). Ditulis config/performa.py (semua layanan) dan master_jadwal.
+# ---------------------------------------------------------------------------
+
+
+class PerformaMenit(models.Model):
+    """Ringkasan permintaan per menit per layanan."""
+    waktu = models.DateTimeField()
+    layanan = models.CharField(max_length=10)
+    jumlah = models.IntegerField(default=0)
+    total_ms = models.BigIntegerField(default=0)
+    maks_ms = models.IntegerField(default=0)
+    lambat = models.IntegerField(default=0)
+    jml_query = models.IntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["waktu", "layanan"], name="performa_menit_unik")]
+        indexes = [models.Index(fields=["waktu"])]
+
+
+class PerformaLambat(models.Model):
+    """Satu permintaan yang lambat (>= 500 ms) atau error 5xx."""
+    waktu = models.DateTimeField(db_index=True)
+    layanan = models.CharField(max_length=10)
+    metode = models.CharField(max_length=8)
+    alamat = models.CharField(max_length=200)
+    status = models.IntegerField()
+    ms = models.IntegerField()
+    jml_query = models.IntegerField(default=0)
+
+
+class PerformaServer(models.Model):
+    """Contoh keadaan server tiap menit (dari penjadwal): beban, CPU, RAM, disk, database."""
+    waktu = models.DateTimeField(db_index=True)
+    beban = models.FloatField(null=True)
+    cpu = models.FloatField(null=True)
+    ram_pakai_mb = models.IntegerField(null=True)
+    ram_total_mb = models.IntegerField(null=True)
+    disk_bebas_gb = models.FloatField(null=True)
+    db_mb = models.IntegerField(null=True)
+    koneksi_db = models.IntegerField(null=True)
+

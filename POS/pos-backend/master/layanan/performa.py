@@ -1,0 +1,172 @@
+"""Performa server (14 Des 2026): contoh keadaan server dari penjadwal tiap menit, angka langsung untuk
+halaman yang sedang dibuka, dan ringkasan riwayat. Catatan per permintaan ditulis config/performa.py.
+
+Angka CPU/RAM/beban dibaca dari /proc dan berlaku untuk seluruh mesin server (bukan per container):
+container tidak diberi akses ke Docker, sengaja, demi keamanan.
+"""
+import os
+import shutil
+import time
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import connection
+from django.db.models import Avg, Count, Max
+from django.utils import timezone
+
+from config import performa as catat
+from master.models import PerformaLambat, PerformaMenit, PerformaServer
+
+SIMPAN_HARI = 14
+_cpu_lalu = None
+_bersih_terakhir = None
+
+
+def _cpu_angka():
+    try:
+        with open("/proc/stat") as f:
+            v = [int(x) for x in f.readline().split()[1:]]
+        return sum(v), v[3] + (v[4] if len(v) > 4 else 0)
+    except Exception:
+        return None
+
+
+def _persen(a, b):
+    if not a or not b or b[0] <= a[0]:
+        return None
+    return round(100 * (1 - (b[1] - a[1]) / (b[0] - a[0])), 1)
+
+
+def _ram():
+    try:
+        m = {}
+        with open("/proc/meminfo") as f:
+            for baris in f:
+                k, v = baris.split(":", 1)
+                m[k] = int(v.split()[0])
+        return (m["MemTotal"] - m.get("MemAvailable", m["MemFree"])) // 1024, m["MemTotal"] // 1024
+    except Exception:
+        return None, None
+
+
+def _beban():
+    try:
+        with open("/proc/loadavg") as f:
+            return float(f.read().split()[0])
+    except Exception:
+        return None
+
+
+def _disk():
+    hasil = []
+    for label, path in (("Sistem", "/"), ("Data (foto, cadangan)", getattr(settings, "MEDIA_ROOT", None))):
+        try:
+            if path and os.path.exists(path):
+                u = shutil.disk_usage(path)
+                hasil.append({"label": label, "bebas_gb": round(u.free / 1e9, 1), "total_gb": round(u.total / 1e9, 1)})
+        except Exception:
+            pass
+    return hasil
+
+
+def _db():
+    if connection.vendor != "postgresql":
+        return None, None
+    try:
+        with connection.cursor() as c:
+            c.execute("SELECT pg_database_size(current_database()), "
+                      "(SELECT count(*) FROM pg_stat_activity WHERE datname = current_database())")
+            ukuran, koneksi = c.fetchone()
+        return int(ukuran // (1024 * 1024)), int(koneksi)
+    except Exception:
+        return None, None
+
+
+def sekarang():
+    """Angka saat ini, hanya dihitung kalau halaman Performa server sedang dibuka."""
+    a = _cpu_angka()
+    time.sleep(0.3)
+    b = _cpu_angka()
+    pakai, total = _ram()
+    db_mb, koneksi = _db()
+    return {"waktu": timezone.localtime().strftime("%H:%M:%S"), "cpu": _persen(a, b), "beban": _beban(),
+            "inti": os.cpu_count(), "ram_pakai_mb": pakai, "ram_total_mb": total, "disk": _disk(),
+            "db_mb": db_mb, "koneksi_db": koneksi}
+
+
+def rekam():
+    """Dipanggil master_jadwal tiap putaran (±1 menit): satu baris. Data > 14 hari dibuang sejam sekali."""
+    global _cpu_lalu, _bersih_terakhir
+    if not catat.AKTIF:
+        return None
+    kini = _cpu_angka()
+    cpu, _cpu_lalu = _persen(_cpu_lalu, kini), kini
+    pakai, total = _ram()
+    db_mb, koneksi = _db()
+    disk = _disk()
+    data = disk[-1] if disk else None
+    s = PerformaServer.objects.create(waktu=timezone.now(), beban=_beban(), cpu=cpu, ram_pakai_mb=pakai,
+                                      ram_total_mb=total, disk_bebas_gb=data["bebas_gb"] if data else None,
+                                      db_mb=db_mb, koneksi_db=koneksi)
+    if _bersih_terakhir is None or timezone.now() - _bersih_terakhir > timedelta(hours=1):
+        batas = timezone.now() - timedelta(days=SIMPAN_HARI)
+        for model in (PerformaMenit, PerformaLambat, PerformaServer):
+            model.objects.filter(waktu__lt=batas).delete()
+        _bersih_terakhir = timezone.now()
+    return s
+
+
+def ringkasan(jam=24):
+    akhir = timezone.now()
+    lebar = 15 if jam <= 24 else 120                  # menit per batang
+    awal = akhir - timedelta(minutes=jam * 60)
+    n = jam * 60 // lebar
+    batang = [{"jumlah": 0, "lambat": 0, "maks_ms": 0, "cpu": None, "beban": None} for _ in range(n)]
+
+    def ke(w):
+        return int((w - awal).total_seconds() // 60 // lebar)
+
+    total = {"layanan": "Semua", "jumlah": 0, "ms": 0, "lambat": 0, "query": 0, "maks": 0}
+    per_layanan, per_menit = {}, {}
+    for w, lay, j, t, mk, lb, q in PerformaMenit.objects.filter(waktu__gte=awal).values_list(
+            "waktu", "layanan", "jumlah", "total_ms", "maks_ms", "lambat", "jml_query"):
+        i = ke(w)
+        if 0 <= i < n:
+            b = batang[i]
+            b["jumlah"] += j
+            b["lambat"] += lb
+            b["maks_ms"] = max(b["maks_ms"], mk)
+        pl = per_layanan.setdefault(lay, {"layanan": lay.capitalize(), "jumlah": 0, "ms": 0, "lambat": 0, "query": 0, "maks": 0})
+        for d in (pl, total):
+            d["jumlah"] += j
+            d["ms"] += t
+            d["lambat"] += lb
+            d["query"] += q
+            d["maks"] = max(d["maks"], mk)
+        per_menit[w] = per_menit.get(w, 0) + j
+    for w, cpu, beban in PerformaServer.objects.filter(waktu__gte=awal).values_list("waktu", "cpu", "beban"):
+        i = ke(w)
+        if 0 <= i < n:
+            if cpu is not None:
+                batang[i]["cpu"] = max(batang[i]["cpu"] or 0, cpu)
+            if beban is not None:
+                batang[i]["beban"] = max(batang[i]["beban"] or 0, beban)
+    baris = sorted(per_layanan.values(), key=lambda d: -d["jumlah"]) + [total]
+    for d in baris:
+        d["rata_ms"] = round(d["ms"] / d["jumlah"]) if d["jumlah"] else 0
+        d["rata_query"] = round(d["query"] / d["jumlah"], 1) if d["jumlah"] else 0
+    tertinggi = max((b["jumlah"] for b in batang), default=0) or 1
+    for i, b in enumerate(batang):
+        b["mulai"] = timezone.localtime(awal + timedelta(minutes=i * lebar))
+        b["tinggi"] = round(100 * b["jumlah"] / tertinggi)
+        b["tinggi_cpu"] = round(b["cpu"]) if b["cpu"] is not None else 0
+    puncak = max(per_menit.items(), key=lambda x: x[1]) if per_menit else None
+    return {
+        "batang": batang, "lebar_menit": lebar, "per_layanan": baris if per_layanan else [],
+        "puncak": {"waktu": timezone.localtime(puncak[0]), "jumlah": puncak[1]} if puncak else None,
+        "lambat_teratas": list(PerformaLambat.objects.filter(waktu__gte=awal).values("layanan", "alamat")
+                               .annotate(n=Count("id"), rata=Avg("ms"), maks=Max("ms"), q=Avg("jml_query"))
+                               .order_by("-n", "-maks")[:15]),
+        "lambat_terakhir": list(PerformaLambat.objects.filter(waktu__gte=awal).order_by("-waktu")[:20]),
+        "contoh_terakhir": PerformaServer.objects.order_by("-waktu").first(),
+    }

@@ -4,6 +4,7 @@ from django.urls import path
 from master.akun.masuk import MasukMaster
 
 from master.views import gaji as views_gaji
+from master.views import server as views_server
 from master.views import utama as views
 from master.views import denah as views_denah
 from master.views import rak_cetak as views_rak_cetak
@@ -34,6 +35,8 @@ urlpatterns = [
     path("kasir/karyawan/slip/", views_kasir.karyawan_slip, name="karyawan_slip"),
     path("kasir/lapangan/", views_kasir.lapangan, name="lapangan"),
     path("kasir/gaji/", views_gaji.daftar, name="gaji"),
+    path("server/", views_server.server, name="server"),
+    path("server/langsung/", views_server.server_langsung, name="server_langsung"),
     path("kasir/perangkat-ops/", views_kasir.perangkat_ops, name="perangkat_ops"),
     path("kasir/tablet/", views_kasir.tablet, name="tablet"),
     path("kasir/aturan/", views_kasir.aturan_kasir, name="aturan_kasir"),

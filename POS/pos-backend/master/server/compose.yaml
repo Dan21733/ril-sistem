@@ -44,6 +44,7 @@ x-aplikasi: &aplikasi
     MASTER_CACHE_DIR: /data/cache
     MASTER_CADANGAN_KE: /data/cadangan
     TZ: Asia/Jakarta
+    RIL_PERFORMA: ${RIL_PERFORMA:-1}   # catatan performa server; 0 = mati
   volumes:
     - ${DATA_DIR:-/srv/data/master}/media:/data/media
     - ${DATA_DIR:-/srv/data/master}/cadangan:/data/cadangan

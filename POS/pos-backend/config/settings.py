@@ -96,6 +96,7 @@ MIDDLEWARE = [
     # CorsMiddleware harus paling awal agar respons preflight/error juga
     # membawa header CORS.
     "corsheaders.middleware.CorsMiddleware",
+    "config.performa.CatatPerforma",  # hanya aktif kalau RIL_PERFORMA=1
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
