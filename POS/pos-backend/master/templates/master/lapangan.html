@@ -16,7 +16,7 @@
 .cek{display:flex;justify-content:flex-start;align-items:center;gap:6px;margin:0;font-weight:400}
 </style>
 <h2>Tim gudang</h2>
-<div class="tab-lap"><a class="tombol kecil {% if tab == 'tim' %}aktif{% endif %}" href="?">Tim</a><a class="tombol kecil {% if tab == 'rekap' %}aktif{% endif %}" href="?tab=rekap">Rekap &amp; sedang disiapkan</a></div>
+<div class="tab-lap"><a class="tombol kecil {% if tab == 'tim' %}aktif{% endif %}" href="?">Tim</a><a class="tombol kecil {% if tab == 'siapkan' %}aktif{% endif %}" href="?tab=siapkan">Sedang disiapkan ({% if tab == 'siapkan' %}{{ buka|length }}{% else %}{{ jumlah_buka }}{% endif %})</a><a class="tombol kecil {% if tab == 'rekap' %}aktif{% endif %}" href="?tab=rekap">Rekap</a></div>
 
 {% if tab == 'tim' %}
 {# Dua tabel ringkas (12 Nov 2026): satu lokasi satu PIC, satu karyawan satu baris. Ganti pilihan = langsung tersimpan. #}
@@ -61,7 +61,7 @@
   <span>Rak <b>langsung</b> (display) tidak disiapkan, kecuali nota</span><input type="number" name="min_baris" value="{{ min_baris }}" min="1" max="99" style="width:70px" aria-label="Minimal baris"><span>baris atau lebih.</span>
   <button class="tombol kecil" type="submit">Simpan</button></form>
 
-{% else %}
+{% elif tab == 'rekap' %}
 <form method="get" class="baris" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px"><input type="hidden" name="tab" value="rekap">
   <div><label>Dari</label><input type="date" name="dari" value="{{ dari|date:'Y-m-d' }}"></div>
   <div><label>Sampai</label><input type="date" name="sampai" value="{{ sampai|date:'Y-m-d' }}"></div>
@@ -86,14 +86,46 @@
   {% for nama, p in rekap.pelayan %}<tr><td>{{ nama }}</td><td class="angka">{{ p.tugas }}</td><td class="angka">{{ p.bukan_rek|default:"" }}</td><td class="angka">{{ p.sendiri|default:"" }}</td><td class="angka">{{ p.menolak_dicatat|default:"" }}</td></tr>{% endfor %}
 </table></div>
 {% endif %}
-<h3>Sedang disiapkan ({{ buka|length }})</h3>
+{% else %}
+{# 15 Des 2026: semua nota yang masih perlu disiapkan, dipantau dari PC. Tugaskan/serahkan tetap di tablet gudang (PIN). #}
+<form method="post" id="form-siapkan">{% csrf_token %}<input type="hidden" name="aksi" value="tutup_banyak"><input type="hidden" name="catatan" value="">
+<div class="baris" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+  <b>{{ buka|length }} nota</b>
+  <button class="tombol kecil" type="button" data-centang="lama">Centang yang sebelum hari ini</button>
+  <button class="tombol kecil" type="button" data-centang="kosong">Hapus centang</button>
+  <button class="tombol kecil" type="submit" id="tutup-dicentang" disabled>Tutup yang dicentang</button>
+  <span class="kecil redup">Tutup = dianggap sudah diserahkan; tercatat atas namamu, tidak dihitung ke lama kerja karyawan.</span>
+</div>
 <div class="gulir"><table>
-  <tr><th>Nota</th><th>Kasir</th><th>Kelompok</th><th>Umur</th><th></th></tr>
-  {% for s in buka %}<tr><td><b>{{ s.nomor }}</b> <span class="redup kecil">{{ s.waktu_nota|date:"d M H:i" }}</span></td><td>{{ s.kasir_nama }}</td>
-    <td class="kecil">{% for t in s.tugas.all %}{{ t.lokasi.nama|default:"Tanpa rak" }}: {% if t.status == 'selesai' %}diserahkan{% elif t.status == 'diambil' %}{% if t.sendiri %}pelayan{% else %}{% for a in t.anggota.all %}{{ a.karyawan.nama }}{% if not forloop.last %}, {% endif %}{% empty %}{{ t.pengambil.nama }}{% endfor %}{% endif %}{% else %}<b>belum</b>{% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</td>
-    <td>{{ s.waktu_nota|timesince:sekarang }}</td>
-    <td><form method="post" style="display:inline" data-tanya="Tutup nota {{ s.nomor }} dari daftar Siapkan (dianggap sudah diserahkan)?">{% csrf_token %}<input type="hidden" name="aksi" value="tutup"><input type="hidden" name="siapkan" value="{{ s.id }}"><button class="tombol kecil" type="submit">Tutup</button></form></td></tr>
-  {% empty %}<tr><td colspan="5" class="redup" style="padding:20px;text-align:center">Tidak ada.</td></tr>{% endfor %}
+  <tr><th style="width:28px"></th><th>Nota</th><th>Kasir · pelanggan</th><th>Barang per lokasi</th><th>Umur</th><th></th></tr>
+  {% for s in buka %}<tr>
+    <td><input type="checkbox" name="siapkan" value="{{ s.id }}" data-lama="{{ s.lama|yesno:'1,0' }}" aria-label="Pilih nota {{ s.nomor }}"></td>
+    <td><b>{{ s.nomor|default:"-" }}</b>{% if s.lama %} <span class="label">lama</span>{% endif %}<br><span class="redup kecil">{{ s.waktu_nota|date:"d M H:i" }}{% if s.cara == 'antar' %} · antar{% endif %}</span></td>
+    <td>{{ s.kasir_nama|default:"-" }}{% if s.pelanggan %}<br><span class="redup kecil">{{ s.pelanggan }}</span>{% endif %}</td>
+    <td class="kecil">{% for t in s.daftar_tugas %}<details{% if not forloop.first %} style="margin-top:4px"{% endif %}><summary><b>{{ t.lokasi.nama|default:"Tanpa rak" }}</b> · {% if t.status == 'menunggu' %}<span style="color:var(--bahaya)">{{ t.siapa }}</span>{% else %}{{ t.siapa }}{% endif %} <span class="redup">({{ t.daftar_baris|length }} barang)</span></summary>
+      {% for b in t.daftar_baris %}<div>{{ b.jumlah|qty:b.varian }} × {{ b.item_name }}{% if b.variant and b.variant != 'N/A' %} <span class="redup">{{ b.variant }}</span>{% endif %}</div>{% endfor %}</details>{% endfor %}</td>
+    <td style="white-space:nowrap">{{ s.waktu_nota|timesince:sekarang }}</td>
+    <td><button class="tombol kecil" type="submit" name="satu" value="{{ s.id }}" data-nomor="{{ s.nomor }}">Tutup</button></td></tr>
+  {% empty %}<tr><td colspan="6" class="redup" style="padding:20px;text-align:center">Tidak ada nota yang perlu disiapkan.</td></tr>{% endfor %}
 </table></div>
+</form>
+<script>
+(function () {
+  const f = document.getElementById('form-siapkan'), kotak = [...f.querySelectorAll('[name=siapkan]')],
+        tombol = document.getElementById('tutup-dicentang');
+  const hitung = () => { const n = kotak.filter(k => k.checked).length; tombol.disabled = !n; tombol.textContent = n ? `Tutup ${n} nota` : 'Tutup yang dicentang'; };
+  f.addEventListener('change', hitung);
+  f.querySelectorAll('[data-centang]').forEach(b => b.addEventListener('click', () => {
+    kotak.forEach(k => { k.checked = b.dataset.centang === 'lama' ? k.dataset.lama === '1' : false; }); hitung();
+  }));
+  f.addEventListener('submit', e => {
+    const satu = e.submitter && e.submitter.name === 'satu';
+    const n = satu ? 1 : kotak.filter(k => k.checked).length;
+    const pesan = satu ? `Tutup nota ${e.submitter.dataset.nomor || ''} dari daftar Siapkan (dianggap sudah diserahkan)?`
+                       : `Tutup ${n} nota dari daftar Siapkan (dianggap sudah diserahkan)?`;
+    tanyaKirim(e, pesan, {ya: 'Tutup', isian: 'Catatan (boleh kosong)'}, v => { f.elements.catatan.value = typeof v === 'string' ? v : ''; });
+  });
+})();
+</script>
 {% endif %}
 {% endblock %}

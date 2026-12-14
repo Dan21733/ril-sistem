@@ -24,6 +24,12 @@
   <a class="sel panah" href="{% url 'hp:piutang' %}?h=invoice"><div class="ikon-sel" style="background:#FF3B30">Rp</div><div class="utama"><div class="nama">Piutang &amp; invoice</div><div class="sub">Pelanggan tempo belum lunas</div></div>{% if nota_proses.invoice %}<span class="nilai"><span class="lencana">{{ nota_proses.invoice }}</span></span>{% endif %}</a>
 </div>
 {% endif %}
+{% if siapkan_buka is not None %}
+<div class="kepala-grup"><h2>Gudang</h2></div>
+<div class="grup">
+  <a class="sel panah" href="{% url 'hp:siapkan' %}"><div class="ikon-sel" style="background:#34C759">✓</div><div class="utama"><div class="nama">Sedang disiapkan</div><div class="sub">Nota kasir yang barangnya belum diserahkan</div></div>{% if siapkan_buka %}<span class="nilai"><span class="lencana">{{ siapkan_buka }}</span></span>{% endif %}</a>
+</div>
+{% endif %}
 <div class="kepala-grup"><h2>Lainnya</h2></div>
 {% if not simpel and 'pembelian' in hak or 'gaji' in hak or opname_ulang %}
 <div class="grup" style="margin-top:12px">

@@ -50,6 +50,7 @@ urlpatterns = [
     path("setelan/", v.setelan, name="setelan"),
     path("setelan/mode/", v.mode, name="mode"),
     path("menu/", v.menu, name="menu"),
+    path("siapkan/", v.siapkan, name="siapkan"),
     path("gaji/", v.gaji, name="gaji"),
     path("push/", v.push, name="push"),
     path("sw.js", v.service_worker, name="sw"),

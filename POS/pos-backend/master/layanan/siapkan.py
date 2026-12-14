@@ -395,15 +395,31 @@ def _cek_selesai(s, nama):
         s.save(update_fields=["status", "selesai_waktu", "selesai_oleh"])
 
 
+# Penanda di selesai_oleh: nota ditutup dari master/HP, bukan diserahkan dengan PIN (tidak dihitung lama kerja).
+TANDA_TUTUP = "(ditutup pemilik"
+
+
 def tutup(pengguna, siapkan_id, catatan=""):
     """Pemilik menutup nota yang tertinggal di daftar (mis. sudah diserahkan tapi lupa dicentang)."""
-    s = Siapkan.objects.filter(pk=siapkan_id, status="menunggu").first()
-    if s is None:
+    if not str(siapkan_id or "").isdigit() or not Siapkan.objects.filter(pk=siapkan_id, status="menunggu").exists():
         raise Tolak("Nota ini sudah selesai atau dibatalkan.")
-    oleh = f"{_nama(pengguna)} (ditutup pemilik{': ' + rapikan_teks(catatan)[:80] if catatan else ''})"
-    s.tugas.exclude(status__in=["selesai", "batal"]).update(status="selesai", selesai_waktu=timezone.now(), selesai_oleh=oleh)
-    s.status, s.selesai_waktu, s.selesai_oleh = "selesai", timezone.now(), oleh
-    s.save(update_fields=["status", "selesai_waktu", "selesai_oleh"])
+    tutup_banyak(pengguna, [siapkan_id], catatan)
+
+
+def tutup_banyak(pengguna, ids, catatan=""):
+    """Tutup beberapa nota sekaligus (15 Des 2026: ±80 nota lama menumpuk). Hasil: jumlah yang ditutup."""
+    ids = [int(i) for i in ids if str(i).strip().isdigit()]
+    if not ids:
+        raise Tolak("Belum ada nota yang dipilih.")
+    oleh = f"{_nama(pengguna)} {TANDA_TUTUP}{': ' + rapikan_teks(catatan)[:80] if catatan else ''})"
+    sekarang = timezone.now()
+    with transaction.atomic():
+        sp = Siapkan.objects.select_for_update().filter(pk__in=ids, status="menunggu")
+        kena = [s.pk for s in sp]
+        SiapkanTugas.objects.filter(siapkan_id__in=kena).exclude(status__in=["selesai", "batal"]).update(
+            status="selesai", selesai_waktu=sekarang, selesai_oleh=oleh)
+        Siapkan.objects.filter(pk__in=kena).update(status="selesai", selesai_waktu=sekarang, selesai_oleh=oleh)
+    return len(kena)
 
 
 # ---------------------------------------------------------------------------
@@ -460,6 +476,35 @@ def daftar_buka():
     return daftar
 
 
+def _siapa(t):
+    if t.status == "selesai":
+        return "diserahkan"
+    if t.status == "batal":
+        return "batal"
+    if t.status == "diambil":
+        if t.sendiri:
+            return "pelayan sendiri"
+        nama = [a.karyawan.nama for a in t.anggota.all()] or ([t.pengambil.nama] if t.pengambil_id else [])
+        return ", ".join(nama) or "sedang diambil"
+    return "belum ditugaskan"
+
+
+def daftar_semua():
+    """Semua nota yang masih perlu disiapkan, untuk dipantau dari master PC dan HP (15 Des 2026).
+    Ringan: tanpa rekomendasi (itu hanya di tablet gudang). Paling lama di atas."""
+    daftar = list(Siapkan.objects.filter(status="menunggu").order_by("waktu_nota")
+                  .prefetch_related("tugas__lokasi", "tugas__pengambil", "tugas__anggota__karyawan", "tugas__baris"))
+    awal = _awal_hari()
+    for s in daftar:
+        s.lama = s.waktu_nota < awal
+        s.daftar_tugas = list(s.tugas.all())
+        s.belum = sum(t.status == "menunggu" for t in s.daftar_tugas)
+        for t in s.daftar_tugas:
+            t.siapa = _siapa(t)
+            t.daftar_baris = list(t.baris.all())
+    return daftar
+
+
 def selesai_hari_ini(limit=30):
     return list(Siapkan.objects.filter(status="selesai", selesai_waktu__gte=_awal_hari())
                 .exclude(selesai_oleh="langsung (rak display)").order_by("-selesai_waktu")[:limit])
@@ -495,6 +540,8 @@ def statistik(mulai, akhir):
             r["hari"].add(timezone.localtime(t.ditugaskan_waktu).date())
             if t.status == "selesai" and t.selesai_waktu:
                 r["selesai"] += 1
+                if TANDA_TUTUP in (t.selesai_oleh or ""):
+                    continue      # ditutup dari master/HP: waktunya bukan lama kerja
                 r["menit"].append((t.selesai_waktu - t.ditugaskan_waktu).total_seconds() / 60)
     for l in SiapkanLewat.objects.filter(waktu__gte=awal, waktu__lt=ujung):
         r = per.get(l.karyawan_id)

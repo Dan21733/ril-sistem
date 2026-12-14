@@ -1407,6 +1407,24 @@ def opname_ulang(request):
     return _tampil(request, "hp/opname_ulang.html", {"tab": "", "sesi": sesi, "grup": grup, "selesai": selesai})
 
 
+@perlu_hp("kelola_lokasi")
+def siapkan(request):
+    """Semua nota yang masih perlu disiapkan (15 Des 2026): pantau dari HP, tutup yang tertinggal.
+    Menugaskan dan menyerahkan tetap di tablet gudang (pakai PIN)."""
+    from master.layanan import siapkan as svc
+    if request.method == "POST":
+        d = _json_badan(request)
+        try:
+            n = svc.tutup_banyak(request.user, d.get("ids") or [], d.get("catatan") or "")
+        except Tolak as e:
+            return _jawab(False, str(e), 400)
+        return _jawab(pesan=f"{n} nota ditutup dari daftar Siapkan.", jumlah=n)
+    svc.tarik_nota()
+    daftar = svc.daftar_semua()
+    return _tampil(request, "hp/siapkan.html", {"tab": "menu", "daftar": daftar, "sekarang": timezone.now(),
+                                                "lama": [s.pk for s in daftar if s.lama]})
+
+
 @perlu_hp()
 def menu(request):
     """Tab Menu: kumpulan fitur di luar tab bawah. Isi tergantung hak akun dan mode tampilan."""
@@ -1421,8 +1439,12 @@ def menu(request):
     if "piutang" in hak and not simpel:
         from master.layanan import piutang as svc_piutang
         nota_proses = svc_piutang.hitungan_halaman()
+    siapkan_buka = None
+    if "kelola_lokasi" in hak:
+        from master.models import Siapkan
+        siapkan_buka = Siapkan.objects.filter(status="menunggu").count()
     return _tampil(request, "hp/menu.html", {"tab": "menu", "simpel": simpel, "opname_ulang": opname_ulang,
-                                             "nota_proses": nota_proses})
+                                             "nota_proses": nota_proses, "siapkan_buka": siapkan_buka})
 
 
 @require_POST

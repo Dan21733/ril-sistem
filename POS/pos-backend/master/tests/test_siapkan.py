@@ -1,4 +1,5 @@
 """Siapkan barang (11 Nov 2026): nota kasir -> daftar siapkan, rekomendasi karyawan lapangan, rekap."""
+import json
 import uuid
 from datetime import timedelta
 
@@ -251,6 +252,52 @@ class SiapkanTest(Dasar):
         self.assertContains(self.client.get(url + "?tab=rekap"), "Tim gudang")
         with self.assertRaises(Tolak):
             svc.simpan_karyawan(self.admin, nama="andi")
+
+    # ---- Daftar semua + tutup massal di master dan HP (15 Des 2026) ----
+    def test_tutup_banyak_dan_daftar_master_hp(self):
+        from master.tests.test_hp import masuk_hp
+        lama = self._nota(("Palu", "Kecil", 2), nomor="T01-000041")
+        baru = self._nota(("Palu", "Kecil", 1), ("Kikir", "N/A", 1), nomor="T01-000042")
+        svc.tarik_nota()
+        Siapkan.objects.filter(sync_id=lama).update(waktu_nota=timezone.now() - timedelta(days=2))
+        Siapkan.objects.exclude(sync_id__in=[lama, baru]).update(status="batal")   # nota dasar
+        t = self._tugas(lama, self.ga)
+        svc.tugaskan(t.pk, self.andi.pk)
+        d = {s.nomor: s for s in svc.daftar_semua()}
+        self.assertEqual(list(d), ["T01-000041", "T01-000042"])             # paling lama di atas
+        self.assertTrue(d["T01-000041"].lama)
+        self.assertFalse(d["T01-000042"].lama)
+        self.assertEqual(d["T01-000041"].daftar_tugas[0].siapa, "Andi")
+        self.assertEqual(d["T01-000042"].belum, 2)
+        # Master: tab Sedang disiapkan, tutup yang dicentang.
+        self.client.force_login(self.admin)
+        url = reverse("master:lapangan")
+        self.assertContains(self.client.get(url), "Sedang disiapkan (2)")
+        r = self.client.get(url + "?tab=siapkan")
+        self.assertContains(r, "T01-000041")
+        self.assertContains(r, "Kikir")
+        with self.assertRaises(Tolak):
+            svc.tutup_banyak(self.admin, [])
+        self.client.post(url + "?tab=siapkan", {"aksi": "tutup_banyak", "siapkan": [d["T01-000041"].pk],
+                                                 "catatan": "sudah diambil"})
+        s = Siapkan.objects.get(sync_id=lama)
+        self.assertEqual(s.status, "selesai")
+        self.assertIn("ditutup pemilik: sudah diambil", s.selesai_oleh)
+        # Ditutup pemilik: tetap dihitung tugasnya, tapi tidak masuk lama kerja (2 hari bukan waktu kerja).
+        hari = timezone.localdate()
+        andi = {r["k"].nama: r for r in svc.statistik(hari, hari)["karyawan"]}["Andi"]
+        self.assertEqual((andi["selesai"], andi["menit_tengah"]), (1, None))
+        # HP: daftar + tutup lewat JSON.
+        masuk_hp(self.client, self.admin)
+        self.assertContains(self.client.get(reverse("hp:menu")), "Sedang disiapkan")
+        r = self.client.get(reverse("hp:siapkan"))
+        self.assertContains(r, "T01-000042")
+        self.assertNotContains(r, "T01-000041")
+        r = self.client.post(reverse("hp:siapkan"), json.dumps({"ids": [d["T01-000042"].pk]}), content_type="application/json")
+        self.assertEqual(r.json()["jumlah"], 1)
+        self.assertEqual(Siapkan.objects.filter(status="menunggu").count(), 0)
+        r = self.client.post(reverse("hp:siapkan"), json.dumps({"ids": []}), content_type="application/json")
+        self.assertEqual(r.status_code, 400)
 
     # ---- Tim per tugas (12 Nov 2026) ----
     def test_tim_beberapa_orang_beban_dibagi(self):

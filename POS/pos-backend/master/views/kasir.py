@@ -243,12 +243,19 @@ def lapangan(request):
             elif aksi == "tutup":
                 svc_siapkan.tutup(request.user, p.get("siapkan"), p.get("catatan", ""))
                 messages.success(request, "Nota ditutup dari daftar Siapkan.")
+            elif aksi == "tutup_banyak":
+                ids = [p["satu"]] if p.get("satu") else p.getlist("siapkan")
+                n = svc_siapkan.tutup_banyak(request.user, ids, p.get("catatan", ""))
+                messages.success(request, f"{n} nota ditutup dari daftar Siapkan.")
         except Tolak as tolak:
             messages.error(request, str(tolak))
         return redirect(request.get_full_path())
-    tab = "rekap" if request.GET.get("tab") == "rekap" else "tim"
+    tab = request.GET.get("tab") if request.GET.get("tab") in ("rekap", "siapkan") else "tim"
     konteks = {"menu": "lapangan", "tab": tab}
-    if tab == "tim":
+    if tab == "siapkan":
+        svc_siapkan.tarik_nota()
+        konteks.update({"buka": svc_siapkan.daftar_semua(), "sekarang": timezone.now()})
+    elif tab == "tim":
         konteks.update(svc_siapkan.tim_per_pic())
         konteks["min_baris"] = svc_siapkan.min_baris()
     else:
@@ -264,9 +271,9 @@ def lapangan(request):
         svc_siapkan.tarik_nota()
         konteks.update({
             "dari": dari, "sampai": sampai, "rekap": svc_siapkan.statistik(dari, sampai),
-            "buka": list(Siapkan.objects.filter(status="menunggu").prefetch_related("tugas__pengambil", "tugas__lokasi")),
-            "sekarang": timezone.now(),
         })
+    if tab != "siapkan":
+        konteks["jumlah_buka"] = Siapkan.objects.filter(status="menunggu").count()
     return render(request, "master/lapangan.html", konteks)
 
 

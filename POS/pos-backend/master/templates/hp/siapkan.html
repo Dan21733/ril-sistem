@@ -1,0 +1,58 @@
+{% extends "hp/base.html" %}{% load master_tags %}
+{% block judul %}Sedang disiapkan · DB Toko{% endblock %}
+{% block judul_kecil %}Disiapkan{% endblock %}
+{% block kiri %}<a href="{% url 'hp:menu' %}" data-kembali-akar>‹ Menu</a>{% endblock %}
+{% block gaya %}<style>
+.nota-sp{padding:12px 16px;position:relative}
+.nota-sp+.nota-sp::before{content:"";position:absolute;top:0;left:16px;right:0;border-top:.5px solid var(--garis)}
+.nota-sp .atas-sp{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.nota-sp .nomor{font-size:17px;font-weight:600}
+.nota-sp .umur{font-size:14px;color:var(--teks2);white-space:nowrap}
+.nota-sp .sub{font-size:14px;color:var(--teks2);margin-top:2px}
+.nota-sp details{margin-top:6px;font-size:15px}
+.nota-sp summary{cursor:pointer}
+.nota-sp .brg{font-size:14px;color:var(--teks2);padding:2px 0 0 12px}
+.nota-sp .belum{color:var(--merah)}
+.nota-sp .aksi{margin-top:8px}
+.nota-sp.selesai{opacity:.45}
+</style>{% endblock %}
+{% block isi %}
+<h1 class="judul-besar">Sedang disiapkan</h1>
+{% if lama %}<button class="tombol abu penuh" type="button" id="tutup-lama" style="margin-top:8px">Tutup {{ lama|length }} nota sebelum hari ini</button>{% endif %}
+
+<div class="kepala-grup"><h2>{{ daftar|length }} nota</h2></div>
+<div class="grup">
+  {% for s in daftar %}<div class="nota-sp" data-id="{{ s.id }}" data-nomor="{{ s.nomor }}">
+    <div class="atas-sp"><div class="nomor">{{ s.nomor|default:"-" }}{% if s.lama %} <span class="lencana kuning">lama</span>{% endif %}{% if s.cara == 'antar' %} <span class="lencana tint">antar</span>{% endif %}</div><div class="umur">{{ s.waktu_nota|timesince:sekarang }}</div></div>
+    <div class="sub">{{ s.waktu_nota|date:"d M H:i" }} · {{ s.kasir_nama|default:"-" }}{% if s.pelanggan %} · {{ s.pelanggan }}{% endif %}</div>
+    {% for t in s.daftar_tugas %}<details><summary><b>{{ t.lokasi.nama|default:"Tanpa rak" }}</b> · <span{% if t.status == 'menunggu' %} class="belum"{% endif %}>{{ t.siapa }}</span> · {{ t.daftar_baris|length }} barang</summary>
+      {% for b in t.daftar_baris %}<div class="brg">{{ b.jumlah|qty:b.varian }} × {{ b.item_name }}{% if b.variant and b.variant != 'N/A' %} / {{ b.variant }}{% endif %}</div>{% endfor %}</details>{% endfor %}
+    <div class="aksi"><button class="tombol kecil abu" type="button" data-tutup>Tutup</button></div>
+  </div>
+  {% empty %}<div class="kosong">Tidak ada nota yang perlu disiapkan.</div>{% endfor %}
+</div>
+<p class="ket-grup">Tutup = dianggap sudah diserahkan, tercatat atas namamu, tidak dihitung ke lama kerja karyawan. Menugaskan dan menyerahkan tetap di tablet gudang.</p>
+<div style="height:16px"></div>
+{% endblock %}
+{% block skrip %}
+<script>
+async function tutupNota(ids, pesan, kartu) {
+  const catatan = await tanya(pesan, {ya: 'Tutup', isian: 'Catatan (boleh kosong)'});
+  if (catatan === false) return false;
+  try {
+    const d = await kirim("{% url 'hp:siapkan' %}", {ids, catatan: typeof catatan === 'string' ? catatan : ''});
+    kabar(d.pesan); kartu.forEach(k => { k.classList.add('selesai'); const b = k.querySelector('[data-tutup]'); b.disabled = true; b.textContent = 'Ditutup'; });
+    return true;
+  } catch (e) { kabar(e.message, true); return false; }
+}
+document.querySelectorAll('[data-tutup]').forEach(b => b.addEventListener('click', () => {
+  const k = b.closest('.nota-sp');
+  tutupNota([k.dataset.id], `Tutup nota ${k.dataset.nomor} dari daftar Siapkan (dianggap sudah diserahkan)?`, [k]);
+}));
+const lama = {{ lama|safe }}, tl = document.getElementById('tutup-lama');
+if (tl) tl.addEventListener('click', async () => {
+  const kartu = lama.map(id => document.querySelector(`.nota-sp[data-id="${id}"]`)).filter(Boolean);
+  if (await tutupNota(lama, `Tutup ${lama.length} nota sebelum hari ini dari daftar Siapkan (dianggap sudah diserahkan)?`, kartu)) tl.remove();
+});
+</script>
+{% endblock %}
