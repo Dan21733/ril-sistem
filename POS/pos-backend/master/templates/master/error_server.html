@@ -1,0 +1,27 @@
+{% extends "master/base.html" %}{% load master_tags %}
+{% block judul %}Error server{% endblock %}
+{% block isi %}
+<div class="baris" style="justify-content:space-between;align-items:start;flex-wrap:wrap;gap:8px">
+  <div><h2>Error server</h2><p class="sub">Error yang sama digabung jadi satu baris. Setelah dibenahi, tandai selesai; kalau muncul lagi, otomatis terbuka lagi.</p></div>
+  <div class="baris" style="gap:6px"><a class="tombol{% if not semua %} utama{% endif %}" href="?">Belum selesai</a><a class="tombol{% if semua %} utama{% endif %}" href="?semua=1">Semua{% if jumlah_selesai %} ({{ jumlah_selesai }} selesai){% endif %}</a></div>
+</div>
+{% if not aktif %}<div class="pesan error">Catatan sedang mati (RIL_PERFORMA bukan 1). Error baru tidak tersimpan di sini.</div>{% endif %}
+{% if daftar %}
+<form method="post">{% csrf_token %}
+<div class="gulir"><table>
+  <tr><th></th><th>Terakhir</th><th>Aplikasi</th><th>Alamat</th><th>Error</th><th class="angka">Kali</th></tr>
+  {% for e in daftar %}<tr{% if e.selesai %} class="redup"{% endif %}>
+    <td>{% if not e.selesai %}<input type="checkbox" name="id" value="{{ e.id }}" aria-label="Pilih">{% endif %}</td>
+    <td style="white-space:nowrap">{{ e.terakhir|date:"d M H:i" }}<div class="kecil redup">sejak {{ e.pertama|date:"d M H:i" }}</div></td>
+    <td>{{ e.layanan|capfirst }}</td>
+    <td><code>{{ e.metode }} {{ e.alamat|default:e.sumber }}</code>{% if e.akun or e.asal %}<div class="kecil redup">{{ e.akun }}{% if e.akun and e.asal %} · {% endif %}{{ e.asal }}</div>{% endif %}</td>
+    <td><b>{{ e.jenis|default:"Error" }}</b> <span class="redup">{{ e.pesan|truncatechars:160 }}</span>
+      {% if e.jejak %}<details><summary class="kecil">jejak kode</summary><pre style="white-space:pre-wrap;font-size:12px;max-height:360px;overflow:auto">{{ e.jejak }}</pre></details>{% endif %}</td>
+    <td class="angka">{{ e.jumlah|ribuan }}</td>
+  </tr>{% endfor %}
+</table></div>
+<button class="tombol" name="aksi" value="selesai" style="margin-top:10px">Tandai yang dicentang selesai</button>
+</form>
+{% else %}<div class="kartu"><p class="redup" style="margin:0">Tidak ada error{% if not semua %} yang belum selesai{% endif %}.</p></div>{% endif %}
+<p class="kecil redup">Disimpan 90 hari. Yang dicatat: alamat (tanpa isi form dan tanpa query string), jenis dan pesan error, jejak kode tanpa nilai variabel, akun, dan alamat asal perangkat.</p>
+{% endblock %}

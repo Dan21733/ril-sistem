@@ -275,3 +275,22 @@ STORAGES = {
         "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
     },
 }
+
+
+# ---------------------------------------------------------------------------
+# Logging (14 Des 2026). Tanpa ini, dengan DEBUG mati, error 500 Django hanya dikirim ke email admin
+# (tidak ada) dan tidak tercetak di mana pun. Sekarang: WARNING ke atas tercetak ke log container,
+# ERROR juga disimpan ke tabel Error server (config/catat.py, aktif kalau RIL_PERFORMA=1).
+# ---------------------------------------------------------------------------
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"biasa": {"format": "[{asctime}] {levelname} {name}: {message}", "style": "{"}},
+    "handlers": {
+        "layar": {"class": "logging.StreamHandler", "formatter": "biasa", "level": "WARNING"},
+        "simpan": {"class": "config.catat.SimpanError", "level": "ERROR"},
+    },
+    "root": {"handlers": ["layar", "simpan"], "level": "WARNING"},
+    "loggers": {"django": {"handlers": [], "level": "INFO", "propagate": True}},
+}
+

@@ -112,6 +112,9 @@ def rekam():
         batas = timezone.now() - timedelta(days=SIMPAN_HARI)
         for model in (PerformaMenit, PerformaLambat, PerformaServer):
             model.objects.filter(waktu__lt=batas).delete()
+        from master.models import ErrorServer, KejadianKeamanan
+        ErrorServer.objects.filter(terakhir__lt=timezone.now() - timedelta(days=90)).delete()
+        KejadianKeamanan.objects.filter(jendela__lt=timezone.now() - timedelta(days=365)).delete()
         _bersih_terakhir = timezone.now()
     return s
 

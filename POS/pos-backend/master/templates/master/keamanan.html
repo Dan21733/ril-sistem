@@ -1,0 +1,23 @@
+{% extends "master/base.html" %}{% load master_tags %}
+{% block judul %}Keamanan{% endblock %}
+{% block isi %}
+<div class="baris" style="justify-content:space-between;align-items:start;flex-wrap:wrap;gap:8px">
+  <div><h2>Keamanan</h2><p class="sub">PIN salah, PIN terkunci, login gagal, dan akses ditolak. Diringkas per 10 menit per perangkat.</p></div>
+  <div class="baris" style="gap:6px"><a class="tombol{% if hari == 7 %} utama{% endif %}" href="?">7 hari</a><a class="tombol{% if hari == 30 %} utama{% endif %}" href="?rentang=30">30 hari</a></div>
+</div>
+{% if not aktif %}<div class="pesan error">Catatan sedang mati (RIL_PERFORMA bukan 1).</div>{% endif %}
+<div class="kartu">
+  {% if ringkas %}<div class="baris" style="gap:10px 28px;flex-wrap:wrap">{% for r in ringkas %}<div><div class="kecil redup">{{ r.jenis }}</div><div style="font-size:24px"><b>{{ r.n|ribuan }}</b></div></div>{% endfor %}</div>
+  {% else %}<p class="redup" style="margin:0">Tidak ada kejadian di rentang ini.</p>{% endif %}
+</div>
+{% if per_sumber %}<div class="kartu"><b>Paling sering</b> <span class="kecil redup">· per jenis, aplikasi, asal, dan sasaran (PIN: perangkat/kunci; login: nama pengguna yang dicoba; akses: alamat)</span>
+<div class="gulir"><table>
+  <tr><th>Jenis</th><th>Aplikasi</th><th>Asal</th><th>Sasaran</th><th class="angka">Kali</th><th>Terakhir</th></tr>
+  {% for d in per_sumber %}<tr><td>{{ d.label }}</td><td>{{ d.layanan|capfirst }}</td><td>{{ d.asal|default:"-" }}</td><td><code>{{ d.sasaran|default:"-" }}</code></td><td class="angka">{{ d.n|ribuan }}</td><td>{{ d.akhir|date:"d M H:i" }}</td></tr>{% endfor %}
+</table></div></div>
+<details class="kartu"><summary><b>Kejadian terakhir</b> <span class="kecil redup">(per 10 menit)</span></summary><div class="gulir"><table>
+  <tr><th>Waktu</th><th>Jenis</th><th>Aplikasi</th><th>Asal</th><th>Sasaran</th><th>Akun</th><th class="angka">Kali</th></tr>
+  {% for k in terakhir %}<tr><td>{{ k.terakhir|date:"d M H:i" }}</td><td>{{ k.get_jenis_display }}</td><td>{{ k.layanan|capfirst }}</td><td>{{ k.asal|default:"-" }}</td><td><code>{{ k.sasaran|default:"-" }}</code></td><td>{{ k.akun|default:"-" }}</td><td class="angka">{{ k.jumlah }}</td></tr>{% endfor %}
+</table></div></details>{% endif %}
+<p class="kecil redup">Disimpan 1 tahun. PIN dan kata sandi yang dicoba tidak pernah dicatat. Asal = alamat perangkat di jaringan (Tailscale), bisa dicocokkan di admin Tailscale.</p>
+{% endblock %}

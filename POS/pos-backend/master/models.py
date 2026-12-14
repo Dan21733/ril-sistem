@@ -2062,3 +2062,41 @@ class PerformaServer(models.Model):
     db_mb = models.IntegerField(null=True)
     koneksi_db = models.IntegerField(null=True)
 
+
+class ErrorServer(models.Model):
+    """Error server (14 Des 2026), ditulis config/catat.py. Error yang sama digabung per sidik."""
+    sidik = models.CharField(max_length=40, unique=True)
+    layanan = models.CharField(max_length=10)
+    sumber = models.CharField(max_length=100, blank=True)
+    metode = models.CharField(max_length=8, blank=True)
+    alamat = models.CharField(max_length=200, blank=True)
+    alamat_terakhir = models.CharField(max_length=300, blank=True)
+    status = models.IntegerField(null=True)
+    jenis = models.CharField(max_length=100, blank=True)
+    pesan = models.TextField(blank=True)
+    jejak = models.TextField(blank=True)
+    akun = models.CharField(max_length=150, blank=True)
+    asal = models.CharField(max_length=64, blank=True)
+    pertama = models.DateTimeField()
+    terakhir = models.DateTimeField(db_index=True)
+    jumlah = models.IntegerField(default=1)
+    selesai = models.BooleanField(default=False)
+
+
+class KejadianKeamanan(models.Model):
+    """PIN salah/terkunci, login gagal, akses ditolak; diringkas per jendela 10 menit (14 Des 2026)."""
+    JENIS = [("pin_salah", "PIN salah"), ("pin_terkunci", "PIN terkunci (10x salah)"),
+             ("login_gagal", "Login gagal"), ("akses_ditolak", "Akses ditolak")]
+    jendela = models.DateTimeField(db_index=True)
+    jenis = models.CharField(max_length=20, choices=JENIS)
+    layanan = models.CharField(max_length=10)
+    asal = models.CharField(max_length=64, blank=True)
+    sasaran = models.CharField(max_length=150, blank=True)
+    akun = models.CharField(max_length=150, blank=True)
+    jumlah = models.IntegerField(default=1)
+    terakhir = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["jendela", "jenis", "layanan", "asal", "sasaran"],
+                                               name="keamanan_jendela_unik")]
+

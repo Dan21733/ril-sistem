@@ -60,6 +60,9 @@ class CatatPerforma:
         ms = int((time.perf_counter() - mulai) * 1000)
         try:
             self.catat(request.method, path, respons.status_code, ms, hitung[0])
+            if respons.status_code in (401, 403):
+                from config.catat import catat_keamanan
+                catat_keamanan("akses_ditolak", request=request, sasaran=rapikan_alamat(path))
         except Exception:  # catatan performa tidak boleh mengganggu permintaan
             pass
         return respons

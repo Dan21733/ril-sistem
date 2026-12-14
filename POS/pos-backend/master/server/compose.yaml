@@ -13,7 +13,12 @@
 
 name: master
 
+# Log container dirotasi (14 Des 2026): driver local menyimpan maks ~100 MB per container, dikompres.
+x-log: &log
+  driver: local
+
 x-aplikasi: &aplikasi
+  logging: *log
   build:
     context: ../..
     dockerfile: master/server/Dockerfile
@@ -53,6 +58,7 @@ x-aplikasi: &aplikasi
 
 services:
   db:
+    logging: *log
     image: postgres:17-bookworm
     restart: unless-stopped
     environment:
@@ -118,6 +124,7 @@ services:
 
   # Halaman kasir hasil build + proxy /api ke kasir dan /print ke laptop toko.
   web:
+    logging: *log
     build:
       context: ../../..
       dockerfile: pos-backend/master/server/web/Dockerfile
@@ -139,6 +146,7 @@ services:
 
   # Cadangan harian: salinan lokal di HDD + salinan terenkripsi di Neon.
   cadangan:
+    logging: *log
     build: ./cadangan
     image: cadangan-dbrl:lokal
     restart: unless-stopped

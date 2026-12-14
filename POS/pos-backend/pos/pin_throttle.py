@@ -55,13 +55,24 @@ def register_pin_failure(identifier):
 
     attempts = cache.get(f"{key}.attempts", 0) + 1
     cache.set(f"{key}.attempts", attempts, LOCKOUT_SECONDS)
+    _catat("pin_salah", identifier)
 
     if attempts >= MAX_PIN_ATTEMPTS:
+        _catat("pin_terkunci", identifier)
         cache.set(
             f"{key}.lockout_until",
             time.time() + LOCKOUT_SECONDS,
             LOCKOUT_SECONDS,
         )
+
+
+def _catat(jenis, identifier):
+    """Jejak permanen (14 Des 2026): pola PIN salah bisa dilihat di master > Keamanan."""
+    try:
+        from config.catat import catat_keamanan
+        catat_keamanan(jenis, sasaran=identifier)
+    except Exception:
+        pass
 
 
 def clear_pin_attempts(identifier):

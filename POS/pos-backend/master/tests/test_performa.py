@@ -15,6 +15,11 @@ from master.models import PerformaLambat, PerformaMenit, PerformaServer
 
 
 class PerformaTest(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        from master.layanan.legacy import buat_tabel_pos
+        buat_tabel_pos()                                          # tabel kasir untuk menu master
+
     def test_mati_tanpa_env(self):
         with mock.patch.object(catat, "AKTIF", False), self.assertRaises(MiddlewareNotUsed):
             catat.CatatPerforma(lambda r: HttpResponse())
