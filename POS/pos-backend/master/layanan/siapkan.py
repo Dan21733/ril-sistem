@@ -51,7 +51,10 @@ def tarik_nota():
     from pos.models import NotaPiutang, RefundEvent, TransactionDetail, Transactions, Worker
     mulai = _mulai_tarik()
     ada = set(Siapkan.objects.filter(waktu_nota__gte=mulai - timedelta(hours=1)).values_list("sync_id", flat=True))
-    baru = [n for n in Transactions.objects.filter(transaction_time__gte=mulai) if n.sync_id not in ada]
+    # 14 Des 2026: dipanggil tiap 12 detik per tablet; cukup baca sync_id, objek lengkap hanya untuk yang baru.
+    ids_baru = [s for s in Transactions.objects.filter(transaction_time__gte=mulai).values_list("sync_id", flat=True)
+                if s not in ada]
+    baru = list(Transactions.objects.filter(sync_id__in=ids_baru)) if ids_baru else []
     if baru:
         nama_kasir = dict(Worker.objects.filter(id__in={n.worker_id for n in baru}).values_list("id", "name"))
         ids = [n.sync_id for n in baru]
@@ -144,7 +147,7 @@ def beban_hari_ini():
     return beban, terakhir, sibuk
 
 
-def rekomendasi(tugas, keadaan=None, karyawan=None):
+def rekomendasi(tugas, keadaan=None, karyawan=None, *, lewat=None, anggota=None, akun_kasir=None):
     """Daftar karyawan lapangan berurutan; yang pertama = rekomendasi. Tiap isi: dict k, alasan, beban, tim, sibuk.
 
     Urutan: anggota tim lokasi yang tidak sedang mengambil, tugas hari ini paling sedikit, paling lama
@@ -156,10 +159,13 @@ def rekomendasi(tugas, keadaan=None, karyawan=None):
     # Tim = anak buah PIC area barang ini; barang tanpa rak -> anak buah pelayan pembuat nota (kalau ia PIC).
     ketua_id = tugas.pic_id
     if ketua_id is None:
-        akun = _akun_kasir(tugas.siapkan.kasir_id)
-        ketua_id = akun.pk if akun else None
+        if akun_kasir is not None:
+            ketua_id = akun_kasir.get((tugas.siapkan.kasir_id or "").lower())
+        else:
+            akun = _akun_kasir(tugas.siapkan.kasir_id)
+            ketua_id = akun.pk if akun else None
     tim = {k.id for k in karyawan if ketua_id and k.ketua_id == ketua_id}
-    dilewati = set(SiapkanLewat.objects.filter(tugas=tugas).values_list("karyawan_id", flat=True))
+    dilewati = lewat if lewat is not None else set(SiapkanLewat.objects.filter(tugas=tugas).values_list("karyawan_id", flat=True))
     awal = timezone.make_aware(datetime(2000, 1, 1))
     kunci = lambda k: (beban.get(k.id, 0), terakhir.get(k.id) or awal, k.nama)
     bebas = [k for k in karyawan if k.id not in sibuk and k.id not in dilewati]
@@ -176,13 +182,14 @@ def rekomendasi(tugas, keadaan=None, karyawan=None):
     sisa += sorted([k for k in karyawan if k.id in sibuk and k.id not in dilewati], key=kunci)
     urut = ([pilih] if pilih else []) + sisa
     # Yang sudah masuk tim tugas ini tidak ditawarkan lagi.
-    sudah = set(SiapkanAnggota.objects.filter(tugas=tugas).values_list("karyawan_id", flat=True))
+    tim_tugas = anggota if anggota is not None else list(SiapkanAnggota.objects.filter(tugas=tugas))
+    sudah = {a.karyawan_id for a in tim_tugas}
     urut = [k for k in urut if k.id not in sudah]
     if pilih is not None and pilih.id in sudah:
         pilih = next((k for k in urut if k.id not in sibuk), None)
         alasan = "tim lokasi" if pilih and pilih.id in tim else "pemerataan"
     # Nota antar yang belum punya sopir: sopir utama dulu, lalu yang bisa nyetir (yang tidak sedang mengambil).
-    if butuh_sopir(tugas, sudah):
+    if butuh_sopir(tugas, anggota=tim_tugas):
         calon = sorted([k for k in urut if k.bisa_nyetir and k.id not in sibuk],
                        key=lambda k: (not k.sopir_utama, kunci(k)))
         if calon:
@@ -192,10 +199,12 @@ def rekomendasi(tugas, keadaan=None, karyawan=None):
              "sibuk": k.id in sibuk} for k in urut]
 
 
-def butuh_sopir(tugas, anggota_ids=None):
-    """Nota antar yang timnya belum punya sopir."""
+def butuh_sopir(tugas, anggota_ids=None, *, anggota=None):
+    """Nota antar yang timnya belum punya sopir. `anggota` = daftar SiapkanAnggota yang sudah diambil."""
     if tugas.siapkan.cara != "antar":
         return False
+    if anggota is not None:
+        return not any(a.peran == "sopir" for a in anggota)
     return not SiapkanAnggota.objects.filter(tugas=tugas, peran="sopir").exists()
 
 
@@ -416,16 +425,24 @@ def daftar_buka():
                                     "tugas__lokasi", "tugas__pic", "tugas__pengambil", "tugas__anggota__karyawan"))
     keadaan = beban_hari_ini()
     karyawan = list(KaryawanLapangan.objects.filter(aktif=True))
+    # 14 Des 2026: data rekomendasi diambil sekaligus untuk semua tugas (dulu ±5 query per tugas).
+    menunggu = [t.pk for s in daftar for t in s.tugas.all() if t.status == "menunggu"]
+    lewat = defaultdict(set)
+    for tid, kid in SiapkanLewat.objects.filter(tugas_id__in=menunggu).values_list("tugas_id", "karyawan_id"):
+        lewat[tid].add(kid)
+    from django.contrib.auth import get_user_model
+    kunci_ops = {f"ops-{(s.kasir_id or '').lower()}" for s in daftar}
+    akun_kasir = {u[4:]: pk for u, pk in get_user_model().objects.filter(username__in=kunci_ops).values_list("username", "pk")}
     for s in daftar:
         s.daftar_tugas = list(s.tugas.all())
         for t in s.daftar_tugas:
             t.tim = list(t.anggota.all())
             if t.status == "menunggu":
-                t.pilihan = rekomendasi(t, keadaan, karyawan)
+                t.pilihan = rekomendasi(t, keadaan, karyawan, lewat=lewat[t.pk], anggota=t.tim, akun_kasir=akun_kasir)
                 t.teratas = teratas(t.pilihan)
                 # Satu orang ditawarkan sekali: yang direkomendasikan berikutnya (12 Nov 2026).
                 t.berikut = t.pilihan[0] if t.pilihan and not t.pilihan[0]["sibuk"] else None
-                t.perlu_sopir = butuh_sopir(t)
+                t.perlu_sopir = butuh_sopir(t, anggota=t.tim)
             t.daftar_baris = list(t.baris.all())
             for b in t.daftar_baris:
                 v = b.varian

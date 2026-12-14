@@ -173,6 +173,25 @@ class SiapkanTest(Dasar):
     def toko_lokasi(self):
         return svc_lokasi.lokasi_toko()
 
+    def test_jumlah_query_tidak_naik_per_nota(self):
+        """14 Des 2026: halaman Siapkan diperbarui tiap 12 detik per tablet; dulu ±5 query per tugas."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        url = reverse("gudang:siapkan")
+
+        def hitung():
+            self.client.get(url)                                  # nota baru ditarik dulu
+            with CaptureQueriesContext(connection) as q:
+                self.assertEqual(self.client.get(url).status_code, 200)
+            return len(q)
+        for i in range(2):
+            self._nota(("Palu", "Kecil", 1), ("Kikir", "N/A", 1), nomor=f"T01-0001{i:02d}")
+        dua = hitung()
+        for i in range(2, 10):
+            self._nota(("Palu", "Kecil", 1), ("Kikir", "N/A", 1), nomor=f"T01-0001{i:02d}")
+        sepuluh = hitung()
+        self.assertLessEqual(sepuluh - dua, 2)                   # 14 Des: 24 query, 2 maupun 10 nota
+
     def test_halaman_gudang_tanpa_login_dan_master(self):
         sid = self._nota(("Palu", "Kecil", 2))
         url = reverse("gudang:siapkan")
