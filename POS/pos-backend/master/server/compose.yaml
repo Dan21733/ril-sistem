@@ -59,6 +59,8 @@ x-aplikasi: &aplikasi
 services:
   db:
     logging: *log
+    # Statistik query (14 Des 2026): dibaca halaman Performa server. Nilai di query dinormalkan jadi $1.
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
     image: postgres:17-bookworm
     restart: unless-stopped
     environment:

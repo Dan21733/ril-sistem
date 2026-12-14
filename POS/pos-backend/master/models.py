@@ -2049,6 +2049,7 @@ class PerformaLambat(models.Model):
     status = models.IntegerField()
     ms = models.IntegerField()
     jml_query = models.IntegerField(default=0)
+    query_terlama = models.TextField(blank=True, default="")   # JSON [{ms, sql}] tanpa nilai parameter
 
 
 class PerformaServer(models.Model):

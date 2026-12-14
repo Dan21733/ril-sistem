@@ -40,6 +40,22 @@ class PerformaTest(TestCase):
         lb = PerformaLambat.objects.get()
         self.assertEqual((lb.alamat, lb.ms, lb.jml_query, lb.status), ("/master/pembelian/<n>/", 900, 7, 200))
 
+    def test_query_terlama_tanpa_nilai(self):
+        import json
+        from django.db import connection
+
+        def lambat(request):
+            with connection.cursor() as c:
+                c.execute("SELECT %s", ["rahasia-pelanggan"])
+            return HttpResponse("ok")
+        with mock.patch.object(catat, "AKTIF", True):
+            mw = catat.CatatPerforma(lambat)
+        with mock.patch.object(catat, "BATAS_LAMBAT_MS", 0):
+            mw(RequestFactory().get("/master/barang/"))
+        q = json.loads(PerformaLambat.objects.get().query_terlama)
+        self.assertEqual(q[0]["sql"], "SELECT %s")                       # teks SQL tanpa nilai
+        self.assertNotIn("rahasia-pelanggan", PerformaLambat.objects.get().query_terlama)
+
     def test_halaman_dan_rekam(self):
         pemilik = get_user_model().objects.create_superuser("pemilik", password="rahasia-123")
         self.client.force_login(pemilik)
@@ -53,6 +69,7 @@ class PerformaTest(TestCase):
         r = self.client.get(reverse("master:server"))
         self.assertContains(r, "Performa server")
         self.assertContains(r, "/api/items/")
+        self.assertContains(r, "Query database termahal")                      # SQLite: "belum tersedia"
         self.assertContains(self.client.get(reverse("master:server") + "?rentang=7"), "Kasir")
         d = self.client.get(reverse("master:server_langsung")).json()
         self.assertIn("ram_total_mb", d)

@@ -49,17 +49,26 @@ class CatatPerforma:
         if path.startswith(_LEWATI) or path.endswith("/server/langsung/"):
             return self.get_response(request)
         hitung = [0]
+        terlama = []          # (ms, sql tanpa nilai) 3 terlama, 14 Des 2026
 
         def pantau(execute, sql, params, many, context):
             hitung[0] += 1
-            return execute(sql, params, many, context)
+            t = time.perf_counter()
+            try:
+                return execute(sql, params, many, context)
+            finally:
+                d = (time.perf_counter() - t) * 1000
+                if len(terlama) < 3 or d > terlama[-1][0]:
+                    terlama.append((round(d, 1), str(sql)[:500]))
+                    terlama.sort(key=lambda x: -x[0])
+                    del terlama[3:]
 
         mulai = time.perf_counter()
         with connection.execute_wrapper(pantau):
             respons = self.get_response(request)
         ms = int((time.perf_counter() - mulai) * 1000)
         try:
-            self.catat(request.method, path, respons.status_code, ms, hitung[0])
+            self.catat(request.method, path, respons.status_code, ms, hitung[0], terlama)
             if respons.status_code in (401, 403):
                 from config.catat import catat_keamanan
                 catat_keamanan("akses_ditolak", request=request, sasaran=rapikan_alamat(path))
@@ -67,7 +76,7 @@ class CatatPerforma:
             pass
         return respons
 
-    def catat(self, metode, path, status, ms, query):
+    def catat(self, metode, path, status, ms, query, terlama=None):
         menit = timezone.now().replace(second=0, microsecond=0)
         lambat = ms >= BATAS_LAMBAT_MS or status >= 500
         siram = None
@@ -94,9 +103,11 @@ class CatatPerforma:
                  "jml_query = master_performamenit.jml_query + EXCLUDED.jml_query",
                  [w, self.layanan, n, total, maks, lb, q])
         if lambat:
-            _sql("INSERT INTO master_performalambat (waktu, layanan, metode, alamat, status, ms, jml_query) "
-                 "VALUES (%s, %s, %s, %s, %s, %s, %s)",
-                 [timezone.now(), self.layanan, metode[:8], rapikan_alamat(path), status, ms, query])
+            import json
+            _sql("INSERT INTO master_performalambat (waktu, layanan, metode, alamat, status, ms, jml_query, query_terlama) "
+                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                 [timezone.now(), self.layanan, metode[:8], rapikan_alamat(path), status, ms, query,
+                  json.dumps([{"ms": d, "sql": s} for d, s in (terlama or [])])])
 
 
 def _sql(sql, params):

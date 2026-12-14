@@ -94,6 +94,37 @@ def sekarang():
             "db_mb": db_mb, "koneksi_db": koneksi}
 
 
+def query_termahal(n=10):
+    """10 query dengan total waktu terbesar dari pg_stat_statements (nilai sudah dinormalkan jadi $1).
+    None = belum tersedia (bukan PostgreSQL, atau server belum memuat pg_stat_statements)."""
+    if connection.vendor != "postgresql":
+        return None
+    from django.db import transaction
+    try:
+        with transaction.atomic(), connection.cursor() as c:
+            c.execute("SELECT query, calls, total_exec_time, mean_exec_time, rows FROM pg_stat_statements "
+                      "WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) "
+                      "ORDER BY total_exec_time DESC LIMIT %s", [n])
+            daftar = [{"sql": q, "kali": k, "total_ms": round(t), "rata_ms": round(r, 1), "baris": b}
+                      for q, k, t, r, b in c.fetchall()]
+            c.execute("SELECT stats_reset FROM pg_stat_statements_info")
+            sejak = c.fetchone()[0]
+        return {"daftar": daftar, "sejak": timezone.localtime(sejak) if sejak else None}
+    except Exception:
+        return None
+
+
+def reset_query():
+    if connection.vendor != "postgresql":
+        return
+    from django.db import transaction
+    try:
+        with transaction.atomic(), connection.cursor() as c:
+            c.execute("SELECT pg_stat_statements_reset()")
+    except Exception:
+        pass
+
+
 def rekam():
     """Dipanggil master_jadwal tiap putaran (±1 menit): satu baris. Data > 14 hari dibuang sejam sekali."""
     global _cpu_lalu, _bersih_terakhir
@@ -117,6 +148,17 @@ def rekam():
         KejadianKeamanan.objects.filter(jendela__lt=timezone.now() - timedelta(days=365)).delete()
         _bersih_terakhir = timezone.now()
     return s
+
+
+def _dengan_query(qs):
+    import json
+    hasil = list(qs)
+    for d in hasil:
+        try:
+            d.terlama = json.loads(d.query_terlama or "[]")
+        except ValueError:
+            d.terlama = []
+    return hasil
 
 
 def ringkasan(jam=24):
@@ -170,6 +212,7 @@ def ringkasan(jam=24):
         "lambat_teratas": list(PerformaLambat.objects.filter(waktu__gte=awal).values("layanan", "alamat")
                                .annotate(n=Count("id"), rata=Avg("ms"), maks=Max("ms"), q=Avg("jml_query"))
                                .order_by("-n", "-maks")[:15]),
-        "lambat_terakhir": list(PerformaLambat.objects.filter(waktu__gte=awal).order_by("-waktu")[:20]),
+        "lambat_terakhir": _dengan_query(PerformaLambat.objects.filter(waktu__gte=awal).order_by("-waktu")[:20]),
+        "query_termahal": query_termahal(),
         "contoh_terakhir": PerformaServer.objects.order_by("-waktu").first(),
     }

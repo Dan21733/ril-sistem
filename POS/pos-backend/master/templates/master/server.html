@@ -47,9 +47,19 @@
   </table></div>
   <details style="margin-top:8px"><summary class="kecil">20 kejadian lambat terakhir</summary><div class="gulir"><table>
     <tr><th>Waktu</th><th>Aplikasi</th><th>Alamat</th><th class="angka">Status</th><th class="angka">Lama</th><th class="angka">Query</th></tr>
-    {% for d in lambat_terakhir %}<tr><td>{{ d.waktu|date:"d M H:i:s" }}</td><td>{{ d.layanan|capfirst }}</td><td><code>{{ d.metode }} {{ d.alamat }}</code></td><td class="angka">{{ d.status }}</td><td class="angka">{{ d.ms|ribuan }} ms</td><td class="angka">{{ d.jml_query }}</td></tr>{% endfor %}
+    {% for d in lambat_terakhir %}<tr><td>{{ d.waktu|date:"d M H:i:s" }}</td><td>{{ d.layanan|capfirst }}</td><td><code>{{ d.metode }} {{ d.alamat }}</code>
+      {% if d.terlama %}<details><summary class="kecil">query terlama</summary>{% for q in d.terlama %}<div class="kecil" style="margin:4px 0"><b>{{ q.ms }} ms</b> <code style="white-space:pre-wrap">{{ q.sql|truncatechars:400 }}</code></div>{% endfor %}</details>{% endif %}</td><td class="angka">{{ d.status }}</td><td class="angka">{{ d.ms|ribuan }} ms</td><td class="angka">{{ d.jml_query }}</td></tr>{% endfor %}
   </table></div></details>
   {% else %}<p class="redup">Tidak ada permintaan lambat di rentang ini.</p>{% endif %}
+</div>
+<div class="kartu">
+  <div class="baris" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><div><b>Query database termahal</b> <span class="kecil redup">· total waktu terbesar{% if query_termahal.sejak %}, dihitung sejak {{ query_termahal.sejak|date:"d M H:i" }}{% endif %}; nilai diganti $1</span></div>
+    {% if query_termahal %}<form method="post">{% csrf_token %}<button class="tombol kecil" name="aksi" value="reset_query" title="Pakai setelah ada perbaikan, supaya angka berikutnya bersih">Mulai hitung ulang</button></form>{% endif %}</div>
+  {% if query_termahal is None %}<p class="redup" style="margin:6px 0 0">Belum tersedia: database belum dijalankan dengan pg_stat_statements (aktif setelah deploy berikutnya).</p>
+  {% elif query_termahal.daftar %}<div class="gulir"><table>
+    <tr><th>Query</th><th class="angka">Kali</th><th class="angka">Total</th><th class="angka">Rata-rata</th><th class="angka">Baris</th></tr>
+    {% for q in query_termahal.daftar %}<tr><td><details><summary><code>{{ q.sql|truncatechars:110 }}</code></summary><code style="white-space:pre-wrap;font-size:12px">{{ q.sql }}</code></details></td><td class="angka">{{ q.kali|ribuan }}</td><td class="angka">{{ q.total_ms|ribuan }} ms</td><td class="angka">{{ q.rata_ms }} ms</td><td class="angka">{{ q.baris|ribuan }}</td></tr>{% endfor %}
+  </table></div>{% else %}<p class="redup" style="margin:6px 0 0">Belum ada data.</p>{% endif %}
 </div>
 <p class="kecil redup">Dicatat: jumlah dan lama permintaan per menit, permintaan yang lambat (alamat tanpa isi), dan keadaan server tiap menit. Tidak ada isi transaksi atau data toko. Disimpan 14 hari. CPU, RAM, dan beban adalah angka seluruh mesin server.</p>
 

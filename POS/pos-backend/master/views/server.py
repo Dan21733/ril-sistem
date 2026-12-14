@@ -14,6 +14,9 @@ from master.models import ErrorServer, KejadianKeamanan
 
 @perlu("pengaturan")
 def server(request):
+    if request.method == "POST" and request.POST.get("aksi") == "reset_query":
+        performa.reset_query()                      # mulai hitung ulang setelah ada perbaikan
+        return redirect(request.get_full_path())
     jam = 168 if request.GET.get("rentang") == "7" else 24
     return render(request, "master/server.html", {"menu": "server", "aktif": catat.AKTIF, "jam": jam,
                                                   **performa.ringkasan(jam)})
