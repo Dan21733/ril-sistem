@@ -99,3 +99,19 @@ class TagihanTempoTest(Dasar):
         self.client.post(url, {"aksi": "simpan", "id": self.biasa.id, "nama": "PT Biasa", "tempo_bawaan": ""})
         self.biasa.refresh_from_db()
         self.assertEqual((self.biasa.tempo_bawaan, self.biasa.lunasi_dulu), (None, False))
+
+    def test_gabung_beda_surat_jalan_semua_nomor_tersimpan(self):
+        """2 surat jalan + 2 faktur yang datang bersamaan: digabung tanpa mengetik nomor -> dua-duanya tersimpan."""
+        from master.models import Kiriman
+        a = self._po_datang(self.biasa, nomor_faktur="F-1", nomor_surat_jalan="SJ-A")
+        b = self._po_datang(self.biasa, nomor_faktur="F-2", nomor_surat_jalan="sj-a, SJ-B")
+        self.client.force_login(self.admin)
+        self.client.post(reverse("master:kiriman_gabung"), {"pilih": [a.id, b.id], "nomor_surat_jalan": "",
+                                                            "ongkir": "", "bongkar": "", "cara_bagi": "nilai"})
+        k = Kiriman.objects.get()
+        a.refresh_from_db()
+        b.refresh_from_db()
+        self.assertEqual((k.nomor_surat_jalan, a.nomor_surat_jalan, b.nomor_surat_jalan), ("SJ-A, SJ-B",) * 3)
+        r = self.client.get(reverse("master:pembelian") + "?q=SJ-B")
+        self.assertContains(r, a.nomor)
+        self.assertContains(r, b.nomor)

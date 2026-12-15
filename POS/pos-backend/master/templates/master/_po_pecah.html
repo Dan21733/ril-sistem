@@ -1,10 +1,10 @@
 {# Satu surat jalan, beberapa faktur (13 Des 2026): pecah barang ke Faktur 2, 3, ... dengan klik nama barang. #}
 <div data-faktur-pecah style="margin-top:16px">
-  {% if not po.kiriman_id %}<p class="kecil redup" style="margin:0 0 6px">Satu surat jalan berisi beberapa faktur?</p>{% endif %}
-  <button type="button" class="tombol" data-pecah-mulai>+ Faktur lain (surat jalan sama)</button>
+  {% if not po.kiriman_id %}<p class="kecil redup" style="margin:0 0 6px">Datang bersamaan, tapi tagihannya lebih dari satu?</p>{% endif %}
+  <button type="button" class="tombol" data-pecah-mulai>+ Tagihan lain (datang bersamaan)</button>
   <div data-pecah-panel hidden class="kartu" style="margin-top:10px;background:var(--latar)">
     <div class="baris" style="gap:6px;align-items:center" data-pecah-chip></div>
-    <p class="kecil redup" style="margin:8px 0">Pilih faktur, lalu <b>klik baris barang</b> di tabel atas untuk memindahkannya; warna dan label baris ikut fakturnya. <b>Klik lagi</b> untuk mengembalikannya ke Faktur 1. Faktur 1 = isian di atas. Saat disimpan, tiap faktur jadi PO sendiri (hutang, tempo, dan ACC per faktur) dalam satu surat jalan; ongkir yang dibayar sendiri dan bongkar dibagi ke semuanya.</p>
+    <p class="kecil redup" style="margin:8px 0">Pilih faktur, lalu <b>klik baris barang</b> di tabel atas untuk memindahkannya; warna dan label baris ikut fakturnya. <b>Klik lagi</b> untuk mengembalikannya ke Faktur 1. Faktur 1 = isian di atas. Saat disimpan, tiap faktur jadi PO sendiri (hutang, tempo, dan ACC per faktur) dalam satu kedatangan; ongkir yang dibayar sendiri dan bongkar dibagi ke semuanya. Surat jalannya beda-beda? Tulis semua nomornya di kotak Nomor surat jalan, pisah koma.</p>
     <div data-pecah-isi></div>
   </div>
   <template data-pecah-template>

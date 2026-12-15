@@ -177,7 +177,17 @@ def gabung(pengguna, po_ids, data, *, hak):
             if len(daftar) < 2:
                 raise Tolak("Centang minimal dua faktur untuk digabung jadi satu surat jalan.")
             k = Kiriman(toko_id=daftar[0].toko_id, dibuat_oleh=pengguna.username)
-            nomor = next((p.nomor_surat_jalan for p in daftar if p.nomor_surat_jalan), "")
+            # 15 Des 2026: beda surat jalan tapi datang bersamaan -> semua nomornya disimpan ("SJ-1, SJ-2"),
+            # dulu hanya nomor faktur pertama dan nomor lain hilang tertimpa _samakan_nomor.
+            semua = []
+            for p in sorted(daftar, key=lambda p: p.pk):
+                for bagian in (p.nomor_surat_jalan or "").split(","):
+                    bagian = bagian.strip()
+                    if bagian and bagian.casefold() not in {x.casefold() for x in semua}:
+                        semua.append(bagian)
+            nomor = ", ".join(semua)
+            if len(nomor) > 60 and not (data.get("nomor_surat_jalan") if hasattr(data, "get") else ""):
+                raise Tolak("Gabungan nomor surat jalannya terlalu panjang. Isi Nomor surat jalan di panel gabung (maks. 60 huruf).")
             k.nomor_surat_jalan = nomor
             k.ekspedisi = next((p.ekspedisi for p in daftar if p.ekspedisi), "")
             k.pengirim = next((p.pengirim for p in daftar if p.pengirim), "")
