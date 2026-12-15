@@ -102,14 +102,17 @@ tr.tidak-datang td{background:#efede8;color:var(--redup)}tr.tidak-datang td:firs
   <div><div class="redup kecil">Tagihan{% if po.jenis_tagihan and po.jenis_tagihan != 'belum' %} ({{ po.get_jenis_tagihan_display|lower }}){% endif %}</div>{% if po.jenis_tagihan == 'belum' %}<span class="label">menyusul</span>{% else %}{{ po.nomor_faktur|default:"-" }}{% endif %}{% if po.tanggal_faktur %} · {{ po.tanggal_faktur|date:"d M Y" }}{% endif %}</div>
   {% if po.nomor_so %}<div><div class="redup kecil">SO / pesanan supplier</div>{{ po.nomor_so }}</div>{% endif %}
   <div><div class="redup kecil">Jatuh tempo</div><span style="color:{% if terlambat %}var(--bahaya){% endif %}">{% if po.tempo_kira %}<span title="Perkiraan: nota tidak menulis jatuh tempo, dihitung dari tempo bawaan supplier ({{ po.supplier.tempo_bawaan }} hari)">≈ </span>{% endif %}{{ po.tempo|date:"d M Y"|default:"-" }}{% if terlambat %} (lewat){% endif %}</span>
-    {% if po.status == 'diterima' %}<details style="margin-top:4px"><summary class="kecil">Ubah tagihan</summary>
+    {% if po.status == 'diterima' %}<details style="margin-top:4px"><summary class="kecil">Ubah data tagihan</summary>
       <form method="post" class="kisi" style="margin-top:6px">{% csrf_token %}<input type="hidden" name="aksi" value="tagihan">
         <div><label>Jenis</label><select name="jenis_tagihan"><option value="">Pilih…</option>{% for k, l in jenis_tagihan %}<option value="{{ k }}" {% if po.jenis_tagihan == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
         <div><label>Nomor</label><input type="text" name="nomor_faktur" value="{{ po.nomor_faktur }}"></div>
         <div><label>No. SO supplier</label><input type="text" name="nomor_so" maxlength="60" value="{{ po.nomor_so }}"></div>
+        <div><label>Tanggal faktur</label><input type="date" name="tanggal_faktur" value="{{ po.tanggal_faktur|date:'Y-m-d' }}"></div>
         <div><label>Jatuh tempo</label><input type="date" name="jatuh_tempo" value="{{ po.jatuh_tempo|date:'Y-m-d' }}"></div>
+        {% if po.kiriman_id %}<div class="kecil redup" style="align-self:end">Nomor surat jalan diubah di <a href="{% url 'master:kiriman_detail' po.kiriman_id %}">halaman surat jalannya</a>.</div>
+        {% else %}<div><label>Nomor surat jalan</label><input type="text" name="nomor_surat_jalan" maxlength="60" value="{{ po.nomor_surat_jalan }}" placeholder="semua nomor, pisah koma"></div>{% endif %}
         <div style="align-self:end"><button class="tombol kecil utama" type="submit">Simpan</button></div>
-      </form><div class="kecil redup">Untuk tagihan yang menyusul. Angka hutang tidak berubah.</div></details>{% endif %}</div>
+      </form><div class="kecil redup">Untuk membetulkan data tagihan sesudah ACC. Angka hutang, harga, dan PPN tidak berubah.</div></details>{% endif %}</div>
   {% if po.kiriman_id %}<div><div class="redup kecil">Surat jalan</div><a href="{% url 'master:kiriman_detail' po.kiriman_id %}">{{ po.kiriman.nomor_surat_jalan|default:"(tanpa nomor)" }}</a> <span class="kecil redup">· {{ po.kiriman.faktur.count }} faktur</span>{% if po.pengirim_teks %}<div class="kecil">{{ po.pengirim_teks }}</div>{% endif %}</div>
   {% elif po.nomor_surat_jalan or po.pengirim_teks %}<div><div class="redup kecil">Surat jalan</div>{{ po.nomor_surat_jalan|default:"-" }}{% if po.pengirim_teks %}<div class="kecil">{{ po.pengirim_teks }}</div>{% endif %}</div>{% endif %}
   <div><div class="redup kecil">PPN di faktur</div>{{ po.get_mode_ppn_display }}{% if po.mode_ppn != "tanpa" %} · {{ hasil.tarif|floatformat:"-2" }}%{% endif %}{% if po.nomor_faktur_pajak %}<br><span class="kecil redup">Faktur pajak {{ po.nomor_faktur_pajak }}</span>{% endif %}</div>

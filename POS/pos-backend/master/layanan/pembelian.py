@@ -65,22 +65,26 @@ def isi_nomor_so(pengguna, po, data):
 
 
 def ubah_tagihan(pengguna, po, data):
-    """Tagihan menyusul setelah ACC (15 Des 2026): jenis, nomor, dan jatuh tempo boleh diisi kapan saja.
-    Angka hutang, tanggal faktur, dan PPN tidak berubah (sudah dikunci saat ACC)."""
+    """Data tagihan sesudah ACC (15 Des 2026): jenis, nomor, SO, tanggal faktur, jatuh tempo, dan nomor surat jalan
+    (yang tidak terikat kiriman) boleh dibetulkan kapan saja. Angka hutang, harga, dan PPN tidak berubah: tarif PPN
+    sudah disimpan saat ACC, jadi tanggal faktur yang diubah tidak menghitung ulang apa pun."""
     if po.status != "diterima":
         raise Tolak("Sebelum ACC, isi data tagihan lewat formulir data faktur.")
     nomor = rapikan_teks(data.get("nomor_faktur"))[:60]
     jenis = baca_jenis_tagihan(data.get("jenis_tagihan"), nomor)
+    tgl = baca_tanggal(data.get("tanggal_faktur"), label="Tanggal faktur") if "tanggal_faktur" in data else po.tanggal_faktur
     tempo = baca_tanggal(data.get("jatuh_tempo"), label="Jatuh tempo")
-    dasar = po.tanggal_faktur or po.tanggal_terima
+    dasar = tgl or po.tanggal_terima
     if tempo and dasar and tempo < dasar:
         raise Tolak("Jatuh tempo lebih awal dari tanggal faktur/datang.")
+    sj = rapikan_teks(data.get("nomor_surat_jalan"))[:60] if "nomor_surat_jalan" in data and not po.kiriman_id else po.nomor_surat_jalan
+    f = lambda d: d.isoformat() if d else "-"
     lama = (po.get_jenis_tagihan_display() if po.jenis_tagihan else "-", po.nomor_faktur or "-",
-            po.jatuh_tempo.isoformat() if po.jatuh_tempo else "-")
-    po.jenis_tagihan, po.nomor_faktur, po.jatuh_tempo = jenis, nomor, tempo
-    po.save(update_fields=["jenis_tagihan", "nomor_faktur", "jatuh_tempo"])
+            f(po.tanggal_faktur), f(po.jatuh_tempo), po.nomor_surat_jalan or "-")
+    po.jenis_tagihan, po.nomor_faktur, po.tanggal_faktur, po.jatuh_tempo, po.nomor_surat_jalan = jenis, nomor, tgl, tempo, sj
+    po.save(update_fields=["jenis_tagihan", "nomor_faktur", "tanggal_faktur", "jatuh_tempo", "nomor_surat_jalan"])
     isi_nomor_so(pengguna, po, data)
-    baru = (po.get_jenis_tagihan_display() if jenis else "-", nomor or "-", tempo.isoformat() if tempo else "-")
+    baru = (po.get_jenis_tagihan_display() if jenis else "-", nomor or "-", f(tgl), f(tempo), sj or "-")
     if lama != baru:
         layanan.catat(pengguna, sumber="pembelian", objek="pembelian", kolom="tagihan",
                       lama=" · ".join(lama), baru=" · ".join(baru), catatan=po.nomor)

@@ -85,7 +85,7 @@ class TagihanTempoTest(Dasar):
         self.assertContains(self.client.get(reverse("master:hutang")), "≈ ")
         self.assertContains(self.client.get(reverse("master:supplier_nota", args=[self.lama.id]) + "?status=tagihan"),
                             "tagihan menyusul")
-        self.assertContains(self.client.get(reverse("master:pembelian_detail", args=[po.id])), "Ubah tagihan")
+        self.assertContains(self.client.get(reverse("master:pembelian_detail", args=[po.id])), "Ubah data tagihan")
         self.assertEqual(self.client.get(reverse("master:pembelian")).status_code, 200)
         # Supplier: tempo bawaan + lunasi dulu dari form; angka ngawur ditolak.
         url = reverse("master:supplier")
@@ -149,3 +149,19 @@ class TagihanTempoTest(Dasar):
         po.refresh_from_db()
         self.assertEqual(po.nomor_so, "SO-556")
         self.assertTrue(Log.objects.filter(kolom="nomor SO", baru="SO-556").exists())
+
+    def test_ubah_data_tagihan_sesudah_acc_tanggal_dan_surat_jalan(self):
+        po = self._po_datang(self.biasa, nomor_faktur="F-9", nomor_surat_jalan="SJ-1")
+        svc.acc(self.admin, po)
+        po.refresh_from_db()
+        total, tarif = po.total, po.tarif_ppn
+        self.client.force_login(self.admin)
+        self.client.post(reverse("master:pembelian_detail", args=[po.id]),
+                         {"aksi": "tagihan", "jenis_tagihan": "nota", "nomor_faktur": "N-1, N-2", "tanggal_faktur": "2026-12-05",
+                          "jatuh_tempo": "2027-01-19", "nomor_surat_jalan": "SJ-1, SJ-2", "nomor_so": "SO-1"})
+        po.refresh_from_db()
+        self.assertEqual((po.jenis_tagihan, po.nomor_faktur, po.tanggal_faktur, po.nomor_surat_jalan, po.nomor_so),
+                         ("nota", "N-1, N-2", date(2026, 12, 5), "SJ-1, SJ-2", "SO-1"))
+        self.assertEqual((po.total, po.tarif_ppn), (total, tarif))
+        with self.assertRaises(Tolak):
+            svc.ubah_tagihan(self.admin, po, {"nomor_faktur": "N-1", "tanggal_faktur": "2027-02-01", "jatuh_tempo": "2027-01-19"})
