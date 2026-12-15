@@ -70,6 +70,13 @@ class PerformaTest(TestCase):
         self.assertContains(r, "Performa server")
         self.assertContains(r, "/api/items/")
         self.assertContains(r, "Query database termahal")                      # SQLite: "belum tersedia"
+        # Salin untuk Nova (15 Des 2026): teks biasa, tanpa query string.
+        t = self.client.get(reverse("master:server") + "?salin=1")
+        self.assertEqual(t["Content-Type"], "text/plain; charset=utf-8")
+        self.assertIn("## Halaman paling sering lambat", t.content.decode())
+        self.assertIn("/api/items/", t.content.decode())
+        u = self.client.get(reverse("master:server") + "?salin=1&unduh=1")
+        self.assertIn("attachment", u["Content-Disposition"])
         self.assertContains(self.client.get(reverse("master:server") + "?rentang=7"), "Kasir")
         d = self.client.get(reverse("master:server_langsung")).json()
         self.assertIn("ram_total_mb", d)

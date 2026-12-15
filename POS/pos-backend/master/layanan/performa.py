@@ -216,3 +216,60 @@ def ringkasan(jam=24):
         "query_termahal": query_termahal(),
         "contoh_terakhir": PerformaServer.objects.order_by("-waktu").first(),
     }
+
+
+def _baris_terakhir(jejak):
+    """'file.py:123 di fungsi' dari baris File terakhir jejak (tanpa nilai)."""
+    import re
+    ada = re.findall(r'File "([^"]+)", line (\d+), in (\S+)', jejak or "")
+    if not ada:
+        return ""
+    f, n, fn = ada[-1]
+    return f"{f.replace(os.sep, '/').split('/pos-backend/')[-1]}:{n} di {fn}"
+
+
+def teks_salin(jam=24):
+    """Ringkasan halaman Performa sebagai teks biasa, untuk ditempel ke Nova (15 Des 2026).
+    Isinya sama dengan yang tampil: alamat tanpa query string, SQL tanpa nilai. Pesan error bisa memuat
+    nilai, jadi dipotong pendek; baca dulu sebelum dikirim."""
+    from master.models import ErrorServer
+    r = ringkasan(jam)
+    sekarang = timezone.localtime()
+    o = [f"# Performa server · {jam} jam terakhir · disalin {sekarang:%d %b %Y %H:%M}", ""]
+    c = r["contoh_terakhir"]
+    if c:
+        o.append(f"Server terakhir ({timezone.localtime(c.waktu):%H:%M}): beban {c.beban}, CPU {c.cpu}%, "
+                 f"RAM {c.ram_pakai_mb}/{c.ram_total_mb} MB, disk bebas {c.disk_bebas_gb} GB, "
+                 f"database {c.db_mb} MB, koneksi {c.koneksi_db}")
+    if r["puncak"]:
+        o.append(f"Puncak: {r['puncak']['jumlah']} permintaan/menit pada {r['puncak']['waktu']:%d %b %H:%M}")
+    o += ["", "## Per aplikasi", "aplikasi | permintaan | rata ms | maks ms | lambat | rata query"]
+    o += [f"{d['layanan']} | {d['jumlah']} | {d['rata_ms']} | {d['maks']} | {d['lambat']} | {d['rata_query']}"
+          for d in r["per_layanan"]]
+    o += ["", "## Halaman paling sering lambat (>= 0,5 detik atau error)", "aplikasi | alamat | kali | rata ms | maks ms | rata query"]
+    o += [f"{d['layanan']} | {d['alamat']} | {d['n']} | {round(d['rata'])} | {d['maks']} | {round(d['q'] or 0)}"
+          for d in r["lambat_teratas"]]
+    o += ["", "## 20 kejadian lambat terakhir"]
+    for d in r["lambat_terakhir"]:
+        o.append(f"- {timezone.localtime(d.waktu):%d %b %H:%M:%S} {d.layanan} {d.metode} {d.alamat} · "
+                 f"{d.ms} ms · {d.jml_query} query · status {d.status}")
+        for q in d.terlama:
+            o.append(f"    {q['ms']} ms: {' '.join(q['sql'].split())[:600]}")
+    qt = r["query_termahal"]
+    o += ["", "## Query database termahal (pg_stat_statements)"]
+    if qt is None:
+        o.append("belum tersedia")
+    else:
+        if qt["sejak"]:
+            o.append(f"dihitung sejak {qt['sejak']:%d %b %H:%M}")
+        for i, q in enumerate(qt["daftar"], 1):
+            o.append(f"{i}. kali {q['kali']} · total {q['total_ms']} ms · rata {q['rata_ms']} ms · baris {q['baris']}")
+            o.append(f"   {' '.join(q['sql'].split())[:1500]}")
+    err = list(ErrorServer.objects.filter(selesai=False).order_by("-terakhir")[:15])
+    o += ["", f"## Error server belum selesai ({len(err)})"]
+    for e in err:
+        o.append(f"- {e.layanan} {e.metode} {e.alamat} · {e.jenis} · {e.jumlah}x · terakhir "
+                 f"{timezone.localtime(e.terakhir):%d %b %H:%M} · {_baris_terakhir(e.jejak)}")
+        if e.pesan:
+            o.append(f"    pesan: {' '.join(e.pesan.split())[:200]}")
+    return "\n".join(o) + "\n"
