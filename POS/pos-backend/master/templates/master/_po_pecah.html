@@ -10,7 +10,8 @@
   <template data-pecah-template>
     <div class="kisi" data-pecah-blok style="margin-top:10px;padding:10px;border-radius:10px">
       <div style="grid-column:1/-1"><b data-judul></b> <button type="button" class="tombol kecil" data-hapus-faktur>Hapus faktur ini</button></div>
-      <div><label>Nomor faktur</label><input type="text" data-n="nomor_faktur"></div>
+      <div><label>Jenis tagihan</label><select data-n="jenis_tagihan"><option value="">Pilih…</option>{% for k, l in jenis_tagihan %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
+      <div><label>Nomor tagihan</label><input type="text" data-n="nomor_faktur"></div>
       <div><label>Tanggal faktur</label><input type="date" data-n="tanggal_faktur"></div>
       <div><label>Jatuh tempo</label><input type="date" data-n="jatuh_tempo"></div>
       <div><label>PPN di faktur</label><select data-n="mode_ppn">{% for k, l in mode_ppn %}<option value="{{ k }}" {% if po.mode_ppn == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>

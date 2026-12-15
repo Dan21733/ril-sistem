@@ -311,7 +311,7 @@ def pecah_dari_form(pengguna, po, data):
             catatan=f"Dipisah dari {po.nomor} (satu surat jalan, beda faktur).", pesanan_asal=po,
             tanggal_terima=po.tanggal_terima, diterima_oleh=po.diterima_oleh, catatan_terima=po.catatan_terima,
             nomor_faktur=rapikan_teks(data.get(f"nomor_faktur_{n}"))[:60], tanggal_faktur=tanggal_faktur,
-            jenis_tagihan="faktur" if rapikan_teks(data.get(f"nomor_faktur_{n}")) else "",
+            jenis_tagihan=svc.baca_jenis_tagihan(data.get(f"jenis_tagihan_{n}"), rapikan_teks(data.get(f"nomor_faktur_{n}"))[:60]),
             jatuh_tempo=svc.baca_tanggal(data.get(f"jatuh_tempo_{n}"), label=f"Jatuh tempo {label.lower()}"),
             mode_ppn=mode, nomor_faktur_pajak=rapikan_teks(data.get(f"nomor_faktur_pajak_{n}"))[:60],
             cara_bagi=po.cara_bagi, ongkir_ke_supplier=po.ongkir_ke_supplier, nomor_surat_jalan=k.nomor_surat_jalan,

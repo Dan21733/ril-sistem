@@ -56,7 +56,7 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
   </table></div>
   <div class="kisi">
     <div><label>Tanggal barang datang</label><input type="date" name="tanggal_terima" value="{% if po.kiriman.tanggal %}{{ po.kiriman.tanggal|date:'Y-m-d' }}{% else %}{{ hari_ini|date:'Y-m-d' }}{% endif %}" required>{% if po.kiriman.tanggal %}<div class="kecil redup">dari surat jalan</div>{% endif %}</div>
-    <div><label>Jenis tagihan</label><select name="jenis_tagihan"><option value="">Pilih…</option>{% for k, l in jenis_tagihan %}<option value="{{ k }}" {% if '' == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select><div class="kecil redup">Dokumen yang menyebut jumlah tagihan. Nomor diisi tanpa memilih = faktur.</div></div>
+    <div><label title="Dokumen yang menyebut jumlah tagihan. Nomor diisi tanpa memilih jenis = faktur.">Jenis tagihan</label><select name="jenis_tagihan"><option value="">Pilih…</option>{% for k, l in jenis_tagihan %}<option value="{{ k }}" {% if '' == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
     <div><label>Nomor tagihan</label><input type="text" name="nomor_faktur">{% if po.lanjutan_dari and po.lanjutan_dari.nomor_faktur %}<button type="button" class="tombol kecil" style="margin-top:6px" data-faktur-sama data-nomor="{{ po.lanjutan_dari.nomor_faktur }}" data-tanggal="{{ po.lanjutan_dari.tanggal_faktur|date:'Y-m-d' }}" data-tempo="{{ po.lanjutan_dari.jatuh_tempo|date:'Y-m-d' }}" data-ppn="{{ po.lanjutan_dari.mode_ppn }}">Faktur sama: {{ po.lanjutan_dari.nomor_faktur }}</button>{% endif %}</div>
     <div><label>Tanggal faktur</label><input type="date" name="tanggal_faktur"></div>
     <div><label>Jatuh tempo</label><input type="date" name="jatuh_tempo"></div>
@@ -159,7 +159,7 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
     <div class="kecil redup" style="margin-top:4px">Angka di kotak ini dan kolom Modal / satuan menurut isian yang terakhir disimpan. Ubah harga lalu <b>Simpan data faktur</b> untuk menghitung ulang.</div>
   </div>
   <div class="kisi">
-    <div><label>Jenis tagihan</label><select name="jenis_tagihan"><option value="">Pilih…</option>{% for k, l in jenis_tagihan %}<option value="{{ k }}" {% if po.jenis_tagihan == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select><div class="kecil redup">Dokumen yang menyebut jumlah tagihan. Nomor diisi tanpa memilih = faktur.</div></div>
+    <div><label title="Dokumen yang menyebut jumlah tagihan. Nomor diisi tanpa memilih jenis = faktur.">Jenis tagihan</label><select name="jenis_tagihan"><option value="">Pilih…</option>{% for k, l in jenis_tagihan %}<option value="{{ k }}" {% if po.jenis_tagihan == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
     <div><label>Nomor tagihan</label><input type="text" name="nomor_faktur" value="{{ po.nomor_faktur }}"></div>
     <div><label>Tanggal faktur</label><input type="date" name="tanggal_faktur" value="{{ po.tanggal_faktur|date:'Y-m-d' }}"></div>
     <div><label>Jatuh tempo</label><input type="date" name="jatuh_tempo" value="{{ po.jatuh_tempo|date:'Y-m-d' }}"></div>
