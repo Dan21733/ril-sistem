@@ -115,3 +115,37 @@ class TagihanTempoTest(Dasar):
         r = self.client.get(reverse("master:pembelian") + "?q=SJ-B")
         self.assertContains(r, a.nomor)
         self.assertContains(r, b.nomor)
+
+    def test_nomor_so_ikut_lanjutan_bisa_dicari_dan_form_datang(self):
+        """15 Des 2026: SO punya tempat sendiri; barang yang tidak datang jadi PO lanjutan dengan SO yang sama."""
+        po = svc.buat(self.admin, supplier_id=self.biasa.id, tanggal_pesan="2026-12-01")
+        svc.tambah_baris(po, varian_id=self.info("Palu", "Kecil").id, jumlah=2, harga=5000)
+        svc.tambah_baris(po, varian_id=self.info("Palu", "Besar").id, jumlah=3, harga=7000)
+        self.client.force_login(self.admin)
+        url = reverse("master:pembelian_detail", args=[po.id])
+        r = self.client.get(url)
+        self.assertContains(r, "Tidak datang")
+        self.assertContains(r, "Samakan dengan Tagihan 1")
+        self.assertContains(r, 'name="nomor_so"')
+        data = {"aksi": "datang", "mode_ppn": "tanpa", "tanggal_terima": "2026-12-02", "nomor_so": "SO-555",
+                "jenis_tagihan": "nota", "nomor_faktur": "N-1", "catatan_terima": "Belum datang: Palu Besar."}
+        for b in po.baris.all():
+            data[f"terima_{b.id}"] = b.jumlah_pesan if b.variant == "Kecil" else 0
+            data[f"harga_{b.id}"] = b.harga
+        self.client.post(url, data)
+        po.refresh_from_db()
+        self.assertEqual((po.status, po.nomor_so, po.jenis_tagihan), ("menunggu", "SO-555", "nota"))
+        r = self.client.get(url)
+        self.assertContains(r, 'class="tidak-datang"')
+        self.assertContains(r, 'value="tunggu" required checked')
+        self.client.post(url, {"aksi": "acc", "sisa": "tunggu"})
+        po.refresh_from_db()
+        lanjut = po.lanjutan.get()
+        self.assertEqual((po.status, lanjut.nomor_so), ("diterima", "SO-555"))
+        self.assertContains(self.client.get(reverse("master:pembelian") + "?q=SO-555"), lanjut.nomor)
+        self.assertEqual(len(svc_sup.nota(cari="SO-555")), 2)
+        # Ubah tagihan sesudah ACC juga bisa mengubah SO; tercatat di log.
+        self.client.post(url, {"aksi": "tagihan", "jenis_tagihan": "nota", "nomor_faktur": "N-1", "nomor_so": "SO-556"})
+        po.refresh_from_db()
+        self.assertEqual(po.nomor_so, "SO-556")
+        self.assertTrue(Log.objects.filter(kolom="nomor SO", baru="SO-556").exists())

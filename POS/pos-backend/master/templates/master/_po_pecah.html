@@ -1,15 +1,15 @@
 {# Satu surat jalan, beberapa faktur (13 Des 2026): pecah barang ke Faktur 2, 3, ... dengan klik nama barang. #}
 <div data-faktur-pecah style="margin-top:16px">
-  {% if not po.kiriman_id %}<p class="kecil redup" style="margin:0 0 6px">Datang bersamaan, tapi tagihannya lebih dari satu?</p>{% endif %}
-  <button type="button" class="tombol" data-pecah-mulai>+ Tagihan lain (datang bersamaan)</button>
+  {% if not po.kiriman_id %}<p class="kecil redup" style="margin:0 0 6px"><b>Ada berapa nota/faktur untuk barang ini?</b> Satu nota/faktur = satu tagihan. Surat jalan dan SO bukan tagihan, cukup tulis nomornya di kotaknya.</p>{% endif %}
+  <button type="button" class="tombol" data-pecah-mulai>Lebih dari satu: + Tagihan ke-2</button>
   <div data-pecah-panel hidden class="kartu" style="margin-top:10px;background:var(--latar)">
     <div class="baris" style="gap:6px;align-items:center" data-pecah-chip></div>
-    <p class="kecil redup" style="margin:8px 0">Pilih faktur, lalu <b>klik baris barang</b> di tabel atas untuk memindahkannya; warna dan label baris ikut fakturnya. <b>Klik lagi</b> untuk mengembalikannya ke Faktur 1. Faktur 1 = isian di atas. Saat disimpan, tiap faktur jadi PO sendiri (hutang, tempo, dan ACC per faktur) dalam satu kedatangan; ongkir yang dibayar sendiri dan bongkar dibagi ke semuanya. Surat jalannya beda-beda? Tulis semua nomornya di kotak Nomor surat jalan, pisah koma.</p>
+    <p class="kecil redup" style="margin:8px 0">Pilih tagihan, lalu <b>klik baris barang</b> di tabel atas untuk memindahkannya; warna dan label baris ikut tagihannya. <b>Klik lagi</b> untuk mengembalikannya ke Tagihan 1. Tagihan 1 = isian di atas. Saat disimpan, tiap tagihan jadi PO sendiri (hutang, tempo, dan ACC per tagihan) dalam satu kedatangan; ongkir yang dibayar sendiri dan bongkar dibagi ke semuanya. Surat jalannya beda-beda? Tulis semua nomornya di kotak Nomor surat jalan, pisah koma.</p>
     <div data-pecah-isi></div>
   </div>
   <template data-pecah-template>
     <div class="kisi" data-pecah-blok style="margin-top:10px;padding:10px;border-radius:10px">
-      <div style="grid-column:1/-1"><b data-judul></b> <button type="button" class="tombol kecil" data-hapus-faktur>Hapus faktur ini</button></div>
+      <div style="grid-column:1/-1"><b data-judul></b> <button type="button" class="tombol kecil" data-samakan title="Salin jenis tagihan, tanggal faktur, jatuh tempo, dan PPN dari Tagihan 1. Nomor tidak disalin.">Samakan dengan Tagihan 1</button> <button type="button" class="tombol kecil" data-hapus-faktur>Hapus tagihan ini</button></div>
       <div><label>Jenis tagihan</label><select data-n="jenis_tagihan"><option value="">Pilih…</option>{% for k, l in jenis_tagihan %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
       <div><label>Nomor tagihan</label><input type="text" data-n="nomor_faktur"></div>
       <div><label>Tanggal faktur</label><input type="date" data-n="tanggal_faktur"></div>
@@ -40,30 +40,40 @@
     tr.style.background = WARNA[n] || '';
     const sel = tr.querySelector('td'); let lb = sel && sel.querySelector('[data-pecah-lb]');
     if (sel && !lb){ lb = document.createElement('span'); lb.dataset.pecahLb = ''; lb.className = 'label'; lb.style.marginLeft = '6px'; sel.append(lb); }
-    if (lb){ lb.textContent = 'Faktur ' + (n + 1); lb.hidden = !n; lb.style.background = WARNA[n] || ''; }
-    tr.title = jumlah > 1 ? 'Faktur ' + (n + 1) + ' (klik untuk pindah ke faktur yang dipilih)' : '';
+    if (lb){ lb.textContent = 'Tagihan ' + (n + 1); lb.hidden = !n; lb.style.background = WARNA[n] || ''; }
+    tr.title = jumlah > 1 ? 'Tagihan ' + (n + 1) + ' (klik untuk pindah ke tagihan yang dipilih)' : '';
   }
   function gambarChip(){
     chip.innerHTML = '';
     for (let i = 0; i < jumlah; i++){
       const b = document.createElement('button'); b.type = 'button'; b.className = 'tombol kecil' + (i === aktif ? ' utama' : '');
-      b.textContent = 'Faktur ' + (i + 1) + ' · ' + baris.filter(tr => (milik[tr.dataset.baris] || 0) === i).length + ' barang';
+      b.textContent = 'Tagihan ' + (i + 1) + ' · ' + baris.filter(tr => (milik[tr.dataset.baris] || 0) === i).length + ' barang';
       if (i) b.style.background = i === aktif ? '' : WARNA[i];
       b.onclick = () => { aktif = i; gambarChip(); };
       chip.append(b);
     }
-    if (jumlah < WARNA.length){ const t = document.createElement('button'); t.type = 'button'; t.className = 'tombol kecil'; t.textContent = '+ Faktur ' + (jumlah + 1); t.onclick = tambah; chip.append(t); }
+    if (jumlah < WARNA.length){ const t = document.createElement('button'); t.type = 'button'; t.className = 'tombol kecil'; t.textContent = '+ Tagihan ' + (jumlah + 1); t.onclick = tambah; chip.append(t); }
   }
   function tambah(){
     const n = jumlah, el = cetakan.content.firstElementChild.cloneNode(true);
     el.dataset.n = n; el.style.background = WARNA[n];
-    el.querySelector('[data-judul]').textContent = 'Faktur ' + (n + 1);
+    el.querySelector('[data-judul]').textContent = 'Tagihan ' + (n + 1);
+    el.querySelector('[data-samakan]').onclick = () => samakan(el, n);
     el.querySelectorAll('[data-n]').forEach(x => x.name = x.dataset.n + '_' + n);
     el.querySelector('[data-hapus-faktur]').onclick = () => hapus(n);
     isi.append(el); jumlah++; aktif = n; gambarChip(); simpanDraf(false);
   }
+  // 15 Des 2026: tagihan lain dari kedatangan yang sama biasanya bertanggal, bertempo, dan ber-PPN sama.
+  function samakan(el, n){
+    ['jenis_tagihan', 'tanggal_faktur', 'jatuh_tempo', 'mode_ppn'].forEach(k => {
+      const asal = form.elements[k], ke = el.querySelector('[name="' + k + '_' + n + '"]');
+      if (asal && ke){ ke.value = asal.value; ke.dispatchEvent(new Event('change', {bubbles: true})); }
+    });
+    kabar('Tagihan ' + (n + 1) + ' disamakan dengan Tagihan 1. Isi nomornya.');
+    const nomor = el.querySelector('[name="nomor_faktur_' + n + '"]'); if (nomor) nomor.focus();
+  }
   function hapus(n){
-    if (n !== jumlah - 1){ kabar('Hapus faktur terakhir dulu.', true); return; }
+    if (n !== jumlah - 1){ kabar('Hapus tagihan terakhir dulu.', true); return; }
     baris.forEach(tr => { if (milik[tr.dataset.baris] === n){ milik[tr.dataset.baris] = 0; tanda(tr); } });
     isi.querySelector('[data-n="' + n + '"]').remove(); jumlah--; aktif = Math.min(aktif, jumlah - 1); gambarChip(); simpanDraf(false);
   }
@@ -77,7 +87,7 @@
   form.addEventListener('submit', e => {
     if (panel.hidden || jumlah < 2) return;
     for (let i = 0; i < jumlah; i++){
-      if (!baris.some(tr => (milik[tr.dataset.baris] || 0) === i)){ e.preventDefault(); e.stopImmediatePropagation(); kabar('Faktur ' + (i + 1) + ' belum punya barang. Klik baris barang untuk memindahkannya, atau hapus fakturnya.', true); return; }
+      if (!baris.some(tr => (milik[tr.dataset.baris] || 0) === i)){ e.preventDefault(); e.stopImmediatePropagation(); kabar('Tagihan ' + (i + 1) + ' belum punya barang. Klik baris barang untuk memindahkannya, atau hapus tagihannya.', true); return; }
     }
   }, true);
   form.addEventListener('submit', e => { if (!e.defaultPrevented) simpanDraf(true); });

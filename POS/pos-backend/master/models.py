@@ -453,6 +453,9 @@ class Pembelian(models.Model):
     JENIS_TAGIHAN = [("faktur", "Faktur"), ("nota", "Nota"), ("so", "SO / nomor order"), ("kwitansi", "Kwitansi"),
                      ("belum", "Belum ada (menyusul)")]
     jenis_tagihan = models.CharField(max_length=10, choices=JENIS_TAGIHAN, blank=True, default="")
+    # 15 Des 2026: nomor pesanan versi supplier (SO / nomor order). Rujukan saja, bukan tagihan. Ikut ke PO
+    # lanjutan dan pecahan, bisa dicari.
+    nomor_so = models.CharField(max_length=60, blank=True, default="")
     tanggal_faktur = models.DateField(null=True, blank=True)
     jatuh_tempo = models.DateField(null=True, blank=True)
     mode_ppn = models.CharField(max_length=20, choices=MODE_PPN, default="tanpa")

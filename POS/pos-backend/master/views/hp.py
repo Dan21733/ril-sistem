@@ -739,6 +739,7 @@ def input_beli(request):
         with transaction.atomic():
             po = svc.buat(request.user, supplier_id=d.get("supplier"), tanggal_pesan=hari_ini,
                           catatan=d.get("catatan") or "", toko=toko_aktif(request))
+            svc.isi_nomor_so(request.user, po, d)
             for b in baris:
                 if not isinstance(b, dict):
                     raise Tolak("Daftar barang tidak terbaca. Muat ulang halaman lalu coba lagi.")

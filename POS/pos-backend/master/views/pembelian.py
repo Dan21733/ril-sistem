@@ -46,6 +46,7 @@ def daftar(request):
     cari = layanan.rapikan_teks(request.GET.get("q"))
     if cari:
         qs = qs.filter(Q(nomor__icontains=cari) | Q(nomor_faktur__icontains=cari) | Q(nomor_surat_jalan__icontains=cari)
+                       | Q(nomor_so__icontains=cari)
                        | Q(ekspedisi__icontains=cari)
                        | Q(supplier__nama__icontains=cari) | Q(supplier__alias__icontains=cari) | Q(baris__item_name__icontains=cari)).distinct()
     if saring == "hutang":

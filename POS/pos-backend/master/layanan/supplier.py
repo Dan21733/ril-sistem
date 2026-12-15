@@ -107,7 +107,8 @@ def nota(*, supplier=None, saring=None, cari=""):
         po, fk = saring(po), saring(fk)
     cari = rapikan_teks(cari)
     if cari:
-        qp = Q(nomor__icontains=cari) | Q(nomor_faktur__icontains=cari) | Q(catatan__icontains=cari) | q_cari(cari, "supplier__")
+        qp = (Q(nomor__icontains=cari) | Q(nomor_faktur__icontains=cari) | Q(catatan__icontains=cari) | Q(nomor_so__icontains=cari)
+              | Q(nomor_surat_jalan__icontains=cari) | q_cari(cari, "supplier__"))
         qf = Q(nomor_faktur__icontains=cari) | Q(keterangan__icontains=cari) | Q(catatan__icontains=cari) | q_cari(cari, "supplier__")
         po, fk = po.filter(qp), fk.filter(qf)
     from django.db.models.functions import Coalesce

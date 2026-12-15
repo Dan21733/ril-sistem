@@ -291,7 +291,7 @@ def pecah_dari_form(pengguna, po, data):
     ada = lambda daftar: any((_qty(b) or 0) > 0 for b in daftar)
     tinggal = [b for b in po.baris.all() if not any(b in d for d in peta.values())]
     if not ada(tinggal):
-        raise Tolak("Faktur 1 tidak punya barang yang datang. Pindahkan sebagian barang kembali ke Faktur 1.")
+        raise Tolak("Tagihan 1 tidak punya barang yang datang. Pindahkan sebagian barang kembali ke Tagihan 1.")
     k = po.kiriman
     if k is None:
         k = Kiriman.objects.create(
@@ -306,7 +306,7 @@ def pecah_dari_form(pengguna, po, data):
     baru = []
     for n in sorted(peta):
         baris = peta[n]
-        label = f"Faktur {n + 1}"
+        label = f"Tagihan {n + 1}"
         if not ada(baris):
             raise Tolak(f"{label} belum punya barang yang datang.")
         mode = data.get(f"mode_ppn_{n}") or po.mode_ppn
@@ -318,7 +318,7 @@ def pecah_dari_form(pengguna, po, data):
         p2 = Pembelian.objects.create(
             nomor=svc._nomor_baru(po.tanggal_pesan), toko=po.toko, supplier=po.supplier, status=po.status,
             tanggal_pesan=po.tanggal_pesan, dibuat_oleh=pengguna.username,
-            catatan=f"Dipisah dari {po.nomor} (satu surat jalan, beda faktur).", pesanan_asal=po,
+            catatan=f"Dipisah dari {po.nomor} (satu surat jalan, beda faktur).", pesanan_asal=po, nomor_so=po.nomor_so,
             tanggal_terima=po.tanggal_terima, diterima_oleh=po.diterima_oleh, catatan_terima=po.catatan_terima,
             nomor_faktur=rapikan_teks(data.get(f"nomor_faktur_{n}"))[:60], tanggal_faktur=tanggal_faktur,
             jenis_tagihan=svc.baca_jenis_tagihan(data.get(f"jenis_tagihan_{n}"), rapikan_teks(data.get(f"nomor_faktur_{n}"))[:60]),

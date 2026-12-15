@@ -1,0 +1,31 @@
+{# 15 Des 2026: tombol "Tidak datang" per baris di form barang datang. Jumlah jadi 0, baris abu-abu, dan catatan
+   perubahan terisi sendiri ("Belum datang: ...") selama belum diubah tangan. Sisanya ditunggu (PO lanjutan) saat ACC. #}
+<script>
+(() => {
+  const form = document.currentScript.closest('form'); if (!form) return;
+  const catatan = form.querySelector('[name=catatan_terima]');
+  const angka = t => parseFloat(String(t || '').replace(/\./g, '').replace(',', '.')) || 0;
+  const isian = [...form.querySelectorAll('input[name^="terima_"][data-pesan]')];
+  function rapikan(){
+    const belum = [], kurang = [];
+    isian.forEach(i => {
+      const tr = i.closest('tr'), n = angka(i.value), p = angka(i.dataset.pesan), b = tr.querySelector('[data-tidak-datang]');
+      tr.classList.toggle('tidak-datang', n === 0);
+      if (b) b.textContent = n === 0 ? 'Ternyata datang' : 'Tidak datang';
+      if (n === 0) belum.push(i.dataset.nama); else if (n < p) kurang.push(i.dataset.nama);
+    });
+    if (!catatan) return;
+    const teks = [belum.length ? 'Belum datang: ' + belum.join(', ') + '.' : '', kurang.length ? 'Datang kurang: ' + kurang.join(', ') + '.' : ''].filter(Boolean).join(' ');
+    // Hanya menimpa catatan yang dibuat otomatis; yang diketik sendiri dibiarkan.
+    if (!catatan.value.trim() || catatan.value === catatan.dataset.otomatis){ catatan.value = teks; catatan.dataset.otomatis = teks; }
+  }
+  form.addEventListener('click', e => {
+    const b = e.target.closest('[data-tidak-datang]'); if (!b) return;
+    const i = b.closest('td').querySelector('input[name^="terima_"]');
+    i.value = angka(i.value) === 0 ? i.dataset.pesan : '0';
+    rapikan();
+  });
+  isian.forEach(i => i.addEventListener('input', rapikan));
+  rapikan();
+})();
+</script>

@@ -50,6 +50,20 @@ def baca_jenis_tagihan(nilai, nomor=""):
     return nilai or ("faktur" if nomor else "")
 
 
+def isi_nomor_so(pengguna, po, data):
+    """Nomor SO / pesanan supplier (15 Des 2026): diisi di pesanan, form barang datang, data faktur, atau
+    Ubah tagihan. Hanya kalau isiannya ada di form; dicatat di log kalau berubah."""
+    if "nomor_so" not in data:
+        return
+    baru = rapikan_teks(data.get("nomor_so"))[:60]
+    if baru != po.nomor_so:
+        layanan.catat(pengguna, sumber="pembelian", objek="pembelian", kolom="nomor SO",
+                      lama=po.nomor_so or "-", baru=baru or "-", catatan=po.nomor)
+        po.nomor_so = baru
+        if po.pk:
+            Pembelian.objects.filter(pk=po.pk).update(nomor_so=baru)
+
+
 def ubah_tagihan(pengguna, po, data):
     """Tagihan menyusul setelah ACC (15 Des 2026): jenis, nomor, dan jatuh tempo boleh diisi kapan saja.
     Angka hutang, tanggal faktur, dan PPN tidak berubah (sudah dikunci saat ACC)."""
@@ -65,6 +79,7 @@ def ubah_tagihan(pengguna, po, data):
             po.jatuh_tempo.isoformat() if po.jatuh_tempo else "-")
     po.jenis_tagihan, po.nomor_faktur, po.jatuh_tempo = jenis, nomor, tempo
     po.save(update_fields=["jenis_tagihan", "nomor_faktur", "jatuh_tempo"])
+    isi_nomor_so(pengguna, po, data)
     baru = (po.get_jenis_tagihan_display() if jenis else "-", nomor or "-", tempo.isoformat() if tempo else "-")
     if lama != baru:
         layanan.catat(pengguna, sumber="pembelian", objek="pembelian", kolom="tagihan",
@@ -588,6 +603,7 @@ def pecah_per_pic(pengguna, po):
                 nomor=_nomor_baru(po.tanggal_pesan), toko=po.toko, supplier=po.supplier, tanggal_pesan=po.tanggal_pesan,
                 catatan=f"Pecahan dari {po.nomor}" + (f". {po.catatan}" if po.catatan else ""),
                 dibuat_oleh=pengguna.username, mode_ppn=po.mode_ppn, penerima=boleh[pic], penerima_manual=True,
+                nomor_so=po.nomor_so,
                 lokasi_id=lok[0][0] if lok else None)
             PembelianBaris.objects.filter(pk__in=[b.pk for b, _ in kelompok[pic]]).update(pembelian=p2)
             baru.append(p2)
@@ -710,6 +726,7 @@ def simpan_pesanan(pengguna, po, data, berkas=(), *, hak=frozenset(), toko=None)
         else:
             _harus(po, "dibuat")
             _ubah_kepala(pengguna, po, data)
+        isi_nomor_so(pengguna, po, data)
         ada = {b.varian_id: b for b in po.baris.all()}
         info_semua = {v.id: v for v in VarianInfo.objects.filter(
             pk__in=[int(r.get("varian_id")) for r in daftar if str(r.get("varian_id") or "").isdigit()])}
@@ -839,6 +856,7 @@ def catat_datang(pengguna, po, data):
         po.catatan_terima = catatan
         po.nomor_faktur = rapikan_teks(data.get("nomor_faktur"))[:60]
         po.jenis_tagihan = baca_jenis_tagihan(data.get("jenis_tagihan"), po.nomor_faktur)
+        isi_nomor_so(pengguna, po, data)
         po.tanggal_faktur = tanggal_faktur
         po.jatuh_tempo = baca_tanggal(data.get("jatuh_tempo"), label="Jatuh tempo")
         po.mode_ppn = mode
@@ -955,6 +973,7 @@ def _buat_lanjutan(pengguna, po, sisa):
     baru = Pembelian.objects.create(
         nomor=_nomor_baru(hari_ini), toko=po.toko, supplier=po.supplier, tanggal_pesan=hari_ini,
         catatan=f"Sisa dari {po.nomor}", dibuat_oleh=pengguna.username, mode_ppn=po.mode_ppn, lanjutan_dari=po,
+        nomor_so=po.nomor_so,
         lokasi=po.lokasi, penerima=po.penerima, penerima_manual=po.penerima_manual)
     for b, n in sisa:
         PembelianBaris.objects.create(pembelian=baru, varian=b.varian, item_name=b.item_name, variant=b.variant,
@@ -1161,6 +1180,7 @@ def lengkapi_faktur(pengguna, po, data):
                 _isi_lokasi(po, b, data)
         po.nomor_faktur = rapikan_teks(data.get("nomor_faktur"))[:60]
         po.jenis_tagihan = baca_jenis_tagihan(data.get("jenis_tagihan"), po.nomor_faktur)
+        isi_nomor_so(pengguna, po, data)
         po.tanggal_faktur = tanggal_faktur
         po.jatuh_tempo = baca_tanggal(data.get("jatuh_tempo"), label="Jatuh tempo")
         po.mode_ppn = mode
