@@ -909,9 +909,15 @@ def supplier(request):
             "pkp": request.POST.get("pkp") == "1",
             "npwp": layanan.rapikan_teks(request.POST.get("npwp")),
             "catatan": layanan.rapikan_teks(request.POST.get("catatan")),
+            "lunasi_dulu": request.POST.get("lunasi_dulu") == "1",
         }
         try:
             data["alias"] = svc_supplier.rapikan_alias(request.POST.get("alias"), nama)
+            # 15 Des 2026: tempo bawaan (hari) kalau nota supplier tidak menulis jatuh tempo.
+            tempo = (request.POST.get("tempo_bawaan") or "").strip()
+            if tempo and (not tempo.isdigit() or not 1 <= int(tempo) <= 365):
+                raise Tolak("Tempo bawaan diisi jumlah hari, 1 sampai 365 (kosongkan kalau tidak ada).")
+            data["tempo_bawaan"] = int(tempo) if tempo else None
             if aksi == "tambah":
                 if not nama:
                     raise Tolak("Nama supplier wajib diisi.")

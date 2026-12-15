@@ -11,6 +11,10 @@
     <div><label>Telepon</label><input type="text" name="telepon" value="{% if dibuka %}{{ dibuka.telepon }}{% endif %}"></div>
     <div><label>Status pajak</label><select name="pkp"><option value="0">Bukan PKP / belum tahu</option><option value="1" {% if dibuka.pkp %}selected{% endif %}>PKP (memberi faktur pajak)</option></select></div>
     <div><label>NPWP</label><input type="text" name="npwp" value="{% if dibuka %}{{ dibuka.npwp }}{% endif %}"></div>
+    <div><label>Tempo bawaan <span class="redup">(hari, kalau nota tidak menulis jatuh tempo)</span></label><input type="number" name="tempo_bawaan" min="1" max="365" inputmode="numeric" value="{% if dibuka.tempo_bawaan %}{{ dibuka.tempo_bawaan }}{% endif %}" placeholder="mis. 60">
+      <div class="kecil redup">Jatuh tempo nota tanpa tempo = tanggal nota + sekian hari, ditandai ≈ (perkiraan) di daftar hutang.</div></div>
+    <div><label style="display:flex;gap:8px;align-items:center;font-weight:400"><input type="checkbox" name="lunasi_dulu" value="1" {% if dibuka.lunasi_dulu %}checked{% endif %} style="width:auto"> Lunasi dulu sebelum pesan lagi</label>
+      <div class="kecil redup">Pesanan baru ke supplier ini memunculkan peringatan kalau hutang lamanya belum lunas.</div></div>
     <div><label>Alamat</label><input type="text" name="alamat" value="{% if dibuka %}{{ dibuka.alamat }}{% endif %}"></div>
     <div><label>Catatan</label><input type="text" name="catatan" value="{% if dibuka %}{{ dibuka.catatan }}{% endif %}"></div>
   </div>

@@ -72,6 +72,8 @@ STATUS_NOTA = [
     ("lunas", "Lunas"),
     ("batal", "Batal"),
 ]
+# Pilihan saring di daftar nota: status + "Menunggu tagihan" (15 Des 2026: barang sudah datang, kertas tagihan menyusul).
+PILIHAN_STATUS = STATUS_NOTA[:3] + [("tagihan", "Menunggu tagihan")] + STATUS_NOTA[3:]
 
 
 def _status_po(p):
@@ -121,8 +123,10 @@ def nota(*, supplier=None, saring=None, cari=""):
         hasil.append({
             "jenis": "po", "id": p.pk, "nomor": p.nomor_faktur or p.nomor, "sub": p.nomor if p.nomor_faktur else "",
             "tanggal": p.tanggal_faktur or p.tanggal_terima or p.tanggal_pesan, "supplier": p.supplier,
-            "status": st, "label": label[st], "total": total, "sisa": max(sisa, 0), "jatuh_tempo": p.jatuh_tempo,
-            "terlambat": bool(st == "belum_bayar" and p.jatuh_tempo and p.jatuh_tempo < hari_ini),
+            "status": st, "label": label[st], "total": total, "sisa": max(sisa, 0), "jatuh_tempo": p.tempo,
+            "tempo_kira": p.tempo_kira, "terlambat": bool(st == "belum_bayar" and p.tempo and p.tempo < hari_ini),
+            "jenis_tagihan": p.jenis_tagihan,
+            "tunggu_tagihan": p.jenis_tagihan == "belum" and st in ("datang", "belum_bayar"),
             "foto": foto_po.get(p.pk, 0), "perkiraan": st in ("dipesan", "datang"), "dibuat": p.dibuat_waktu,
             "tt": p.tt if p.tt_id and p.tt.status != "batal" else None,
             "bisa_tt": st == "belum_bayar" and not (p.tt_id and p.tt.status == "belum"),
@@ -132,8 +136,9 @@ def nota(*, supplier=None, saring=None, cari=""):
         hasil.append({
             "jenis": "faktur", "id": f.pk, "nomor": f.nomor_faktur, "sub": "catat langsung",
             "tanggal": f.tanggal_faktur, "supplier": f.supplier, "status": st, "label": label[st],
-            "total": f.total, "sisa": max(f.sisa, 0), "jatuh_tempo": f.jatuh_tempo,
-            "terlambat": bool(st == "belum_bayar" and f.jatuh_tempo and f.jatuh_tempo < hari_ini),
+            "total": f.total, "sisa": max(f.sisa, 0), "jatuh_tempo": f.tempo, "tempo_kira": f.tempo_kira,
+            "terlambat": bool(st == "belum_bayar" and f.tempo and f.tempo < hari_ini),
+            "jenis_tagihan": "", "tunggu_tagihan": False,
             "foto": foto_fk.get(f.pk, 0), "perkiraan": False, "dibuat": f.dibuat_waktu,
             "tt": f.tt if f.tt_id and f.tt.status != "batal" else None,
             "bisa_tt": st == "belum_bayar" and not (f.tt_id and f.tt.status == "belum"),
@@ -155,6 +160,7 @@ def ringkas(daftar):
     n = {k: 0 for k, _ in STATUS_NOTA}
     for x in daftar:
         n[x["status"]] += 1
+    n["tagihan"] = sum(1 for x in daftar if x["tunggu_tagihan"])
     hutang = sum(x["sisa"] for x in daftar if x["status"] == "belum_bayar")
     return {"n": n, "semua": len(daftar) - n["batal"], "hutang": hutang,
             "terlambat": sum(1 for x in daftar if x["terlambat"])}
@@ -178,6 +184,8 @@ def urutkan(daftar, urut):
 
 
 def saring_status(daftar, status):
+    if status == "tagihan":
+        return [x for x in daftar if x["tunggu_tagihan"]]
     if status in dict(STATUS_NOTA):
         return [x for x in daftar if x["status"] == status]
     return [x for x in daftar if x["status"] != "batal"]

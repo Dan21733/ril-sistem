@@ -180,7 +180,16 @@ def _konteks_editor(request, po, kirim=None):
         "usulan": svc.usulan_penerima(po)[0] if po else None,
         "rincian_pic": svc.rincian_pic(po) if po else [],
         "baris_awal": baris, "kirim": kirim or {},
+        # 15 Des 2026: supplier "lunasi dulu sebelum pesan lagi" yang masih berhutang -> peringatan di pesanan baru.
+        "peringatan_lunasi": _peringatan_json() if po is None else "{}",
     }
+
+
+def _peringatan_json():
+    import json
+    return json.dumps({str(k): {"sisa": f"Rp{v['sisa']:,}".replace(",", "."), "n": v["n"],
+                                "sejak": v["sejak"].strftime("%d %b %Y") if v["sejak"] else ""}
+                       for k, v in svc.peringatan_lunasi().items()})
 
 
 def _sesudah_simpan(request, po):
@@ -204,7 +213,7 @@ def supplier_nota(request, supplier_id=None):
     return render(request, "master/supplier_nota.html", {
         "tt_buka": svc_tt.terbuka(sup, saring=lambda qs: saring_toko(qs, request)), "hari_ini": timezone.localdate(),
         "menu": "supplier_nota", "sup": sup, "daftar": daftar[:300], "lebih": max(len(daftar) - 300, 0),
-        "ringkas": svc_sup.ringkas(semua), "status": status, "cari": cari, "pilihan_status": svc_sup.STATUS_NOTA,
+        "ringkas": svc_sup.ringkas(semua), "status": status, "cari": cari, "pilihan_status": svc_sup.PILIHAN_STATUS,
         "daftar_supplier": Supplier.objects.filter(aktif=True),
     })
 
@@ -456,6 +465,9 @@ def detail(request, po_id):
                 _ubah_surat_jalan(request, po)
                 svc.lengkapi_faktur(request.user, po, request.POST)
                 messages.success(request, "Data faktur tersimpan." + _pesan_pecah(po))
+            elif aksi == "tagihan":
+                svc.ubah_tagihan(request.user, po, request.POST)
+                messages.success(request, "Data tagihan tersimpan.")
             elif aksi == "kembalikan":
                 svc.kembalikan(request.user, po)
                 messages.info(request, "Dikembalikan untuk diperbaiki.")
@@ -510,7 +522,8 @@ def detail(request, po_id):
         "pengirim_pilihan": Pembelian.PENGIRIM,
         "boleh_harga": "ubah_harga" in hak_pengguna(request.user),
         "tarif_sekarang": svc.tarif_pada(tanggal),
-        "terlambat": bool(po.status == "diterima" and po.sisa > 0 and po.jatuh_tempo and po.jatuh_tempo < timezone.localdate()),
+        "terlambat": bool(po.status == "diterima" and po.sisa > 0 and po.tempo and po.tempo < timezone.localdate()),
+        "jenis_tagihan": Pembelian.JENIS_TAGIHAN,
         "pilihan_lokasi": svc_lokasi.pilihan() if svc.stok_ikut(po) else [],
         "kurang": svc.sisa_belum_datang(po) if po.status == "menunggu" else [],
         "lanjutan": list(po.lanjutan.all()),

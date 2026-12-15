@@ -40,6 +40,53 @@ from master.models import (
 )
 
 
+def baca_jenis_tagihan(nilai, nomor=""):
+    """Jenis dasar tagihan (15 Des 2026). Tidak dipilih tapi nomor diisi = faktur; dua-duanya kosong = tidak diisi."""
+    nilai = (nilai or "").strip()
+    if nilai and nilai not in dict(Pembelian.JENIS_TAGIHAN):
+        raise Tolak("Jenis tagihan tidak dikenal.")
+    if nilai == "belum" and nomor:
+        raise Tolak("Tagihan \"belum ada\" tapi nomornya diisi. Pilih jenisnya (faktur/nota/SO/kwitansi) atau kosongkan nomornya.")
+    return nilai or ("faktur" if nomor else "")
+
+
+def ubah_tagihan(pengguna, po, data):
+    """Tagihan menyusul setelah ACC (15 Des 2026): jenis, nomor, dan jatuh tempo boleh diisi kapan saja.
+    Angka hutang, tanggal faktur, dan PPN tidak berubah (sudah dikunci saat ACC)."""
+    if po.status != "diterima":
+        raise Tolak("Sebelum ACC, isi data tagihan lewat formulir data faktur.")
+    nomor = rapikan_teks(data.get("nomor_faktur"))[:60]
+    jenis = baca_jenis_tagihan(data.get("jenis_tagihan"), nomor)
+    tempo = baca_tanggal(data.get("jatuh_tempo"), label="Jatuh tempo")
+    dasar = po.tanggal_faktur or po.tanggal_terima
+    if tempo and dasar and tempo < dasar:
+        raise Tolak("Jatuh tempo lebih awal dari tanggal faktur/datang.")
+    lama = (po.get_jenis_tagihan_display() if po.jenis_tagihan else "-", po.nomor_faktur or "-",
+            po.jatuh_tempo.isoformat() if po.jatuh_tempo else "-")
+    po.jenis_tagihan, po.nomor_faktur, po.jatuh_tempo = jenis, nomor, tempo
+    po.save(update_fields=["jenis_tagihan", "nomor_faktur", "jatuh_tempo"])
+    baru = (po.get_jenis_tagihan_display() if jenis else "-", nomor or "-", tempo.isoformat() if tempo else "-")
+    if lama != baru:
+        layanan.catat(pengguna, sumber="pembelian", objek="pembelian", kolom="tagihan",
+                      lama=" · ".join(lama), baru=" · ".join(baru), catatan=po.nomor)
+    return po
+
+
+def peringatan_lunasi():
+    """{supplier_id: {"sisa", "sejak", "n"}} untuk supplier "lunasi dulu sebelum pesan lagi" yang masih berhutang."""
+    hasil = {}
+    for p in hutang_terbuka():
+        if not p.supplier.lunasi_dulu:
+            continue
+        tgl = getattr(p, "tanggal_faktur", None) or getattr(p, "tanggal_terima", None)
+        r = hasil.setdefault(p.supplier_id, {"sisa": 0, "sejak": tgl, "n": 0})
+        r["sisa"] += p.sisa
+        r["n"] += 1
+        if tgl and (r["sejak"] is None or tgl < r["sejak"]):
+            r["sejak"] = tgl
+    return hasil
+
+
 def baca_tanggal(nilai, *, wajib=False, label="Tanggal"):
     teks = str(nilai or "").strip()
     if not teks:
@@ -791,6 +838,7 @@ def catat_datang(pengguna, po, data):
         po.diterima_oleh = pengguna.username
         po.catatan_terima = catatan
         po.nomor_faktur = rapikan_teks(data.get("nomor_faktur"))[:60]
+        po.jenis_tagihan = baca_jenis_tagihan(data.get("jenis_tagihan"), po.nomor_faktur)
         po.tanggal_faktur = tanggal_faktur
         po.jatuh_tempo = baca_tanggal(data.get("jatuh_tempo"), label="Jatuh tempo")
         po.mode_ppn = mode
@@ -1112,6 +1160,7 @@ def lengkapi_faktur(pengguna, po, data):
             if f"lokasi_{b.id}" in data:
                 _isi_lokasi(po, b, data)
         po.nomor_faktur = rapikan_teks(data.get("nomor_faktur"))[:60]
+        po.jenis_tagihan = baca_jenis_tagihan(data.get("jenis_tagihan"), po.nomor_faktur)
         po.tanggal_faktur = tanggal_faktur
         po.jatuh_tempo = baca_tanggal(data.get("jatuh_tempo"), label="Jatuh tempo")
         po.mode_ppn = mode
@@ -1381,7 +1430,8 @@ def hutang_terbuka(toko=None):
     if toko:
         po, fm = po.filter(toko=toko), fm.filter(toko=toko)
     aktif = [p for p in po if p.sisa > 0] + [f for f in fm if f.sisa > 0]
-    aktif.sort(key=lambda x: (x.jatuh_tempo is None, x.jatuh_tempo or date.max, x.supplier.nama))
+    # 15 Des 2026: tanpa jatuh tempo tertulis -> perkiraan dari tempo bawaan supplier (x.tempo).
+    aktif.sort(key=lambda x: (x.tempo is None, x.tempo or date.max, x.supplier.nama))
     return aktif
 
 
@@ -1391,8 +1441,8 @@ def ringkasan_hutang(hari_ini=None, toko=None):
     return {
         "jumlah": len(aktif),
         "total": sum(p.sisa for p in aktif),
-        "lewat": [p for p in aktif if p.jatuh_tempo and p.jatuh_tempo < hari_ini],
-        "segera": [p for p in aktif if p.jatuh_tempo and 0 <= (p.jatuh_tempo - hari_ini).days <= 7],
+        "lewat": [p for p in aktif if p.tempo and p.tempo < hari_ini],
+        "segera": [p for p in aktif if p.tempo and 0 <= (p.tempo - hari_ini).days <= 7],
     }
 
 

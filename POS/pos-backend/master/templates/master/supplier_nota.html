@@ -58,7 +58,7 @@ td.pilih-sel input{width:18px;height:18px;accent-color:var(--aksen)}</style>
     <td><span class="st {{ x.status }}">{{ x.label }}</span></td>
     <td class="angka">{% if x.total %}{{ x.total|ribuan }}{% if x.perkiraan %}<div class="kecil redup">perkiraan</div>{% endif %}{% else %}<span class="redup">-</span>{% endif %}</td>
     <td class="angka">{% if x.sisa %}<b>{{ x.sisa|ribuan }}</b>{% else %}<span class="redup">-</span>{% endif %}</td>
-    <td>{% if x.jatuh_tempo %}<span {% if x.terlambat %}style="color:var(--bahaya)"{% endif %}>{{ x.jatuh_tempo|date:"d M Y" }}</span>{% else %}<span class="redup">-</span>{% endif %}</td>
+    <td>{% if x.jatuh_tempo %}<span {% if x.terlambat %}style="color:var(--bahaya)"{% endif %}>{% if x.tempo_kira %}<span title="Perkiraan: nota tidak menulis jatuh tempo, dihitung dari tempo bawaan supplier">≈ </span>{% endif %}{{ x.jatuh_tempo|date:"d M Y" }}</span>{% else %}<span class="redup">-</span>{% endif %}{% if x.tunggu_tagihan %}<div><span class="label">tagihan menyusul</span></div>{% endif %}</td>
     <td>{% if x.foto %}{{ x.foto }} foto{% else %}<span class="redup">belum</span>{% endif %}</td>
   </tr>
   {% empty %}<tr><td colspan="9" class="redup" style="padding:28px;text-align:center">{% if cari %}Tidak ada nota yang cocok dengan "{{ cari }}".{% else %}Belum ada nota.{% endif %}</td></tr>

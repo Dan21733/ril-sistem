@@ -26,6 +26,7 @@
   <div class="kartu po-kepala">
     <div class="po-sup"><label>Supplier</label>
       <select name="supplier" required data-cari="Ketik nama supplier, mis. kuda"{% if not po %} data-cari-tambah="laci-supplier"{% endif %}><option value="">Pilih</option>{% for s in daftar_supplier %}<option value="{{ s.id }}" {% if po and s.id == po.supplier_id or not po and s.id == pilih_supplier %}selected{% endif %}>{{ s.nama_lengkap }}{% if s.pkp %} · PKP{% endif %}</option>{% endfor %}</select></div>
+    <div class="pesan warning" id="peringatan-lunasi" hidden style="grid-column:1/-1;margin:0"></div>
     <div class="po-tgl"><label>Tanggal pesan</label><input type="date" name="tanggal_pesan" value="{% if kirim.tanggal_pesan %}{{ kirim.tanggal_pesan }}{% elif po %}{{ po.tanggal_pesan|date:'Y-m-d' }}{% else %}{{ hari_ini|date:'Y-m-d' }}{% endif %}" required></div>
     <div><label>Diterima oleh (PIC)</label><select name="penerima">
       <option value="otomatis" {% if not po or not po.penerima_manual %}selected{% endif %}>Otomatis dari barang{% if usulan %} ({{ usulan.first_name|default:usulan.username }}){% endif %}</option>
@@ -60,6 +61,21 @@
 {% if po and rincian_pic|length > 1 %}<form method="post" id="form-pecah" data-tanya="Pecah PO ini jadi satu PO per PIC? Supplier dan harga tetap sama.">{% csrf_token %}<input type="hidden" name="aksi" value="pecah"></form>{% endif %}
 <div id="po-lihat" hidden><img alt="Foto nota"></div>
 <aside class="laci-barang" id="po-laci" hidden></aside><div class="laci-latar" id="po-laci-latar" hidden></div>
+{# 15 Des 2026: supplier "lunasi dulu sebelum pesan lagi". Peringatan saja, tidak memblokir. #}
+<script id="data-lunasi" type="application/json">{{ peringatan_lunasi|default:"{}"|safe }}</script>
+<script>
+(function(){
+  const data = JSON.parse(document.getElementById('data-lunasi').textContent || '{}'),
+        sel = document.querySelector('#po-editor select[name=supplier]'), kotak = document.getElementById('peringatan-lunasi');
+  if (!sel || !kotak) return;
+  const cek = () => {
+    const d = data[sel.value];
+    kotak.hidden = !d;
+    if (d) kotak.textContent = `Masih ada hutang ${d.sisa} ke supplier ini (${d.n} nota, sejak ${d.sejak}). Supplier ini biasanya dilunasi dulu sebelum pesan lagi.`;
+  };
+  sel.addEventListener('change', cek); cek();
+})();
+</script>
 {{ baris_awal|json_script:"po-baris-awal" }}
 <script>
 (function(){

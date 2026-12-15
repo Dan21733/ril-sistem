@@ -700,8 +700,14 @@ def input_(request):
     return _tampil(request, "hp/input.html", {
         "tab": "", "hak_beli": "ubah_stok" in hak, "hari_ini": timezone.localdate(),
         "supplier": Supplier.objects.filter(aktif=True).order_by("nama"), "lokasi": svc_lokasi.pilihan(),
-        "maks_foto": MAKS_FOTO, "mode_ppn": Pembelian.MODE_PPN,
+        "maks_foto": MAKS_FOTO, "mode_ppn": Pembelian.MODE_PPN, "jenis_tagihan": Pembelian.JENIS_TAGIHAN,
+        "peringatan_lunasi": _peringatan_lunasi_json(),
     })
+
+
+def _peringatan_lunasi_json():
+    from master.views.pembelian import _peringatan_json
+    return _peringatan_json()
 
 
 @require_POST
@@ -741,6 +747,7 @@ def input_beli(request):
             if datang:
                 isi = {"mode_ppn": d.get("mode_ppn") or po.mode_ppn, "tanggal_terima": hari_ini,
                        "tanggal_faktur": hari_ini, "nomor_faktur": d.get("nomor_faktur") or "",
+                       "jenis_tagihan": d.get("jenis_tagihan") or "",
                        "jatuh_tempo": d.get("jatuh_tempo") or "", "ongkir": d.get("ongkir") or "",
                        "lokasi_semua": d.get("lokasi") or ""}
                 for pb in po.baris.all():
@@ -1110,7 +1117,7 @@ def supplier_nota(request, supplier_id=None):
     return _tampil(request, "hp/supplier_nota.html", {
         "tt_buka": svc_tt.terbuka(sup, saring=_saring_hp(request)), "hari_ini": timezone.localdate(),
         "tab": "", "sup": sup, "daftar": daftar[:200], "lebih": max(len(daftar) - 200, 0), "cari": cari,
-        "status": status, "ringkas": svc_sup.ringkas(semua), "pilihan_status": svc_sup.STATUS_NOTA,
+        "status": status, "ringkas": svc_sup.ringkas(semua), "pilihan_status": svc_sup.PILIHAN_STATUS,
         "urut": urut, "pilihan_urut": svc_sup.URUT_NOTA})
 
 

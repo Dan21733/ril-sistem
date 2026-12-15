@@ -296,6 +296,17 @@ class Impor(models.Model):
         ordering = ["-waktu"]
 
 
+def _tempo(nota, dasar):
+    """(tanggal, perkiraan?) untuk nota supplier: jatuh tempo tertulis, atau dasar + tempo bawaan supplier."""
+    if nota.jatuh_tempo:
+        return nota.jatuh_tempo, False
+    hari = nota.supplier.tempo_bawaan if nota.supplier_id else None
+    if hari is None or dasar is None:
+        return None, False
+    from datetime import timedelta
+    return dasar + timedelta(days=hari), True
+
+
 class Supplier(models.Model):
     nama = models.CharField(max_length=150, unique=True)
     # Nama lain yang dipakai sehari-hari (pemilik, sales, singkatan), dipisah koma.
@@ -309,6 +320,11 @@ class Supplier(models.Model):
     npwp = models.CharField(max_length=30, blank=True, default="")
     catatan = models.TextField(blank=True, default="")
     aktif = models.BooleanField(default=True)
+    # 15 Des 2026: tempo kalau faktur/nota tidak menulis jatuh tempo (supplier lama, tempo fleksibel).
+    # Jatuh tempo PO tanpa tempo = tanggal faktur/datang + sekian hari, ditampilkan sebagai perkiraan (≈).
+    tempo_bawaan = models.PositiveSmallIntegerField(null=True, blank=True)
+    # Aturan tak tertulis "lunasi dulu sebelum pesan lagi": peringatan saat membuat pesanan baru.
+    lunasi_dulu = models.BooleanField(default=False)
 
     class Meta:
         db_table = "master_supplier"
@@ -433,6 +449,10 @@ class Pembelian(models.Model):
     diterima_oleh = models.CharField(max_length=150, blank=True, default="")
     catatan_terima = models.TextField(blank=True, default="")
     nomor_faktur = models.CharField(max_length=60, blank=True, default="")
+    # 15 Des 2026: dokumen yang menjadi dasar tagihan (nomornya di nomor_faktur). Kosong = tidak diisi (data lama).
+    JENIS_TAGIHAN = [("faktur", "Faktur"), ("nota", "Nota"), ("so", "SO / nomor order"), ("kwitansi", "Kwitansi"),
+                     ("belum", "Belum ada (menyusul)")]
+    jenis_tagihan = models.CharField(max_length=10, choices=JENIS_TAGIHAN, blank=True, default="")
     tanggal_faktur = models.DateField(null=True, blank=True)
     jatuh_tempo = models.DateField(null=True, blank=True)
     mode_ppn = models.CharField(max_length=20, choices=MODE_PPN, default="tanpa")
@@ -502,6 +522,15 @@ class Pembelian(models.Model):
     class Meta:
         db_table = "master_pembelian"
         ordering = ["-dibuat_waktu", "-id"]
+
+    @property
+    def tempo(self):
+        """Jatuh tempo; kalau kosong, perkiraan dari tempo bawaan supplier (lihat tempo_kira)."""
+        return _tempo(self, self.tanggal_faktur or self.tanggal_terima)[0]
+
+    @property
+    def tempo_kira(self):
+        return _tempo(self, self.tanggal_faktur or self.tanggal_terima)[1]
 
     @property
     def sisa(self):
@@ -619,6 +648,14 @@ class FakturManual(models.Model):
         db_table = "master_faktur_manual"
         ordering = ["-tanggal_faktur", "-id"]
         constraints = [models.UniqueConstraint(fields=["toko", "supplier", "nomor_faktur"], name="master_faktur_manual_unik_toko")]
+
+    @property
+    def tempo(self):
+        return _tempo(self, self.tanggal_faktur)[0]
+
+    @property
+    def tempo_kira(self):
+        return _tempo(self, self.tanggal_faktur)[1]
 
     @property
     def sisa(self):

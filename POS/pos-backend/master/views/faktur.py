@@ -111,7 +111,7 @@ def hutang(request):
     daftar = svc_beli.hutang_terbuka(toko)
     for h in daftar:
         h.manual = isinstance(h, FakturManual)
-        h.lewat = bool(h.jatuh_tempo and h.jatuh_tempo < hari_ini)
+        h.lewat = bool(h.tempo and h.tempo < hari_ini)
     return render(request, "master/hutang.html", {
         "menu": "hutang", "daftar": daftar, "ringkas": svc_beli.ringkasan_hutang(hari_ini, toko), "hari_ini": hari_ini,
         "toko": toko,
