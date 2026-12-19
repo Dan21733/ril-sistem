@@ -183,3 +183,41 @@ class TagihanTempoTest(Dasar):
         r = self.client.get(url + "?datang=1")
         self.assertContains(r, '<details id="pesanan">')
         self.assertContains(r, "Ubah pesanan")
+
+    def test_bagian_toko_lain_tidak_masuk_stok_dan_catat_acc_sekali_klik(self):
+        """19 Des 2026: sebagian langsung untuk toko lain (MAX) saat datang; Catat & ACC sekali klik untuk pemilik."""
+        from pos.models import Item
+        from master.models import Toko
+        maks = Toko.objects.create(kode="MAX", nama="TK. Max Bangunan")
+        po = svc.buat(self.admin, supplier_id=self.biasa.id, tanggal_pesan="2026-12-18")
+        svc.tambah_baris(po, varian_id=self.info("Palu", "Kecil").id, jumlah=10, harga=5000)
+        self.assertTrue(svc.stok_ikut(po))
+        b = po.baris.get()
+        stok0 = Item.objects.get(item_name="Palu", variant="Kecil").in_stock
+        self.client.force_login(self.admin)
+        url = reverse("master:pembelian_detail", args=[po.id])
+        r = self.client.get(url + "?datang=1")
+        for teks in ("TK. Max Bangunan", "data-lokasi-semua", "Catat &amp; ACC", "+ tempat/toko lain"):
+            self.assertContains(r, teks)
+        dasar = {"aksi": "datang", "mode_ppn": "tanpa", "tanggal_terima": "2026-12-19",
+                 f"terima_{b.id}": 10, f"harga_{b.id}": 5000, f"toko_lain_{b.id}": maks.id}
+        self.client.post(url, {**dasar, f"jumlah_tl_{b.id}": 11, "lanjut": "acc"})   # lebih dari yang datang
+        po.refresh_from_db()
+        self.assertEqual(po.status, "dibuat")
+        self.client.post(url, {**dasar, f"jumlah_tl_{b.id}": 4, "lanjut": "acc"})
+        po.refresh_from_db()
+        b.refresh_from_db()
+        self.assertEqual(po.status, "diterima")                                # catat + ACC sekali klik
+        self.assertEqual((b.toko_lain, b.jumlah_toko_lain), (maks, 4))
+        self.assertEqual(Item.objects.get(item_name="Palu", variant="Kecil").in_stock, stok0 + 6)   # hanya bagian toko ini
+        self.assertEqual(po.total, 50000)                                       # faktur & hutang tetap utuh
+        self.assertEqual(svc.sisa_retur(po)[b.id], 6)
+        self.assertContains(self.client.get(url), "4 untuk TK. Max Bangunan")
+        # Catat saja (tanpa lanjut=acc) tetap menunggu ACC.
+        po2 = svc.buat(self.admin, supplier_id=self.biasa.id, tanggal_pesan="2026-12-18")
+        svc.tambah_baris(po2, varian_id=self.info("Palu", "Kecil").id, jumlah=2, harga=5000)
+        b2 = po2.baris.get()
+        self.client.post(reverse("master:pembelian_detail", args=[po2.id]),
+                         {"aksi": "datang", "mode_ppn": "tanpa", "tanggal_terima": "2026-12-19", f"terima_{b2.id}": 2, f"harga_{b2.id}": 5000})
+        po2.refresh_from_db()
+        self.assertEqual(po2.status, "menunggu")

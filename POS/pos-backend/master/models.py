@@ -575,6 +575,10 @@ class PembelianBaris(models.Model):
     # Kosong = semua di `lokasi`. lokasi2 kosong + jumlah_lokasi2 terisi = sebagian ke Toko (display).
     lokasi2 = models.ForeignKey("Lokasi", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
     jumlah_lokasi2 = models.IntegerField(null=True, blank=True)
+    # 19 Des 2026: sebagian langsung dipisah untuk toko lain saat datang (mis. MAX). Tidak masuk stok toko ini;
+    # faktur & hutang tetap utuh di PO ini. Belum jadi Transfer/saldo antar toko (menyusul).
+    toko_lain = models.ForeignKey("Toko", null=True, blank=True, on_delete=models.PROTECT, related_name="+")
+    jumlah_toko_lain = models.IntegerField(null=True, blank=True)
     # Hitungan pertama gudang (sebelum hitung ulang). Null = belum dihitung gudang.
     jumlah_hitung1 = models.IntegerField(null=True, blank=True)
     # Barang yang datang tapi tidak ada di pesanan (dicatat gudang, jumlah_pesan = 0).

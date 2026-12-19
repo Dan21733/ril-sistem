@@ -123,6 +123,32 @@ def _ubah_surat_jalan(request, po):
         po.refresh_from_db()
 
 
+def _boleh_catat_acc(request):
+    """Catat & ACC sekali klik (19 Des 2026): hanya pemilik (akun dengan semua hak). Admin keuangan tetap catat
+    saja lalu pemilik yang ACC."""
+    from master.layanan import kiriman as svc_kiriman
+    return svc_kiriman.boleh_sesudah_acc(request.user, hak_pengguna(request.user))
+
+
+def _catat_lalu_acc(request, po):
+    """Sesudah catat datang: ACC PO ini dan tagihan lain yang dipisah dari form yang sama. Sisa yang belum datang
+    ditunggu (PO lanjutan), sama dengan pilihan bawaan di kotak ACC."""
+    semua = [po] + list(getattr(po, "faktur_baru", None) or [])
+    lanjutan = []
+    for p in semua:
+        p.refresh_from_db()
+        try:
+            hasil = svc.acc(request.user, p, sisa="tunggu")
+        except Tolak as tolak:
+            messages.warning(request, f"Barang datang {p.nomor} sudah dicatat, tapi belum bisa di-ACC: {tolak}")
+            return
+        if getattr(hasil, "lanjutan_baru", None):
+            lanjutan.append(hasil.lanjutan_baru.nomor)
+    messages.success(request, "Barang datang dicatat dan di-ACC: stok, modal, dan hutang sudah diperbarui."
+                     + (f" {len(semua)} tagihan: " + ", ".join(p.nomor for p in semua) + "." if len(semua) > 1 else "")
+                     + (f" Sisa yang belum datang dibuatkan {', '.join(lanjutan)}." if lanjutan else ""))
+
+
 def _pesan_pecah(po):
     baru = getattr(po, "faktur_baru", None) or []
     if not baru:
@@ -461,7 +487,10 @@ def detail(request, po_id):
             elif aksi == "datang":
                 _ubah_surat_jalan(request, po)
                 svc.catat_datang(request.user, po, request.POST)
-                messages.success(request, "Barang datang dicatat. Menunggu ACC." + _pesan_pecah(po))
+                if request.POST.get("lanjut") == "acc" and _boleh_catat_acc(request):
+                    _catat_lalu_acc(request, po)
+                else:
+                    messages.success(request, "Barang datang dicatat. Menunggu ACC." + _pesan_pecah(po))
             elif aksi == "faktur":
                 _ubah_surat_jalan(request, po)
                 svc.lengkapi_faktur(request.user, po, request.POST)
@@ -533,6 +562,10 @@ def detail(request, po_id):
         "rincian_pic": svc.rincian_pic(po) if po.status == "dibuat" else [],
         "tanpa_harga": [b for b in po.baris.all() if b.di_luar_pesanan and not b.harga] if po.status == "menunggu" else [],
         "buka_datang": request.GET.get("datang") == "1",
+        "boleh_catat_acc": po.status == "dibuat" and _boleh_catat_acc(request),
+        # 19 Des 2026: bagian untuk toko lain (mis. MAX) bisa langsung dipisah saat barang datang.
+        "toko_lain_pilihan": list(Toko.objects.filter(aktif=True).exclude(pk=getattr(svc._toko(po), "pk", None)).order_by("urutan", "nama"))
+                             if svc.stok_ikut(po) and po.status in ("dibuat", "menunggu") else [],
         # 19 Des 2026: "Dikirim oleh" diisi dari kedatangan terakhir supplier ini (biasanya sama), bisa diganti.
         "pengirim_terakhir": (Pembelian.objects.filter(supplier_id=po.supplier_id).exclude(pk=po.pk).exclude(pengirim="")
                               .order_by("-tanggal_terima", "-id").values_list("pengirim", "ekspedisi").first() or ("", ""))

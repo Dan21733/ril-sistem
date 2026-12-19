@@ -481,7 +481,22 @@ def _isi_lokasi(po, b, data):
             raise Tolak(f"{b.item_name}: tempat kedua sama dengan tempat pertama.")
     else:
         b.jumlah_lokasi2 = b.lokasi2 = None
-    b.save(update_fields=["lokasi", "lokasi2", "jumlah_lokasi2"])
+    # Sebagian untuk toko lain (19 Des 2026): jumlah_tl_<id> + toko_lain_<id>. Langsung dipisah saat datang,
+    # tidak masuk stok toko ini; faktur dan hutang tetap utuh di PO ini.
+    b.jumlah_toko_lain = b.toko_lain = None
+    teks = (data.get(f"jumlah_tl_{b.id}") or "").strip()
+    if teks:
+        n = baca_qty(teks, b, nama=b.item_name)
+        if n > 0:
+            tid = str(data.get(f"toko_lain_{b.id}") or "")
+            sendiri = _toko(po)
+            t = Toko.objects.filter(pk=tid, aktif=True).exclude(pk=sendiri.pk if sendiri else None).first() if tid.isdigit() else None
+            if t is None:
+                raise Tolak(f"{b.item_name}: pilih toko tujuan bagian toko lain.")
+            if n > (b.jumlah_terima or 0):
+                raise Tolak(f"{b.item_name}: bagian untuk {t.nama} ({n}) lebih banyak dari yang datang.")
+            b.jumlah_toko_lain, b.toko_lain = n, t
+    b.save(update_fields=["lokasi", "lokasi2", "jumlah_lokasi2", "jumlah_toko_lain", "toko_lain"])
 
 
 def stok_ikut(po):
@@ -1264,6 +1279,8 @@ def acc(pengguna, po, sisa=None):
             b.save(update_fields=["dpp", "ppn", "modal_satuan", "ongkir", "bongkar"])
             if b.berat:   # diingat untuk faktur berikutnya
                 VarianInfo.objects.filter(pk=b.varian_id).exclude(berat=b.berat).update(berat=b.berat)
+            # Bagian untuk toko lain (19 Des 2026) tidak masuk stok & modal toko ini.
+            qty -= (b.jumlah_toko_lain or 0) if b.toko_lain_id else 0
             if qty <= 0 or not ubah_stok:
                 continue
             info = VarianInfo.objects.select_for_update().get(pk=b.varian_id)
@@ -1284,7 +1301,7 @@ def acc(pengguna, po, sisa=None):
             # Dibagi ke dua tempat kalau diisi (25 Nov 2026); satu mutasi per tempat.
             n2 = b.jumlah_lokasi2 or 0
             if n2 >= qty:
-                raise Tolak(f"{b.item_name}: jumlah di tempat kedua ({n2}) harus kurang dari yang datang ({qty}).")
+                raise Tolak(f"{b.item_name}: jumlah di tempat kedua ({n2}) harus kurang dari yang masuk toko ini ({qty}).")
             bagian = [(b.lokasi, qty - n2)] + ([(b.lokasi2, n2)] if n2 else [])
             jalan = stok_lama
             for lok, n in bagian:
@@ -1343,7 +1360,9 @@ def bayar(pengguna, po, *, tanggal, jumlah, cara, catatan=""):
 def sisa_retur(po):
     """{baris_id: jumlah yang masih bisa diretur}."""
     sudah = dict(ReturBaris.objects.filter(retur__pembelian=po).values_list("baris_id").annotate(t=Sum("jumlah")))
-    return {b.id: (b.jumlah_terima or 0) - (sudah.get(b.id) or 0) for b in po.baris.all()}
+    # Bagian untuk toko lain tidak pernah masuk stok toko ini, jadi tidak bisa diretur dari sini.
+    return {b.id: (b.jumlah_terima or 0) - ((b.jumlah_toko_lain or 0) if b.toko_lain_id else 0) - (sudah.get(b.id) or 0)
+            for b in po.baris.all()}
 
 
 def retur(pengguna, po, data):

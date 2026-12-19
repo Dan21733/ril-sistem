@@ -1,6 +1,13 @@
-{% load master_tags %}{# Tempat barang datang: satu tempat, atau sebagian ke tempat kedua (25 Nov 2026). b = baris PO. #}
-<td><select name="lokasi_{{ b.id }}">{% for l in pilihan_lokasi %}<option value="{{ l.id }}" {% if b.lokasi_id == l.id or not b.lokasi_id and l.jenis == 'toko' %}selected{% endif %}>{{ l.nama }}</option>{% endfor %}</select>
-  <details class="po-bagi" {% if b.jumlah_lokasi2 %}open{% endif %}><summary class="ket-po" style="cursor:pointer;color:var(--aksen);margin-top:4px" title="Sebagian ditaruh di tempat lain">+ tempat lain</summary>
-    <div style="display:flex;gap:6px;align-items:center;margin-top:4px"><input class="kotak" style="width:80px" name="jumlah2_{{ b.id }}" inputmode="{% if b|berkoma %}decimal{% else %}numeric{% endif %}" placeholder="jumlah" value="{% if b.jumlah_lokasi2 %}{{ b.jumlah_lokasi2|qty_isi:b }}{% endif %}" title="Jumlah yang ditaruh di tempat kedua; sisanya di tempat pertama">
-      <span class="kecil redup">ke</span><select name="lokasi2_{{ b.id }}">{% for l in pilihan_lokasi %}<option value="{{ l.id }}" {% if b.jumlah_lokasi2 and b.lokasi2_id == l.id or b.jumlah_lokasi2 and not b.lokasi2_id and l.jenis == 'toko' %}selected{% endif %}>{{ l.nama }}</option>{% endfor %}</select></div>
-  </details></td>
+{% load master_tags %}{# Tempat barang datang per baris (25 Nov 2026). 19 Des 2026: tempat utama ikut pilihan di kepala kolom "Ditaruh di"; di sini hanya pengecualian: tempat lain, sebagian ke tempat kedua, sebagian untuk toko lain. b = baris PO. #}
+<td class="sel-lokasi">
+  <details class="po-atur"{% if b.jumlah_lokasi2 or b.jumlah_toko_lain %} open{% endif %}>
+    <summary class="ket-po">{% if toko_lain_pilihan %}+ tempat/toko lain{% else %}+ tempat lain{% endif %}</summary>
+    <div class="po-atur-isi">
+      <div><span class="ket-po">taruh di</span> <select name="lokasi_{{ b.id }}" data-lokasi-baris>{% for l in pilihan_lokasi %}<option value="{{ l.id }}"{% if b.lokasi_id == l.id or not b.lokasi_id and l.jenis == 'toko' %} selected{% endif %}>{{ l.nama }}</option>{% endfor %}</select></div>
+      <div><span class="ket-po">sebagian</span> <input class="kotak" style="width:70px" name="jumlah2_{{ b.id }}" inputmode="{% if b|berkoma %}decimal{% else %}numeric{% endif %}" placeholder="jml" value="{% if b.jumlah_lokasi2 %}{{ b.jumlah_lokasi2|qty_isi:b }}{% endif %}" title="Jumlah yang ditaruh di tempat kedua; sisanya di tempat pertama">
+        <span class="ket-po">ke</span> <select name="lokasi2_{{ b.id }}">{% for l in pilihan_lokasi %}<option value="{{ l.id }}"{% if b.jumlah_lokasi2 and b.lokasi2_id == l.id or b.jumlah_lokasi2 and not b.lokasi2_id and l.jenis == 'toko' %} selected{% endif %}>{{ l.nama }}</option>{% endfor %}</select></div>
+      {% if toko_lain_pilihan %}<div><span class="ket-po">sebagian</span> <input class="kotak" style="width:70px" name="jumlah_tl_{{ b.id }}" inputmode="{% if b|berkoma %}decimal{% else %}numeric{% endif %}" placeholder="jml" value="{% if b.jumlah_toko_lain %}{{ b.jumlah_toko_lain|qty_isi:b }}{% endif %}" title="Langsung dipisah untuk toko lain: tidak masuk stok toko ini. Faktur dan hutang tetap utuh di sini.">
+        <span class="ket-po">untuk toko</span> <select name="toko_lain_{{ b.id }}">{% for t in toko_lain_pilihan %}<option value="{{ t.id }}"{% if b.toko_lain_id == t.id %} selected{% endif %}>{{ t.nama }}</option>{% endfor %}</select></div>{% endif %}
+    </div>
+  </details>
+</td>
