@@ -41,6 +41,30 @@
 .rk-lain{margin-top:14px;border-top:1px solid var(--garis);padding-top:10px}.rk-lain>summary{cursor:pointer;font-weight:600;min-height:32px}
 .rk-lain .baris-aksi{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
 .rk-lain form{margin:0}
+.rk-kerja.ada-denah{grid-template-columns:minmax(220px,270px) auto minmax(0,1fr);grid-template-areas:"daftar denah kanan"}
+.ada-denah>.rk-daftar{grid-area:daftar}.ada-denah>.rk-kanan{grid-area:kanan;min-width:0}
+.rk-denah{grid-area:denah;background:var(--kartu,#fff);border:1px solid var(--garis);border-radius:12px;padding:10px 12px;position:sticky;top:12px;min-width:0;width:min-content}
+.dn-kepala{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.dn-kepala select{width:auto;max-width:100%}
+.dn-status{margin-left:auto;font-size:12px;color:var(--redup)}
+.dn-alat{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 8px}.dn-alat[hidden],.dn-alat [hidden]{display:none}
+.dn-alat .tombol.aktif{background:var(--aksen);border-color:var(--aksen);color:#fff}
+.dn-alat input{font:inherit;padding:5px 8px;border:1px solid var(--garis-kuat);border-radius:6px;min-width:0;flex:1 1 150px}
+.dn-gulir{overflow:auto;max-width:100%;padding:4px}
+.dn-kanvas{position:relative;display:grid;width:max-content;background-color:#fff;background-image:linear-gradient(var(--garis) 1px,transparent 1px),linear-gradient(90deg,var(--garis) 1px,transparent 1px);border:1px solid var(--garis-kuat);user-select:none}
+.dn-kanvas.mengubah{touch-action:none;outline:2px dashed var(--aksen);outline-offset:2px;cursor:crosshair}
+.dn-blok{display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;font-weight:600;border:2px solid;border-radius:6px;overflow:hidden;padding:1px;line-height:1.1;overflow-wrap:anywhere}
+.dn-blok.bisa{cursor:pointer}.dn-blok.bisa:hover{filter:brightness(.95)}
+.dn-blok.t-ruang{background:#f6f3ee;border-color:#6b6256;color:#3d362c}
+.dn-blok.t-rak{background:#fdf3d7;border-color:#d4a514;color:#6b4f00}
+.dn-blok.t-area{background:#e6f2ee;border-color:#0f6e56;color:#085041;border-style:dashed}
+.dn-blok.j-sementara{background:#fde8e8;border-color:#c0392b;color:#7a1d14}
+.dn-blok.t-pintu{background:#fff;border-color:#888;color:#555;border-style:dotted}
+.dn-blok.t-tanda{background:#eef0f2;border-color:#7b8590;color:#38414a}
+.dn-blok.aktif{box-shadow:0 0 0 3px var(--aksen);z-index:1}
+.dn-pratinjau{border:2px dashed var(--aksen);background:rgba(184,92,40,.12);border-radius:6px;pointer-events:none}
+.rk-daftar.mengubah-denah .rk-item[data-belum]::after{content:"belum di denah";margin-left:auto;font-size:11px;color:#9b1c1c;white-space:nowrap}
+@media (max-width:1350px){.rk-kerja.ada-denah{grid-template-columns:minmax(220px,270px) minmax(0,1fr);grid-template-areas:"daftar denah" "daftar kanan"}.rk-denah{position:static}}
+@media (max-width:900px){.rk-kerja.ada-denah{grid-template-columns:minmax(0,1fr);grid-template-areas:"daftar" "denah" "kanan"}}
 </style>
 <p class="sub">Lokasi penyimpanan barang. {{ total_rak|ribuan }} rak · {{ tanpa_rak|ribuan }} varian <a href="{% url 'master:barang' %}?rak=-">belum punya rak</a>.</p>
 {% if tab %}<div class="rk-atas">
@@ -63,13 +87,12 @@
       <form method="post" style="display:flex;gap:6px">{% csrf_token %}<input type="hidden" name="aksi" value="ruang_tambah"><input type="hidden" name="tempat" value="{{ aktif.lokasi.id }}"><input type="text" name="nama" placeholder="mis. Ruangan 1" required aria-label="Nama ruangan baru"><button class="tombol kecil" type="submit">+ Ruangan</button></form>
     </div>
   </div></details>
-  {% if daftar_ruang %}<a class="tombol kecil" href="{% url 'master:denah' aktif.lokasi.id %}">Susun denah ›</a>{% endif %}
   {% if aktif.n %}<a class="tombol kecil" href="{% url 'master:rak_cetak' %}?lokasi={{ aktif.lokasi.id }}" target="_blank" rel="noopener">Cetak semua rak ›</a>{% endif %}
   {% endif %}
   {% elif aktif %}<span class="redup kecil">Rak ini belum punya lokasi: pilih lewat Lainnya › Pindah lokasi.</span>{% endif %}
 </div>{% endif %}
 
-{% if daftar %}<div class="rk-kerja">
+{% if daftar or daftar_ruang %}<div class="rk-kerja{% if denah %} ada-denah{% endif %}">
 <nav class="rk-daftar" aria-label="Daftar rak">
   <input type="search" id="cari-rak" placeholder="Cari kode atau nama" aria-label="Cari rak">
   {% for bg in bagian %}
@@ -80,8 +103,22 @@
   {% endfor %}
   {% for ru in daftar_ruang %}{% if ru.id not in ruang_terisi %}<details class="rk-ru kosong"><summary><span>{{ ru.nama }}</span><span class="n">kosong</span></summary>{% if 'kelola_rak' in hak %}<button type="button" class="rk-tambah" data-buka-laci="laci-tambah" data-isi='{"ruang": "{{ ru.id }}"}'>+ Rak / area</button>{% endif %}</details>{% endif %}{% endfor %}
 </nav>
-
-<div>
+{% if denah %}<section class="rk-denah" aria-label="Denah {{ aktif.nama }}" data-simpan="{% url 'master:denah' aktif.lokasi.id %}">
+  <div class="dn-kepala">
+    <select id="dn-pilih" aria-label="Denah yang ditampilkan"><option value="">Letak ruangan</option>{% for ru in daftar_ruang %}<option value="{{ ru.id }}">{{ ru.nama }}</option>{% endfor %}</select>
+    {% if 'kelola_rak' in hak %}<button type="button" class="tombol kecil" id="dn-ubah" aria-pressed="false">Ubah denah</button>{% endif %}
+    <span class="dn-status" id="dn-status" aria-live="polite"></span>
+  </div>
+  {% if 'kelola_rak' in hak %}<div class="dn-alat" id="dn-alat" hidden>
+    <span class="dn-alat" id="dn-palet" style="margin:0"></span>
+    <input id="dn-nama" maxlength="30" placeholder="Nama penanda: Meja kasir, Tangga…" autocomplete="off" aria-label="Nama penanda" hidden>
+    <button type="button" class="tombol kecil" id="dn-lepas" hidden>Lepas dari denah</button>
+  </div>{% endif %}
+  <div class="dn-gulir"><div class="dn-kanvas" id="dn-kanvas" role="application" aria-label="Denah"></div></div>
+  <p class="kecil redup" id="dn-ket" style="margin:8px 0 0" hidden></p>
+  {{ denah|json_script:"data-denah" }}
+</section>{% endif %}
+<div class="rk-kanan">
 {% for e in daftar %}
 <section class="rk-panel" data-panel="{{ e.kunci }}" hidden aria-label="Rak {{ e.kunci }}">
 {% if e.grup %}
@@ -178,7 +215,9 @@ document.addEventListener('submit', e => {
     panel.forEach(p => p.hidden = p.dataset.panel !== k);
     item.forEach(b => b.setAttribute('aria-current', b.dataset.buka === k));
     try { sessionStorage.setItem(KUNCI, k); } catch (e) {}
+    if (k) document.dispatchEvent(new CustomEvent('rak-dipilih', {detail: k}));     // denah ikut menyorot (19 Des 2026)
   };
+  document.addEventListener('rak-buka', e => tampil(e.detail));                   // klik rak di denah
   item.forEach(b => b.addEventListener('click', () => {
     tampil(b.dataset.buka);
     if (innerWidth <= 900) document.querySelector(`[data-panel="${CSS.escape(b.dataset.buka)}"]`).scrollIntoView({block: 'start'});
@@ -222,6 +261,236 @@ document.addEventListener('submit', e => {
   });
 })();
 </script>
+{% if denah %}<script>
+(() => {
+  // Denah di halaman Rak (19 Des 2026). Lihat: klik rak di denah = buka panelnya, sama dengan klik di daftar.
+  // Ubah denah: daftar kiri jadi pilihan rak, tarik kotak di denah, langsung tersimpan.
+  const sumber = document.getElementById('data-denah'); if (!sumber) return;
+  const D = JSON.parse(sumber.textContent);
+  const $ = id => document.getElementById(id);
+  const kanvas = $('dn-kanvas'), pilihan = $('dn-pilih'), ket = $('dn-ket'), status = $('dn-status');
+  const tombolUbah = $('dn-ubah'), alat = $('dn-alat'), palet = $('dn-palet'), inNama = $('dn-nama'), tombolLepas = $('dn-lepas');
+  const ALAMAT = document.querySelector('.rk-denah').dataset.simpan, INGAT = 'denah-ubah-' + ALAMAT;
+  const BANYAK = ['pintu', 'tanda'];
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  const ruang = new Map(D.ruang.map(r => [String(r.id), r]));
+  const rakKe = new Map();                                    // kode rak/area -> {ruang, isi}
+  D.ruang.forEach(r => {
+    const ada = new Set(r.isi.map(b => b.id));
+    r.blok = r.blok.filter(b => BANYAK.includes(b.t) || ada.has(b.id));     // rak yang sudah pindah ruangan tidak digambar
+    r.isi.forEach(b => rakKe.set(b.id, {ruang: String(r.id), isi: b}));
+  });
+  const item = [...document.querySelectorAll('.rk-item')], daftar = document.querySelector('.rk-daftar');
+  let tampil = '', ubah = false, pilih = null, rakAktif = null, letak = new Map(), nomor = {}, SEL = 24, sedang = 0, antre = Promise.resolve();
+  const jenisK = k => (k || '').split(':')[0], idK = k => (k || '').slice(jenisK(k).length + 1);
+  const kunci = b => b.t + ':' + b.id;
+  const ukuran = () => tampil ? D.ukuran_ruang : D.lokasi;
+  const barang = () => tampil ? ruang.get(tampil).isi : D.ruang.map(r => ({t: 'ruang', id: r.id, nama: r.nama}));
+
+  function bangun() {
+    letak = new Map(); nomor = {pintu: 0, tanda: 0};
+    if (!tampil) D.ruang.forEach(r => { if (r.w) letak.set('ruang:' + r.id, {t: 'ruang', id: r.id, x: r.x, y: r.y, w: r.w, h: r.h}); });
+    else ruang.get(tampil).blok.forEach(b => {
+      const t = BANYAK.includes(b.t) ? b.t : rakKe.get(b.id).isi.t;
+      letak.set(BANYAK.includes(t) ? t + ':' + (nomor[t]++) : t + ':' + b.id, {...b, t});
+    });
+  }
+  function teks(b) {
+    if (b.t === 'pintu') return 'Pintu';
+    if (b.t === 'tanda') return b.nama || '';
+    if (b.t === 'ruang') return (ruang.get(String(b.id)) || {}).nama || '';
+    const x = (rakKe.get(b.id) || {}).isi;
+    return b.t === 'rak' || !x ? b.id : x.nama;
+  }
+  function judul(b) {
+    if (b.t === 'ruang') return 'Klik untuk melihat isinya';
+    const x = (rakKe.get(b.id) || {}).isi;
+    return x ? [b.id, x.ket && x.ket !== x.nama && x.ket !== b.id ? x.ket : '', x.n + ' varian'].filter(Boolean).join(' · ') : '';
+  }
+  const namaKunci = k => jenisK(k) === 'ruang' ? (ruang.get(idK(k)) || {}).nama || '' : teks({t: jenisK(k), id: idK(k)});
+
+  function gambar() {
+    const [kolom, baris] = ukuran();
+    const lebar = Math.max(300, Math.min(520, Math.round(innerWidth * (innerWidth > 1350 ? 0.27 : 0.3))));
+    SEL = Math.max(14, Math.floor(lebar / kolom));
+    Object.assign(kanvas.style, {gridTemplateColumns: `repeat(${kolom}, ${SEL}px)`, gridTemplateRows: `repeat(${baris}, ${SEL}px)`,
+                                 backgroundSize: `${SEL}px ${SEL}px`});
+    kanvas.classList.toggle('mengubah', ubah);
+    const ra = rakAktif && rakKe.get(rakAktif);
+    const terang = ubah ? pilih : (ra ? (tampil ? kunci(ra.isi) : 'ruang:' + ra.ruang) : null);
+    kanvas.replaceChildren(...[...letak].map(([k, b]) => {
+      const el = document.createElement('div'), x = (rakKe.get(b.id) || {}).isi;
+      el.className = `dn-blok t-${b.t}` + (x && x.jenis ? ' j-' + x.jenis : '') + (k === terang ? ' aktif' : '')
+        + (ubah || !BANYAK.includes(b.t) ? ' bisa' : '');
+      el.style.gridColumn = `${b.x + 1} / span ${b.w}`; el.style.gridRow = `${b.y + 1} / span ${b.h}`;
+      el.textContent = teks(b); el.dataset.k = k;
+      const j = judul(b); if (j) el.title = j;
+      return el;
+    }));
+    if (daftar) daftar.classList.toggle('mengubah-denah', ubah);
+    item.forEach(el => {
+      const r = rakKe.get(el.dataset.buka);
+      el.toggleAttribute('data-belum', !!r && !ruang.get(r.ruang).blok.some(b => b.id === el.dataset.buka && !BANYAK.includes(b.t)));
+    });
+    if (alat) gambarAlat();
+    tulisKet();
+  }
+  function gambarAlat() {
+    alat.hidden = !ubah;
+    if (!ubah) return;
+    const tombol = (label, k) => {
+      const b = document.createElement('button'); b.type = 'button';
+      b.className = 'tombol kecil' + (pilih === k ? ' aktif' : ''); b.textContent = label;
+      b.addEventListener('click', () => { pilih = k; if (k === 'tanda:baru') inNama.value = ''; gambar(); if (k === 'tanda:baru') inNama.focus(); });
+      return b;
+    };
+    palet.replaceChildren(...(tampil ? [tombol('+ Pintu', 'pintu:baru'), tombol('+ Penanda', 'tanda:baru')]
+      : D.ruang.map(r => tombol(r.nama + (letak.has('ruang:' + r.id) ? ' ✓' : ''), 'ruang:' + r.id))));
+    const tanda = jenisK(pilih) === 'tanda';
+    inNama.hidden = !tanda;
+    if (tanda && pilih !== 'tanda:baru' && document.activeElement !== inNama) inNama.value = (letak.get(pilih) || {}).nama || '';
+    tombolLepas.hidden = !(pilih && letak.has(pilih));
+  }
+  function tulisKet(h) {
+    if (h === undefined) {
+      if (!ubah) h = tampil ? '' : 'Klik ruangan untuk melihat isinya. Bagian bawah = sisi depan/jalan masuk.';
+      else if (!pilih) h = tampil ? 'Pilih rak di daftar kiri atau kotak di denah.' : 'Pilih ruangan di atas, lalu tarik kotak di denah.';
+      else if (pilih === 'pintu:baru') h = 'Tarik kotak di denah untuk menambah pintu.';
+      else if (pilih === 'tanda:baru') h = 'Tulis nama penanda, lalu tarik kotak di denah.';
+      else if (letak.has(pilih)) h = `<b>${esc(teks(letak.get(pilih)) || 'Penanda')}</b> terpilih: tarik ulang untuk memindah.`;
+      else h = `Tarik kotak di denah untuk menaruh <b>${esc(namaKunci(pilih))}</b>.`;
+    }
+    ket.innerHTML = h; ket.hidden = !h;
+  }
+  function awalPilih() {
+    const ra = rakAktif && rakKe.get(rakAktif);
+    const milik = ra && tampil && ra.ruang === tampil ? kunci(ra.isi) : null;
+    if (milik && !letak.has(milik)) return milik;
+    const belum = barang().find(b => !letak.has(kunci(b)));
+    return belum ? kunci(belum) : milik;
+  }
+  const bukaRak = id => document.dispatchEvent(new CustomEvent('rak-buka', {detail: String(id)}));
+  function pilihOtomatis() {
+    // Rak yang otomatis dipilih untuk ditaruh ikut dibuka panelnya, supaya daftar, denah, dan panel menunjuk rak yang sama.
+    pilih = awalPilih();
+    if (['rak', 'area'].includes(jenisK(pilih)) && idK(pilih) !== rakAktif) bukaRak(idK(pilih)); else gambar();
+  }
+  function ganti(id, dariDaftar) {
+    tampil = id || ''; pilihan.value = tampil; bangun();
+    if (dariDaftar) return;
+    if (ubah) pilihOtomatis(); else gambar();
+  }
+  document.addEventListener('rak-dipilih', e => {
+    const k = e.detail; rakAktif = k;
+    const r = rakKe.get(k);
+    if (r && r.ruang !== tampil) ganti(r.ruang, true);
+    if (ubah) pilih = r ? kunci(r.isi) : null;
+    gambar();
+    if (ubah && !r) tulisKet(`<b>${esc(k)}</b> belum masuk ruangan: pilih Ruangan di panel lalu Simpan, baru bisa ditaruh di denah.`);
+  });
+  pilihan.addEventListener('change', () => ganti(pilihan.value));
+  kanvas.addEventListener('click', e => {
+    if (ubah) return;
+    const el = e.target.closest('.dn-blok'), b = el && letak.get(el.dataset.k);
+    if (!b || BANYAK.includes(b.t)) return;
+    if (b.t === 'ruang') return ganti(String(b.id));
+    bukaRak(b.id);
+    if (innerWidth <= 900) { const p = document.querySelector(`[data-panel="${CSS.escape(String(b.id))}"]`); if (p) p.scrollIntoView({block: 'start'}); }
+  });
+
+  // Mode ubah: tarik dari titik awal ke titik akhir (sel). Ketuk kotak lain = pilih kotak itu (panelnya ikut terbuka).
+  let awal = null, pratinjau = null;
+  const selDari = e => {
+    const b = kanvas.getBoundingClientRect(), [kolom, baris] = ukuran();
+    return {x: Math.max(0, Math.min(kolom - 1, Math.floor((e.clientX - b.left) / SEL))),
+            y: Math.max(0, Math.min(baris - 1, Math.floor((e.clientY - b.top) / SEL)))};
+  };
+  const kotak = (a, b) => ({x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x) + 1, h: Math.abs(a.y - b.y) + 1});
+  const taruh = r => { pratinjau.style.gridColumn = `${r.x + 1} / span ${r.w}`; pratinjau.style.gridRow = `${r.y + 1} / span ${r.h}`; };
+  const batalTarik = () => { awal = null; if (pratinjau) { pratinjau.remove(); pratinjau = null; } };
+  kanvas.addEventListener('pointerdown', e => {
+    if (!ubah || e.button > 0) return;
+    const el = e.target.closest('.dn-blok');
+    if (el && el.dataset.k !== pilih) {
+      pilih = el.dataset.k; const b = letak.get(pilih);
+      if (['rak', 'area'].includes(b.t)) bukaRak(b.id); else gambar();
+      return;
+    }
+    if (!pilih) { kabar(tampil ? 'Pilih dulu rak di daftar kiri.' : 'Pilih dulu ruangannya di atas.', true); return; }
+    if (pilih === 'tanda:baru' && !inNama.value.trim()) { kabar('Tulis nama penandanya dulu (misal Meja kasir, Tangga).', true); inNama.focus(); return; }
+    awal = selDari(e); kanvas.setPointerCapture(e.pointerId);
+    pratinjau = document.createElement('div'); pratinjau.className = 'dn-pratinjau'; kanvas.append(pratinjau);
+    taruh(kotak(awal, awal));
+  });
+  kanvas.addEventListener('pointermove', e => { if (awal && pratinjau) taruh(kotak(awal, selDari(e))); });
+  kanvas.addEventListener('pointercancel', batalTarik);
+  kanvas.addEventListener('pointerup', e => {
+    if (!awal) return;
+    const r = kotak(awal, selDari(e)); batalTarik();
+    let k = pilih; const t = jenisK(k);
+    if (k.endsWith(':baru')) k = t + ':' + (nomor[t]++);
+    const id = idK(k);
+    if (t === 'tanda') letak.set(k, {t, id: '', nama: (letak.get(k) || {}).nama || inNama.value.trim(), ...r});
+    else letak.set(k, {t, id: t === 'pintu' ? '' : (t === 'ruang' ? +id : id), ...r});
+    if (t === 'pintu') pilih = 'pintu:baru';
+    else if (t === 'tanda') pilih = k;                    // tetap terpilih: bisa langsung ganti nama / tarik ulang
+    else { const berikut = barang().find(b => !letak.has(kunci(b))); pilih = berikut ? kunci(berikut) : k; }
+    berubah();
+    if (pilih !== k && ['rak', 'area'].includes(jenisK(pilih))) bukaRak(idK(pilih));      // lanjut ke yang belum ditaruh
+  });
+  function berubah() {
+    if (!tampil) D.ruang.forEach(r => { const b = letak.get('ruang:' + r.id); Object.assign(r, b ? {x: b.x, y: b.y, w: b.w, h: b.h} : {x: null, y: null, w: null, h: null}); });
+    else ruang.get(tampil).blok = [...letak.values()].map(({t, id, nama, x, y, w, h}) => t === 'tanda' ? {t, id, nama, x, y, w, h} : {t, id, x, y, w, h});
+    simpan(tampil);
+    gambar();
+  }
+  function simpan(lingkup) {
+    // Tersimpan otomatis tiap perubahan; antrean menjaga urutan kalau menarik beberapa kotak cepat-cepat.
+    const isi = JSON.stringify(lingkup ? {blok: ruang.get(lingkup).blok}
+      : {ruang: D.ruang.map(r => r.w ? {id: r.id, x: r.x, y: r.y, w: r.w, h: r.h} : {id: r.id, hapus: true})});
+    sedang++; status.textContent = 'Menyimpan…';
+    antre = antre.then(() => fetch(ALAMAT + (lingkup ? '?ruang=' + lingkup : ''), {method: 'POST', credentials: 'same-origin',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}'}, body: isi}))
+      .then(async r => {
+        if (!r.ok) throw new Error((await r.json().catch(() => ({}))).pesan || 'Denah belum tersimpan.');
+        status.textContent = --sedang ? 'Menyimpan…' : 'Tersimpan';
+      })
+      .catch(err => { sedang--; status.textContent = 'Belum tersimpan';
+        kabar(err instanceof TypeError ? 'Denah belum tersimpan: koneksi ke server putus.' : err.message, true); });
+  }
+  if (tombolLepas) tombolLepas.addEventListener('click', () => {
+    const t = jenisK(pilih); letak.delete(pilih); if (BANYAK.includes(t)) pilih = t + ':baru'; berubah();
+  });
+  let tundaNama = null;
+  if (inNama) inNama.addEventListener('input', () => {
+    if (!letak.has(pilih) || jenisK(pilih) !== 'tanda') return;
+    const n = inNama.value.trim(); letak.get(pilih).nama = n;
+    const el = kanvas.querySelector(`.dn-blok[data-k="${pilih}"]`); if (el) el.textContent = n;
+    clearTimeout(tundaNama); if (n) tundaNama = setTimeout(berubah, 700);
+  });
+  function aturUbah(nyala) {
+    ubah = nyala;
+    tombolUbah.textContent = ubah ? 'Selesai' : 'Ubah denah';
+    tombolUbah.classList.toggle('utama', ubah); tombolUbah.setAttribute('aria-pressed', ubah);
+    try { ubah ? sessionStorage.setItem(INGAT, '1') : sessionStorage.removeItem(INGAT); } catch (e) {}   // tetap di mode ubah setelah Simpan panel
+    if (ubah) return pilihOtomatis();
+    pilih = null; if (!sedang) status.textContent = '';
+    gambar();
+  }
+  if (tombolUbah) tombolUbah.addEventListener('click', () => aturUbah(!ubah));
+  let tundaUkur = null;
+  addEventListener('resize', () => { clearTimeout(tundaUkur); tundaUkur = setTimeout(gambar, 150); });
+  addEventListener('beforeunload', e => { if (sedang) { e.preventDefault(); e.returnValue = ''; } });
+
+  const awalRuang = new URLSearchParams(location.search).get('ruang');
+  const terpilih = document.querySelector('.rk-item[aria-current="true"]');
+  rakAktif = terpilih ? terpilih.dataset.buka : null;
+  const ra = rakAktif && rakKe.get(rakAktif);
+  ganti(awalRuang && ruang.has(awalRuang) ? awalRuang : (ra ? ra.ruang : String(D.ruang[0].id)));
+  let ingat = null; try { ingat = sessionStorage.getItem(INGAT); } catch (e) {}
+  if (tombolUbah && ingat) aturUbah(true);
+})();
+</script>{% endif %}
 {% if 'kelola_rak' in hak %}
 <aside class="laci" id="laci-tambah" hidden aria-label="Tambah rak atau area">
 <form method="post" id="form-tambah">{% csrf_token %}<input type="hidden" name="aksi" value="grid"><input type="hidden" name="jenis" value="rak"><input type="hidden" name="baru" value="1">

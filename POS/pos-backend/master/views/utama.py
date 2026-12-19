@@ -1315,8 +1315,10 @@ def rak(request):
         if e["grup"]:
             e["campur"] = [n for n, k in (("nama", not e["nama"]), ("ruangan", e["ruang_id"] == "__tetap"),
                                           ("PIC", e["pic_id"] == "__tetap"), ("langsung", e["langsung_campur"])) if k]
+    from master.layanan import denah as svc_denah
+    denah = svc_denah.data_halaman(daftar_ruang, [r for e in entri for r in e["rak"]]) if daftar_ruang else None
     return render(request, "master/rak.html", {
-        "bagian": bagian, "daftar_ruang": daftar_ruang,
+        "bagian": bagian, "daftar_ruang": daftar_ruang, "denah": denah,
         "menu": "rak", "daftar": entri, "daftar_lokasi": daftar_lokasi, "daftar_pic": penerima_boleh(),
         "tanpa_rak": VarianInfo.objects.filter(rak__isnull=True, sampah__isnull=True).count(),
         "tab": tab, "aktif": aktif, "total_rak": sum(per_lokasi.values()),

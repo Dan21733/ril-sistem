@@ -17,14 +17,15 @@ def server(request):
     if request.method == "POST" and request.POST.get("aksi") == "reset_query":
         performa.reset_query()                      # mulai hitung ulang setelah ada perbaikan
         return redirect(request.get_full_path())
-    jam = 168 if request.GET.get("rentang") == "7" else 24
+    rentang = request.GET.get("rentang") if request.GET.get("rentang") in ("7", "30") else ""
+    jam = {"7": 168, "30": 720}.get(rentang, 24)
     if request.GET.get("salin") == "1":
         from django.http import HttpResponse
         r = HttpResponse(performa.teks_salin(jam), content_type="text/plain; charset=utf-8")
         if request.GET.get("unduh") == "1":
             r["Content-Disposition"] = f'attachment; filename="performa-{timezone.localtime():%Y%m%d-%H%M}.txt"'
         return r
-    return render(request, "master/server.html", {"menu": "server", "aktif": catat.AKTIF, "jam": jam,
+    return render(request, "master/server.html", {"menu": "server", "aktif": catat.AKTIF, "jam": jam, "rentang": rentang,
                                                   **performa.ringkasan(jam)})
 
 

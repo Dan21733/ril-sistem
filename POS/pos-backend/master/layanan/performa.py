@@ -17,7 +17,7 @@ from django.utils import timezone
 from config import performa as catat
 from master.models import PerformaLambat, PerformaMenit, PerformaServer
 
-SIMPAN_HARI = 14
+SIMPAN_HARI = 31          # 1 bulan (19 Des 2026, sebelumnya 14 hari): masalah 2-3 minggu lalu masih bisa dilacak
 _cpu_lalu = None
 _bersih_terakhir = None
 
@@ -126,7 +126,7 @@ def reset_query():
 
 
 def rekam():
-    """Dipanggil master_jadwal tiap putaran (±1 menit): satu baris. Data > 14 hari dibuang sejam sekali."""
+    """Dipanggil master_jadwal tiap putaran (±1 menit): satu baris. Data > SIMPAN_HARI (31 hari) dibuang sejam sekali."""
     global _cpu_lalu, _bersih_terakhir
     if not catat.AKTIF:
         return None
@@ -163,7 +163,7 @@ def _dengan_query(qs):
 
 def ringkasan(jam=24):
     akhir = timezone.now()
-    lebar = 15 if jam <= 24 else 120                  # menit per batang
+    lebar = 15 if jam <= 24 else (120 if jam <= 168 else 480)    # menit per batang (30 hari: 8 jam, 90 batang)
     awal = akhir - timedelta(minutes=jam * 60)
     n = jam * 60 // lebar
     batang = [{"jumlah": 0, "lambat": 0, "maks_ms": 0, "cpu": None, "beban": None} for _ in range(n)]
@@ -235,7 +235,8 @@ def teks_salin(jam=24):
     from master.models import ErrorServer
     r = ringkasan(jam)
     sekarang = timezone.localtime()
-    o = [f"# Performa server · {jam} jam terakhir · disalin {sekarang:%d %b %Y %H:%M}", ""]
+    rentang = f"{jam // 24} hari" if jam > 24 else f"{jam} jam"
+    o = [f"# Performa server · {rentang} terakhir · disalin {sekarang:%d %b %Y %H:%M}", ""]
     c = r["contoh_terakhir"]
     if c:
         o.append(f"Server terakhir ({timezone.localtime(c.waktu):%H:%M}): beban {c.beban}, CPU {c.cpu}%, "

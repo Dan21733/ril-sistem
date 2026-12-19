@@ -78,5 +78,19 @@ class PerformaTest(TestCase):
         u = self.client.get(reverse("master:server") + "?salin=1&unduh=1")
         self.assertIn("attachment", u["Content-Disposition"])
         self.assertContains(self.client.get(reverse("master:server") + "?rentang=7"), "Kasir")
+        # 1 bulan (19 Des 2026): disimpan 31 hari, bisa dilihat dan disalin 30 hari
+        self.assertEqual(performa.SIMPAN_HARI, 31)
+        r30 = self.client.get(reverse("master:server") + "?rentang=30")
+        self.assertContains(r30, "Kasir")
+        self.assertContains(r30, "per 8 jam")
+        self.assertContains(r30, "?salin=1&amp;unduh=1&amp;rentang=30")
+        t30 = self.client.get(reverse("master:server") + "?salin=1&rentang=30").content.decode()
+        self.assertIn("30 hari terakhir", t30)
+        self.assertIn("/api/items/", t30)
+        PerformaLambat.objects.create(waktu=timezone.now() - timedelta(days=20), layanan="master", metode="GET",
+                                      alamat="/master/lama/", status=200, ms=900, jml_query=3)
+        with mock.patch.object(catat, "AKTIF", True), mock.patch.object(performa, "_bersih_terakhir", None):
+            performa.rekam()
+        self.assertTrue(PerformaLambat.objects.filter(alamat="/master/lama/").exists())   # 20 hari: belum dibuang
         d = self.client.get(reverse("master:server_langsung")).json()
         self.assertIn("ram_total_mb", d)

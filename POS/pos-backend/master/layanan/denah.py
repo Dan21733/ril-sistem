@@ -67,18 +67,37 @@ def simpan_ruang(pengguna, ruang, blok):
     layanan.catat(pengguna, objek="ruang", kolom="denah", baru=f"Denah {ruang.nama}: {len(hasil)} kotak")
 
 
-def isi_ruang(ruang):
-    """Yang bisa ditaruh di denah ruangan: rak induk + rak tunggal/area di ruangan itu."""
-    hasil, sudah = [], set()
-    for r in Rak.objects.filter(ruang=ruang).order_by("induk", "kode"):
+def _isi(raks):
+    """Yang bisa ditaruh di denah: rak induk (sekali per induk) + rak tunggal/area. n = jumlah varian (tooltip)."""
+    hasil, per_induk = [], {}
+    for r in raks:
+        n = getattr(r, "jumlah", 0) or 0
         if r.induk:
-            if r.induk not in sudah:
-                sudah.add(r.induk)
-                hasil.append({"t": "rak", "id": r.induk, "nama": f"Rak {r.induk}"})
+            if r.induk in per_induk:
+                per_induk[r.induk]["n"] += n
+                continue
+            d = per_induk[r.induk] = {"t": "rak", "id": r.induk, "nama": f"Rak {r.induk}", "ket": r.nama, "n": n}
         else:
-            hasil.append({"t": "rak" if r.jenis == "rak" else "area", "id": r.kode,
-                          "nama": r.nama if r.jenis != "rak" else f"Rak {r.kode}", "jenis": r.jenis})
+            d = {"t": "rak" if r.jenis == "rak" else "area", "id": r.kode, "ket": r.nama, "n": n,
+                 "nama": r.nama if r.jenis != "rak" else f"Rak {r.kode}", "jenis": r.jenis}
+        hasil.append(d)
     return hasil
+
+
+def isi_ruang(ruang):
+    return _isi(Rak.objects.filter(ruang=ruang).order_by("induk", "kode"))
+
+
+def data_halaman(daftar_ruang, raks):
+    """Denah di halaman Rak (19 Des 2026): semua ruangan satu lokasi sekaligus, jadi pindah ruangan tanpa muat ulang.
+    raks = rak lokasi itu (sudah membawa anotasi jumlah varian)."""
+    per_ruang = {}
+    for r in sorted(raks, key=lambda r: (r.induk, r.kode)):
+        per_ruang.setdefault(r.ruang_id, []).append(r)
+    return {"lokasi": [LOKASI_KOLOM, LOKASI_BARIS], "ukuran_ruang": [RUANG_KOLOM, RUANG_BARIS],
+            "ruang": [{"id": ru.pk, "nama": ru.nama, "x": ru.x, "y": ru.y, "w": ru.w, "h": ru.h,
+                       "blok": (ru.denah or {}).get("blok", []), "isi": _isi(per_ruang.get(ru.pk, []))}
+                      for ru in daftar_ruang]}
 
 
 def data_pemilih():

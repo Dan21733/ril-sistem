@@ -3,9 +3,9 @@
 {% block isi %}
 <div class="baris" style="justify-content:space-between;align-items:start;flex-wrap:wrap;gap:8px">
   <div><h2>Performa server</h2><p class="sub">Beban server rumah dan kecepatan aplikasi. Angka di kotak atas hanya dihitung selama halaman ini dibuka.</p></div>
-  <div class="baris" style="gap:6px"><a class="tombol{% if jam == 24 %} utama{% endif %}" href="?">24 jam</a><a class="tombol{% if jam == 168 %} utama{% endif %}" href="?rentang=7">7 hari</a>
+  <div class="baris" style="gap:6px"><a class="tombol{% if jam == 24 %} utama{% endif %}" href="?">24 jam</a><a class="tombol{% if jam == 168 %} utama{% endif %}" href="?rentang=7">7 hari</a><a class="tombol{% if jam == 720 %} utama{% endif %}" href="?rentang=30">30 hari</a>
     <button class="tombol" type="button" id="salin-nova" title="Salin ringkasan halaman ini sebagai teks, untuk ditempel ke chat">Salin untuk Nova</button>
-    <a class="tombol" href="?salin=1&amp;unduh=1{% if jam == 168 %}&amp;rentang=7{% endif %}" title="Unduh ringkasan sebagai .txt">.txt</a></div>
+    <a class="tombol" href="?salin=1&amp;unduh=1{% if rentang %}&amp;rentang={{ rentang }}{% endif %}" title="Unduh ringkasan sebagai .txt">.txt</a></div>
 </div>
 {% if not aktif %}<div class="pesan error">Catatan performa sedang mati (RIL_PERFORMA bukan 1). Riwayat di bawah tidak bertambah.</div>{% endif %}
 
@@ -21,7 +21,7 @@
 </div>
 
 <div class="kartu">
-  <b>Permintaan per {% if lebar_menit == 15 %}15 menit{% else %}2 jam{% endif %}</b>
+  <b>Permintaan per {% if lebar_menit == 15 %}15 menit{% elif lebar_menit == 120 %}2 jam{% else %}8 jam{% endif %}</b>
   <span class="kecil redup">· batang merah = ada yang lambat (≥ 0,5 detik){% if puncak %} · menit tersibuk {{ puncak.waktu|date:"d M H:i" }}: {{ puncak.jumlah }} permintaan{% endif %}</span>
   <div style="display:flex;align-items:flex-end;gap:1px;height:120px;margin-top:10px;border-bottom:1px solid var(--garis)">
     {% for b in batang %}<div title="{{ b.mulai|date:'d M H:i' }}: {{ b.jumlah }} permintaan, {{ b.lambat }} lambat, terlama {{ b.maks_ms }} ms" style="flex:1;min-width:2px;height:{{ b.tinggi }}%;background:{% if b.lambat %}var(--bahaya){% else %}var(--aksen){% endif %};opacity:.85"></div>{% endfor %}
@@ -63,7 +63,7 @@
     {% for q in query_termahal.daftar %}<tr><td><details><summary><code>{{ q.sql|truncatechars:110 }}</code></summary><code style="white-space:pre-wrap;font-size:12px">{{ q.sql }}</code></details></td><td class="angka">{{ q.kali|ribuan }}</td><td class="angka">{{ q.total_ms|ribuan }} ms</td><td class="angka">{{ q.rata_ms }} ms</td><td class="angka">{{ q.baris|ribuan }}</td></tr>{% endfor %}
   </table></div>{% else %}<p class="redup" style="margin:6px 0 0">Belum ada data.</p>{% endif %}
 </div>
-<p class="kecil redup">Dicatat: jumlah dan lama permintaan per menit, permintaan yang lambat (alamat tanpa isi), dan keadaan server tiap menit. Tidak ada isi transaksi atau data toko. Disimpan 14 hari. CPU, RAM, dan beban adalah angka seluruh mesin server.</p>
+<p class="kecil redup">Dicatat: jumlah dan lama permintaan per menit, permintaan yang lambat (alamat tanpa isi), dan keadaan server tiap menit. Tidak ada isi transaksi atau data toko. Disimpan 1 bulan. CPU, RAM, dan beban adalah angka seluruh mesin server.</p>
 
 <script>
 (() => {
@@ -89,7 +89,7 @@
 document.getElementById('salin-nova').addEventListener('click', async e => {
   const b = e.currentTarget, awal = b.textContent;
   try {
-    const teks = await (await fetch('?salin=1{% if jam == 168 %}&rentang=7{% endif %}', {credentials: 'same-origin'})).text();
+    const teks = await (await fetch('?salin=1{% if rentang %}&rentang={{ rentang }}{% endif %}', {credentials: 'same-origin'})).text();
     if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(teks);
     else {   // master dibuka lewat http: Clipboard API tidak ada, pakai cara lama
       const t = Object.assign(document.createElement('textarea'), {value: teks});

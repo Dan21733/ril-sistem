@@ -1109,7 +1109,14 @@ class HitungPosisiTest(Dasar):
         Rak.objects.create(kode="R1-TEMP", nama="Barang baru", tempat=self.ga, ruang=r1, jenis="sementara")
         self.client.force_login(self.admin)
         url = reverse("master:denah", args=[self.ga.id])
-        self.assertContains(self.client.get(url), "Letak ruangan")
+        # Denah digabung ke halaman Rak (19 Des 2026): alamat lama diarahkan, data semua ruangan ikut di halaman Rak.
+        rak_url = f"{reverse('master:rak')}?lokasi={self.ga.id}"
+        self.assertRedirects(self.client.get(url), rak_url, fetch_redirect_response=False)
+        halaman = self.client.get(rak_url)
+        self.assertContains(halaman, 'id="data-denah"')
+        self.assertContains(halaman, "Letak ruangan")
+        self.assertContains(halaman, "Ubah denah")
+        self.assertNotContains(halaman, "Susun denah")
         r = self.client.post(url, json.dumps({"ruang": [{"id": r1.id, "x": 0, "y": 0, "w": 10, "h": 8}]}),
                              content_type="application/json")
         self.assertEqual(r.json(), {"ok": True})
@@ -1119,7 +1126,7 @@ class HitungPosisiTest(Dasar):
                              content_type="application/json")
         self.assertEqual(r.status_code, 409)                                  # keluar batas
         url_r = url + f"?ruang={r1.id}"
-        self.assertContains(self.client.get(url_r), "Rak C")
+        self.assertRedirects(self.client.get(url_r), rak_url + f"&ruang={r1.id}", fetch_redirect_response=False)
         r = self.client.post(url_r, json.dumps({"blok": [
             {"t": "rak", "id": "C", "x": 0, "y": 2, "w": 2, "h": 6}, {"t": "area", "id": "R1-TEMP", "x": 10, "y": 2, "w": 3, "h": 3},
             {"t": "pintu", "id": "", "x": 6, "y": 15, "w": 3, "h": 1},
@@ -1129,6 +1136,15 @@ class HitungPosisiTest(Dasar):
         blok = Ruang.objects.get(pk=r1.pk).denah["blok"]
         self.assertEqual(len(blok), 5)
         self.assertEqual([b["nama"] for b in blok if b["t"] == "tanda"], ["Meja kasir", "Tangga"])
+        import re
+        self.kecil.rak = Rak.objects.filter(induk="C").order_by("kode").first()
+        self.kecil.save(update_fields=["rak"])
+        isi = self.client.get(rak_url).content.decode()
+        data = json.loads(re.search(r'<script id="data-denah" type="application/json">(.*?)</script>', isi, re.S).group(1))
+        ru1 = next(r for r in data["ruang"] if r["id"] == r1.id)
+        self.assertEqual(len(ru1["blok"]), 5)
+        self.assertEqual([(b["t"], b["id"], b["n"]) for b in ru1["isi"]], [("area", "R1-TEMP", 0), ("rak", "C", 1)])
+        self.assertEqual(data["ukuran_ruang"], [16, 16])
         r = self.client.post(url_r, json.dumps({"blok": [{"t": "tanda", "id": "", "nama": " ", "x": 0, "y": 0, "w": 1, "h": 1}]}),
                              content_type="application/json")
         self.assertEqual(r.status_code, 409)                                  # penanda wajib bernama
