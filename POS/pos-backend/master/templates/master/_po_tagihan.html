@@ -1,0 +1,49 @@
+{% load master_tags %}{# 19 Des 2026: kelompok Tagihan (nota/faktur) di form barang datang (mode "datang") dan data faktur (mode "faktur"). Isian yang jarang dipakai muncul saat dibutuhkan. #}
+<section class="grup-po" data-grup-tagihan>
+  <h4 class="kepala-po">Tagihan <span>nota / faktur</span></h4>
+  <div class="baris-po">
+    <div class="po-nomor"><label>Nomor</label>
+      <div class="gabung-po"><select name="jenis_tagihan" aria-label="Jenis tagihan" data-jenis title="Kertas tagihannya: faktur, nota, kwitansi, SO (kalau supplier hanya memberi SO), atau belum ada (menyusul)">{% if mode == "faktur" %}{% include "master/_po_jenis_opsi.html" with pilih=po.jenis_tagihan %}{% else %}{% include "master/_po_jenis_opsi.html" with pilih="" %}{% endif %}</select>
+        <input type="text" name="nomor_faktur" value="{% if mode == 'faktur' %}{{ po.nomor_faktur }}{% endif %}" data-nomor-tagihan aria-label="Nomor tagihan"></div>
+      {% if mode == "datang" and po.lanjutan_dari and po.lanjutan_dari.nomor_faktur %}<button type="button" class="tautan-po" data-faktur-sama data-nomor="{{ po.lanjutan_dari.nomor_faktur }}" data-tanggal="{{ po.lanjutan_dari.tanggal_faktur|date:'Y-m-d' }}" data-tempo="{{ po.lanjutan_dari.jatuh_tempo|date:'Y-m-d' }}" data-ppn="{{ po.lanjutan_dari.mode_ppn }}">Sama dengan kedatangan lalu ({{ po.lanjutan_dari.nomor_faktur }})</button>{% endif %}
+    </div>
+    <div><label>Tanggal</label><input type="date" name="tanggal_faktur" value="{% if mode == 'faktur' %}{{ po.tanggal_faktur|date:'Y-m-d' }}{% endif %}"></div>
+    <div><label>Jatuh tempo</label><input type="date" name="jatuh_tempo" value="{% if mode == 'faktur' %}{{ po.jatuh_tempo|date:'Y-m-d' }}{% endif %}">{% if po.supplier.tempo_bawaan %}<div class="ket-po">kosong = {{ po.supplier.tempo_bawaan }} hari (tempo supplier)</div>{% endif %}</div>
+    <div data-bagian-ppn{% if not po.supplier.pkp and po.mode_ppn == "tanpa" %} hidden{% endif %}><label>PPN</label><select name="mode_ppn">{% for k, l in mode_ppn %}<option value="{{ k }}"{% if po.mode_ppn == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+    <div data-faktur-pajak{% if po.mode_ppn == "tanpa" %} hidden{% endif %}><label>No. faktur pajak</label><input type="text" name="nomor_faktur_pajak" value="{% if mode == 'faktur' %}{{ po.nomor_faktur_pajak }}{% endif %}"></div>
+    <div data-bagian-so{% if not po.nomor_so %} hidden{% endif %}><label title="Nomor pesanan versi supplier. Rujukan saja, bukan tagihan.">No. SO supplier</label><input type="text" name="nomor_so" maxlength="60" value="{{ po.nomor_so }}"></div>
+  </div>
+  <div class="total-po" data-total-faktur>
+    <span class="redup" title="Hitungan dari barang di atas (+ PPN terpisah + ongkir yang ditagih di nota)">Total</span> <span data-hitungan></span>
+    <span data-total-isian{% if not po.total_faktur %} hidden{% endif %}><input type="text" name="total_faktur" inputmode="numeric" value="{% if po.total_faktur %}{{ po.total_faktur|ribuan }}{% endif %}" placeholder="total di nota" aria-label="Total di nota" title="Isi kalau total di nota beda karena pembulatan supplier. Hutang memakai angka ini."></span>
+    <button type="button" class="tautan-po" data-total-beda{% if po.total_faktur %} hidden{% endif %}>beda dengan nota?</button>
+  </div>
+  <div class="tautan-baris-po">
+    {% include "master/_po_pecah.html" %}
+    {% if not po.nomor_so %}<button type="button" class="tautan-po" data-buka="so">+ No. SO supplier</button>{% endif %}
+    {% if not po.supplier.pkp and po.mode_ppn == "tanpa" %}<button type="button" class="tautan-po" data-buka="ppn">+ PPN</button>{% endif %}
+  </div>
+<script>
+(() => {
+  const sek = document.currentScript.closest('section'), f = sek.closest('form');
+  const jenis = sek.querySelector('[data-jenis]'), nomor = sek.querySelector("[data-nomor-tagihan]"), ppn = f.elements.mode_ppn;
+  const isianTotal = sek.querySelector('[data-total-isian]'), beda = sek.querySelector('[data-total-beda]');
+  const buka = (bagian, tombol) => { bagian.hidden = false; if (tombol) tombol.hidden = true; };
+  sek.querySelectorAll('[data-buka]').forEach(b => b.addEventListener('click', () => {
+    const bagian = sek.querySelector('[data-bagian-' + b.dataset.buka + ']'); buka(bagian, b);
+    const isi = bagian.querySelector('input,select'); if (isi) isi.focus();
+  }));
+  beda.addEventListener('click', () => { buka(isianTotal, beda); isianTotal.querySelector('input').focus(); });
+  function segar(){
+    const belum = jenis.value === 'belum';            // tagihan menyusul: nomor belum ada
+    nomor.disabled = belum; nomor.placeholder = belum ? 'menyusul' : '';
+    sek.querySelector('[data-faktur-pajak]').hidden = !ppn || ppn.value === 'tanpa';
+    // Isian yang terisi (mis. dari draf) selalu terlihat.
+    if (isianTotal.querySelector('input').value.trim()) buka(isianTotal, beda);
+    ['so', 'ppn'].forEach(k => { const bagian = sek.querySelector('[data-bagian-' + k + ']'), t = sek.querySelector('[data-buka="' + k + '"]');
+      const isi = bagian && bagian.querySelector('input'); if (isi && isi.value.trim()) buka(bagian, t); });
+  }
+  f.addEventListener('input', segar); f.addEventListener('change', segar); segar();
+})();
+</script>
+</section>

@@ -1,21 +1,19 @@
 {# Satu surat jalan, beberapa faktur (13 Des 2026): pecah barang ke Faktur 2, 3, ... dengan klik nama barang. #}
 <div data-faktur-pecah style="margin-top:16px">
-  {% if not po.kiriman_id %}<p class="kecil redup" style="margin:0 0 6px"><b>Ada berapa nota/faktur untuk barang ini?</b> Satu nota/faktur = satu tagihan. Surat jalan dan SO bukan tagihan, cukup tulis nomornya di kotaknya.</p>{% endif %}
-  <button type="button" class="tombol" data-pecah-mulai>Lebih dari satu: + Tagihan ke-2</button>
+  <button type="button" class="tautan-po" data-pecah-mulai title="Barang ini datang bersama lebih dari satu nota/faktur">+ Tagihan lain</button>
   <div data-pecah-panel hidden class="kartu" style="margin-top:10px;background:var(--latar)">
     <div class="baris" style="gap:6px;align-items:center" data-pecah-chip></div>
-    <p class="kecil redup" style="margin:8px 0">Pilih tagihan, lalu <b>klik baris barang</b> di tabel atas untuk memindahkannya; warna dan label baris ikut tagihannya. <b>Klik lagi</b> untuk mengembalikannya ke Tagihan 1. Tagihan 1 = isian di atas. Saat disimpan, tiap tagihan jadi PO sendiri (hutang, tempo, dan ACC per tagihan) dalam satu kedatangan; ongkir yang dibayar sendiri dan bongkar dibagi ke semuanya. Surat jalannya beda-beda? Tulis semua nomornya di kotak Nomor surat jalan, pisah koma.</p>
+    <p class="ket-po" style="margin:8px 0">Pilih tagihan, lalu <b>klik baris barang</b> di tabel untuk memindahkannya. Klik lagi untuk mengembalikan ke Tagihan 1. Tiap tagihan jadi PO sendiri.</p>
     <div data-pecah-isi></div>
   </div>
   <template data-pecah-template>
-    <div class="kisi" data-pecah-blok style="margin-top:10px;padding:10px;border-radius:10px">
-      <div style="grid-column:1/-1"><b data-judul></b> <button type="button" class="tombol kecil" data-samakan title="Salin jenis tagihan, tanggal faktur, jatuh tempo, dan PPN dari Tagihan 1. Nomor tidak disalin.">Samakan dengan Tagihan 1</button> <button type="button" class="tombol kecil" data-hapus-faktur>Hapus tagihan ini</button></div>
-      <div><label>Jenis tagihan</label><select data-n="jenis_tagihan"><option value="">Pilih…</option>{% for k, l in jenis_tagihan %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select></div>
-      <div><label>Nomor tagihan</label><input type="text" data-n="nomor_faktur"></div>
-      <div><label>Tanggal faktur</label><input type="date" data-n="tanggal_faktur"></div>
+    <div class="baris-po" data-pecah-blok style="margin-top:10px;padding:10px 12px;border-radius:10px">
+      <div style="grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b data-judul></b><button type="button" class="tombol kecil" data-samakan title="Salin jenis, tanggal, jatuh tempo, dan PPN dari Tagihan 1. Nomor tidak disalin.">Samakan dengan Tagihan 1</button><button type="button" class="tombol kecil" data-hapus-faktur>Hapus</button></div>
+      <div class="po-nomor"><label>Nomor</label><div class="gabung-po"><select data-n="jenis_tagihan" aria-label="Jenis tagihan">{% include "master/_po_jenis_opsi.html" with pilih="" %}</select><input type="text" data-n="nomor_faktur" aria-label="Nomor tagihan"></div></div>
+      <div><label>Tanggal</label><input type="date" data-n="tanggal_faktur"></div>
       <div><label>Jatuh tempo</label><input type="date" data-n="jatuh_tempo"></div>
-      <div><label>PPN di faktur</label><select data-n="mode_ppn">{% for k, l in mode_ppn %}<option value="{{ k }}" {% if po.mode_ppn == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-      <div><label>Nomor faktur pajak (kalau ada)</label><input type="text" data-n="nomor_faktur_pajak"></div>
+      <div{% if not po.supplier.pkp and po.mode_ppn == "tanpa" %} hidden{% endif %}><label>PPN</label><select data-n="mode_ppn">{% for k, l in mode_ppn %}<option value="{{ k }}"{% if po.mode_ppn == k %} selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div data-bagian-pajak hidden><label>No. faktur pajak</label><input type="text" data-n="nomor_faktur_pajak"></div>
     </div>
   </template>
 </div>
@@ -59,6 +57,8 @@
     el.dataset.n = n; el.style.background = WARNA[n];
     el.querySelector('[data-judul]').textContent = 'Tagihan ' + (n + 1);
     el.querySelector('[data-samakan]').onclick = () => samakan(el, n);
+    const pp = el.querySelector('[data-n="mode_ppn"]'), fp = el.querySelector('[data-bagian-pajak]');
+    const pajak = () => { fp.hidden = pp.value === 'tanpa'; }; pp.addEventListener('change', pajak); pajak();
     el.querySelectorAll('[data-n]').forEach(x => x.name = x.dataset.n + '_' + n);
     el.querySelector('[data-hapus-faktur]').onclick = () => hapus(n);
     isi.append(el); jumlah++; aktif = n; gambarChip(); simpanDraf(false);

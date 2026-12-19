@@ -533,6 +533,10 @@ def detail(request, po_id):
         "rincian_pic": svc.rincian_pic(po) if po.status == "dibuat" else [],
         "tanpa_harga": [b for b in po.baris.all() if b.di_luar_pesanan and not b.harga] if po.status == "menunggu" else [],
         "buka_datang": request.GET.get("datang") == "1",
+        # 19 Des 2026: "Dikirim oleh" diisi dari kedatangan terakhir supplier ini (biasanya sama), bisa diganti.
+        "pengirim_terakhir": (Pembelian.objects.filter(supplier_id=po.supplier_id).exclude(pk=po.pk).exclude(pengirim="")
+                              .order_by("-tanggal_terima", "-id").values_list("pengirim", "ekspedisi").first() or ("", ""))
+                             if po.status == "dibuat" and not po.pengirim else ("", ""),
         "riwayat": svc.riwayat_kedatangan(po),
         "calon_ongkir": svc.calon_ongkir_bersama(po) if po.status in ("dibuat", "menunggu") else [],
         **(_konteks_editor(request, po, kirim) if po.status == "dibuat" else {}),

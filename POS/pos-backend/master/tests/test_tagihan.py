@@ -124,7 +124,7 @@ class TagihanTempoTest(Dasar):
         self.client.force_login(self.admin)
         url = reverse("master:pembelian_detail", args=[po.id])
         r = self.client.get(url)
-        self.assertContains(r, "Tidak datang")
+        self.assertContains(r, "tidak datang")
         self.assertContains(r, "Samakan dengan Tagihan 1")
         self.assertContains(r, 'name="nomor_so"')
         data = {"aksi": "datang", "mode_ppn": "tanpa", "tanggal_terima": "2026-12-02", "nomor_so": "SO-555",
@@ -165,3 +165,21 @@ class TagihanTempoTest(Dasar):
         self.assertEqual((po.total, po.tarif_ppn), (total, tarif))
         with self.assertRaises(Tolak):
             svc.ubah_tagihan(self.admin, po, {"nomor_faktur": "N-1", "tanggal_faktur": "2027-02-01", "jatuh_tempo": "2027-01-19"})
+
+    def test_form_datang_ringkas_editor_dilipat_dan_pengirim_terakhir(self):
+        """19 Des 2026: saat mencatat datang editor dilipat; Dikirim oleh ikut kedatangan terakhir supplier ini."""
+        lama = self._po_datang(self.biasa, pengirim="ekspedisi", ekspedisi="JNE Trucking")
+        self.assertEqual(lama.pengirim, "ekspedisi")
+        po = svc.buat(self.admin, supplier_id=self.biasa.id, tanggal_pesan="2026-12-10")
+        svc.tambah_baris(po, varian_id=self.info("Palu", "Kecil").id, jumlah=1, harga=5000)
+        self.client.force_login(self.admin)
+        url = reverse("master:pembelian_detail", args=[po.id])
+        r = self.client.get(url)
+        self.assertEqual(r.context["pengirim_terakhir"], ("ekspedisi", "JNE Trucking"))
+        self.assertContains(r, '<option value="ekspedisi" selected>')
+        self.assertContains(r, 'value="JNE Trucking"')
+        self.assertContains(r, '<details id="pesanan" open>')
+        self.assertNotContains(r, "{#")                                   # komentar template tidak bocor
+        r = self.client.get(url + "?datang=1")
+        self.assertContains(r, '<details id="pesanan">')
+        self.assertContains(r, "Ubah pesanan")

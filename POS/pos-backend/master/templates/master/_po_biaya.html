@@ -1,37 +1,52 @@
-{% load master_tags %}{# Ongkir, bongkar, cara bagi, surat jalan (24 Nov 2026). Dipakai form barang datang dan form data faktur. #}
-{% if po.kiriman_id %}{% with sj=po.kiriman %}<div style="grid-column:1/-1;flex-basis:100%;margin:0;background:var(--latar)" class="kartu">
-  <div class="baris" style="gap:4px 14px;align-items:baseline;flex-wrap:wrap"><b>Surat jalan <a href="{% url 'master:kiriman_detail' sj.pk %}">{{ sj.nomor_surat_jalan|default:"(tanpa nomor)" }}</a></b>{% if sj.pengirim_teks %}<span class="redup">{{ sj.pengirim_teks }}</span>{% endif %}<span class="redup">{{ sj.faktur.count }} faktur</span></div>
-  {% if sj.cara_bagi == "manual" %}<p class="kecil" style="margin:6px 0 0">Ongkir dibagi manual per faktur: ubah di <a href="{% url 'master:kiriman_detail' sj.pk %}">halaman surat jalan</a>.</p>
-  {% else %}<div class="kisi" style="margin-top:8px">
-    <div><label>Ongkir surat jalan <span class="redup kecil">(total, dibayar sendiri)</span></label><input type="text" name="sj_ongkir" inputmode="numeric" value="{% if sj.ongkir %}{{ sj.ongkir|ribuan }}{% endif %}" placeholder="0"></div>
-    <div><label>Bongkar surat jalan <span class="redup kecil">(total)</span></label><input type="text" name="sj_bongkar" inputmode="numeric" value="{% if sj.bongkar %}{{ sj.bongkar|ribuan }}{% endif %}" placeholder="0"></div>
-    <div><label>Dibagi ke faktur menurut</label><select name="sj_cara_bagi">{% for v, l in sj.CARA_BAGI %}{% if v != "manual" %}<option value="{{ v }}" {% if sj.cara_bagi == v %}selected{% endif %}>{{ l }}</option>{% endif %}{% endfor %}</select></div>
+{% load master_tags %}{# Kelompok Pengiriman: surat jalan, ongkir, bongkar (24 Nov 2026; ditata ulang 19 Des 2026: isian lanjutan muncul saat dibutuhkan). Dipakai form barang datang (mode "datang") dan data faktur (mode "faktur"). #}
+<section class="grup-po" data-grup-kirim>
+  <h4 class="kepala-po">Pengiriman <span>surat jalan</span></h4>
+  {% if po.kiriman_id %}{% with sj=po.kiriman %}
+  <div class="sj-po">Surat jalan <a href="{% url 'master:kiriman_detail' sj.pk %}"><b>{{ sj.nomor_surat_jalan|default:"(tanpa nomor)" }}</b></a>{% if sj.pengirim_teks %} · {{ sj.pengirim_teks }}{% endif %} · {{ sj.faktur.count }} tagihan
+    <span class="ket-po">· bagian tagihan ini: ongkir {{ po.ongkir_kiriman|ribuan }}{% if po.bongkar_kiriman %} + bongkar {{ po.bongkar_kiriman|ribuan }}{% endif %}, masuk modal</span></div>
+  {% if sj.cara_bagi == "manual" %}<p class="ket-po" style="margin:6px 0 0">Ongkir dibagi manual per tagihan di <a href="{% url 'master:kiriman_detail' sj.pk %}">halaman surat jalan</a>.</p>
+  {% else %}<div class="baris-po" style="margin-top:10px">
+    <div><label>Ongkir surat jalan</label><input type="text" name="sj_ongkir" inputmode="numeric" value="{% if sj.ongkir %}{{ sj.ongkir|ribuan }}{% endif %}" placeholder="0"></div>
+    <div><label>Bongkar surat jalan</label><input type="text" name="sj_bongkar" inputmode="numeric" value="{% if sj.bongkar %}{{ sj.bongkar|ribuan }}{% endif %}" placeholder="0"></div>
+    <div><label>Dibagi ke tagihan menurut</label><select name="sj_cara_bagi">{% for v, l in sj.CARA_BAGI %}{% if v != "manual" %}<option value="{{ v }}"{% if sj.cara_bagi == v %} selected{% endif %}>{{ l }}</option>{% endif %}{% endfor %}</select></div>
   </div>{% endif %}
-  <p class="kecil redup" style="margin:6px 0 0">Bagian faktur ini: ongkir <b>{{ po.ongkir_kiriman|ribuan }}</b>{% if po.bongkar_kiriman %} + bongkar <b>{{ po.bongkar_kiriman|ribuan }}</b>{% endif %}, masuk modal (dihitung ulang saat disimpan). Isian di bawah hanya untuk biaya <b>khusus faktur ini</b>, mis. ongkir yang ditagih di faktur.</p>
-</div>{% endwith %}
-{% else %}<div><label>Nomor surat jalan</label><input type="text" name="nomor_surat_jalan" value="{{ po.nomor_surat_jalan }}"></div>
-<div><label>Dikirim oleh</label><select name="pengirim" data-pengirim><option value="">- pilih -</option>{% for k, l in pengirim_pilihan %}<option value="{{ k }}" {% if po.pengirim == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-<div><label data-label-ekspedisi>Nama ekspedisi / sopir</label><input type="text" name="ekspedisi" value="{{ po.ekspedisi }}" maxlength="100" list="daftar-ekspedisi" placeholder="boleh kosong"><datalist id="daftar-ekspedisi">{% for n in daftar_ekspedisi %}<option value="{{ n }}">{% endfor %}</datalist></div>
+  {% endwith %}{% endif %}
+  <div class="baris-po" style="margin-top:{% if po.kiriman_id %}12px{% else %}0{% endif %}">
+    {% if mode == "datang" %}<div><label>Tanggal datang</label><input type="date" name="tanggal_terima" value="{% if po.kiriman.tanggal %}{{ po.kiriman.tanggal|date:'Y-m-d' }}{% else %}{{ hari_ini|date:'Y-m-d' }}{% endif %}" required>{% if po.kiriman.tanggal %}<div class="ket-po">dari surat jalan</div>{% endif %}</div>{% endif %}
+    {% if not po.kiriman_id %}
+    <div><label>No. surat jalan</label><input type="text" name="nomor_surat_jalan" value="{{ po.nomor_surat_jalan }}" placeholder="mis. SJ-1, SJ-2"></div>
+    <div><label>Dikirim oleh</label><select name="pengirim" data-pengirim><option value="">-</option>{% for k, l in pengirim_pilihan %}<option value="{{ k }}"{% if po.pengirim == k or not po.pengirim and pengirim_terakhir.0 == k %} selected{% endif %}>{% if k == "ekspedisi" %}Ekspedisi{% elif k == "sopir" %}Sopir panggilan{% else %}{{ l }}{% endif %}</option>{% endfor %}</select></div>
+    <div data-nama-pengirim hidden><label data-label-ekspedisi>Nama</label><input type="text" name="ekspedisi" value="{% if po.pengirim %}{{ po.ekspedisi }}{% else %}{{ pengirim_terakhir.1 }}{% endif %}" maxlength="100" list="daftar-ekspedisi"><datalist id="daftar-ekspedisi">{% for n in daftar_ekspedisi %}<option value="{{ n }}">{% endfor %}</datalist></div>
+    {% endif %}
+    <div class="po-ongkir-total"><label>{% if po.kiriman_id %}Ongkir di tagihan ini{% else %}Ongkir{% endif %}</label><input type="text" name="ongkir" inputmode="numeric" value="{% if po.ongkir %}{{ po.ongkir|ribuan }}{% endif %}" placeholder="0">
+      {% if po.ongkir_ket %}<div class="ket-po">{{ po.ongkir_ket }}</div>{% endif %}
+      {% if calon_ongkir %}<details class="ket-po" data-perlu-ongkir hidden style="margin-top:4px"><summary style="cursor:pointer;color:var(--aksen)">Ongkir ini untuk beberapa nota?</summary>
+        <div style="padding:6px 0">Centang PO lain dari {{ po.supplier.nama }} di kiriman ini; ongkir dibagi sebanding nilai barang.
+        {% for x in calon_ongkir %}<label style="display:flex;gap:6px;align-items:center;margin:4px 0;color:inherit"><input type="checkbox" name="ongkir_bersama" value="{{ x.id }}" style="width:auto"> {{ x.nomor }}{% if x.nomor_faktur %} · {{ x.nomor_faktur }}{% endif %} · {{ x.get_status_display|lower }}</label>{% endfor %}</div></details>{% endif %}</div>
+    <div data-perlu-ongkir hidden><label>Ongkir dibayar ke</label><select name="ongkir_tagihan"><option value="supplier">Ikut nota supplier</option><option value="terpisah"{% if not po.ongkir_ke_supplier %} selected{% endif %}>Bayar sendiri</option></select></div>
+    <div><label title="Upah bongkar kuli luar per kiriman. Bongkar oleh karyawan bergaji jangan diisi: sudah jadi biaya toko.">Bongkar</label><input type="text" name="bongkar" inputmode="numeric" value="{% if po.bongkar %}{{ po.bongkar|ribuan }}{% endif %}" placeholder="kuli luar, kalau ada"></div>
+    <div data-perlu-biaya hidden><label title="Cara membagi ongkir & bongkar ke barang (masuk modal)">Dibagi menurut</label><select name="cara_bagi" data-cara-bagi>{% for k, l in cara_bagi %}<option value="{{ k }}"{% if po.cara_bagi == k %} selected{% endif %}>{% if k == "nilai" %}Nilai barang{% elif k == "berat" %}Berat{% elif k == "rata" %}Rata per barang{% elif k == "manual" %}Isi per barang{% else %}{{ l }}{% endif %}</option>{% endfor %}</select></div>
+  </div>
 <script>
 (() => {
-  const s = document.currentScript, f = s.closest('form'), p = f.querySelector('[data-pengirim]'); if (!p) return;
-  const lbl = f.querySelector('[data-label-ekspedisi]'), nama = f.elements.ekspedisi, tagih = f.elements.ongkir_tagihan;
-  const KET = {supplier: ['Nama sopir / kendaraan', 'boleh kosong: Diantar {{ po.supplier.nama|escapejs }}'],
-               ekspedisi: ['Nama ekspedisi', 'mis. JNE Trucking'], sopir: ['Nama sopir', 'mis. Pak Udin (semen)'], '': ['Nama ekspedisi / sopir', 'boleh kosong']};
-  const segar = ubah => {
-    const [l, ph] = KET[p.value] || KET['']; lbl.textContent = l; nama.placeholder = ph;
-    // Ekspedisi & sopir panggilan dibayar sendiri; diantar supplier biasanya ikut faktur (bisa diganti).
-    if (ubah && tagih && p.value) tagih.value = p.value === 'supplier' ? 'supplier' : 'terpisah';
-  };
-  p.addEventListener('change', () => segar(true)); segar(false);
+  const sek = document.currentScript.closest('section'), f = sek.closest('form');
+  const p = sek.querySelector('[data-pengirim]'), namaW = sek.querySelector('[data-nama-pengirim]');
+  const lbl = sek.querySelector('[data-label-ekspedisi]'), nama = f.elements.ekspedisi;
+  const ong = f.elements.ongkir, bkr = f.elements.bongkar, cara = f.elements.cara_bagi, tagih = f.elements.ongkir_tagihan;
+  const KET = {supplier: ['Nama sopir / kendaraan', 'boleh kosong'], ekspedisi: ['Nama ekspedisi', 'mis. JNE Trucking'], sopir: ['Nama sopir', 'mis. Pak Udin (semen)']};
+  const ada = el => !!el && !['', '0'].includes(el.value.trim());
+  function segar(ubahPengirim){
+    if (p){
+      const k = KET[p.value]; if (k){ lbl.textContent = k[0]; nama.placeholder = k[1]; }
+      namaW.hidden = !(p.value === 'ekspedisi' || p.value === 'sopir' || ada(nama));
+      // Ekspedisi & sopir panggilan dibayar sendiri; diantar supplier biasanya ikut nota (bisa diganti).
+      if (ubahPengirim && tagih && p.value) tagih.value = p.value === 'supplier' ? 'supplier' : 'terpisah';
+    }
+    sek.querySelectorAll('[data-perlu-ongkir]').forEach(e => { e.hidden = !ada(ong); });
+    sek.querySelectorAll('[data-perlu-biaya]').forEach(e => { e.hidden = !(ada(ong) || ada(bkr) || (cara && cara.value !== 'nilai')); });
+  }
+  if (p) p.addEventListener('change', () => segar(true));
+  f.addEventListener('input', () => segar(false)); f.addEventListener('change', () => segar(false)); segar(false);
 })();
-</script>{% endif %}
-<div class="po-ongkir-total"><label>Ongkir (kosongkan kalau tidak ada)</label><input type="text" name="ongkir" inputmode="numeric" value="{% if po.ongkir %}{{ po.ongkir|ribuan }}{% endif %}">
-  {% if po.ongkir_ket %}<div class="kecil redup">{{ po.ongkir_ket }}</div>{% endif %}
-  {% if calon_ongkir %}<details class="kecil" style="margin-top:4px"><summary style="cursor:pointer;color:var(--aksen)">Satu ongkir untuk beberapa nota?</summary>
-    <div style="padding:6px 0">Centang PO lain dari {{ po.supplier.nama }} yang ikut kiriman ini. Ongkir di atas = total kiriman, dibagi sebanding nilai barang.
-    {% for x in calon_ongkir %}<label style="display:flex;gap:6px;align-items:center;margin:4px 0;color:inherit"><input type="checkbox" name="ongkir_bersama" value="{{ x.id }}" style="width:auto"> {{ x.nomor }}{% if x.nomor_faktur %} · {{ x.nomor_faktur }}{% endif %} · {{ x.get_status_display|lower }}</label>{% endfor %}</div></details>{% endif %}</div>
-<div><label>Ongkir dibayar ke</label><select name="ongkir_tagihan"><option value="supplier">Supplier, ikut di faktur ini</option><option value="terpisah" {% if not po.ongkir_ke_supplier %}selected{% endif %}>Ekspedisi/sopir, dibayar sendiri</option></select></div>
-<div><label title="Upah bongkar yang dibayar per kiriman (kuli luar). Bongkar oleh karyawan bergaji jangan diisi: sudah jadi biaya toko.">Ongkos bongkar <span class="redup kecil">(dibayar sendiri)</span></label><input type="text" name="bongkar" inputmode="numeric" value="{% if po.bongkar %}{{ po.bongkar|ribuan }}{% endif %}" placeholder="kosong kalau karyawan sendiri"></div>
-<div><label>Ongkir &amp; bongkar dibagi</label><select name="cara_bagi" data-cara-bagi>{% for k, l in cara_bagi %}<option value="{{ k }}" {% if po.cara_bagi == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-<div data-total-faktur><label title="Isi kalau total di faktur beda sedikit dari hitungan karena cara supplier membulatkan. Hutang memakai angka ini.">Total akhir di faktur <span class="redup kecil">(Total Net, boleh kosong)</span></label><input type="text" name="total_faktur" inputmode="numeric" value="{% if po.total_faktur %}{{ po.total_faktur|ribuan }}{% endif %}" placeholder="isi kalau beda pembulatan"><div class="kecil redup" data-hitungan></div></div>
+</script>
+</section>

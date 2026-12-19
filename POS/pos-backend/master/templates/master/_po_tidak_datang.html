@@ -1,5 +1,4 @@
-{# 15 Des 2026: tombol "Tidak datang" per baris di form barang datang. Jumlah jadi 0, baris abu-abu, dan catatan
-   perubahan terisi sendiri ("Belum datang: ...") selama belum diubah tangan. Sisanya ditunggu (PO lanjutan) saat ACC. #}
+{% comment %}15 Des 2026: "tidak datang" per baris: jumlah 0, baris abu-abu, catatan terisi sendiri selama belum diubah tangan. 19 Des: kotak catatan hanya tampil kalau jumlah beda.{% endcomment %}
 <script>
 (() => {
   const form = document.currentScript.closest('form'); if (!form) return;
@@ -7,15 +6,17 @@
   const angka = t => parseFloat(String(t || '').replace(/\./g, '').replace(',', '.')) || 0;
   const isian = [...form.querySelectorAll('input[name^="terima_"][data-pesan]')];
   function rapikan(){
-    const belum = [], kurang = [];
+    const belum = [], kurang = [], lebih = [];
     isian.forEach(i => {
       const tr = i.closest('tr'), n = angka(i.value), p = angka(i.dataset.pesan), b = tr.querySelector('[data-tidak-datang]');
       tr.classList.toggle('tidak-datang', n === 0);
-      if (b) b.textContent = n === 0 ? 'Ternyata datang' : 'Tidak datang';
-      if (n === 0) belum.push(i.dataset.nama); else if (n < p) kurang.push(i.dataset.nama);
+      if (b) b.textContent = n === 0 ? 'ternyata datang' : 'tidak datang';
+      if (n === 0) belum.push(i.dataset.nama); else if (n < p) kurang.push(i.dataset.nama); else if (n > p) lebih.push(i.dataset.nama);
     });
+    const wadah = form.querySelector('[data-catatan]');
+    if (wadah) wadah.hidden = !(belum.length || kurang.length || lebih.length || (catatan && catatan.value.trim() && catatan.value !== catatan.dataset.otomatis));
     if (!catatan) return;
-    const teks = [belum.length ? 'Belum datang: ' + belum.join(', ') + '.' : '', kurang.length ? 'Datang kurang: ' + kurang.join(', ') + '.' : ''].filter(Boolean).join(' ');
+    const teks = [belum.length ? 'Belum datang: ' + belum.join(', ') + '.' : '', kurang.length ? 'Datang kurang: ' + kurang.join(', ') + '.' : '', lebih.length ? 'Datang lebih: ' + lebih.join(', ') + '.' : ''].filter(Boolean).join(' ');
     // Hanya menimpa catatan yang dibuat otomatis; yang diketik sendiri dibiarkan.
     if (!catatan.value.trim() || catatan.value === catatan.dataset.otomatis){ catatan.value = teks; catatan.dataset.otomatis = teks; }
   }

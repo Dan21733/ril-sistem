@@ -6,6 +6,20 @@ td input.kotak{width:120px;text-align:right;padding:8px 10px;border:1px solid va
 .ubah-tagihan{margin-top:12px;border-top:1px solid var(--garis);padding-top:10px}
 .ubah-tagihan form{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));align-items:end;margin:8px 0 4px}
 .ubah-tagihan label{font-size:13px}
+.isian-po{display:grid;gap:12px}
+.grup-po{border:1px solid var(--garis);border-radius:12px;padding:12px 14px 14px}
+.kepala-po{margin:0 0 10px;font-size:15px}.kepala-po span{font-weight:400;color:var(--redup);font-size:13px;margin-left:6px}
+.baris-po{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));align-items:start}
+.po-nomor{grid-column:span 2}
+.gabung-po{display:flex}.gabung-po select{width:128px;flex:none;border-radius:8px 0 0 8px;border-right:0;background:var(--latar)}.gabung-po input{flex:1;min-width:0;border-radius:0 8px 8px 0}
+#pesanan>summary{list-style:none;cursor:pointer;margin:0 0 10px}#pesanan>summary::-webkit-details-marker{display:none}
+#pesanan[open]>summary{display:none}
+.ringkas-po{display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;padding:12px 16px;border:1px solid var(--garis);border-radius:12px;background:var(--kartu)}
+.total-po{display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;margin-top:12px}.total-po input{width:160px}
+.tautan-baris-po{display:flex;gap:6px 18px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.tautan-baris-po [data-faktur-pecah]{display:contents}.tautan-baris-po [data-pecah-panel]{flex:1 1 100%;margin-top:2px}
+.sj-po{line-height:1.5}
+.kirim-po{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
 tr.tidak-datang td{background:#efede8;color:var(--redup)}tr.tidak-datang td:first-child{text-decoration:line-through}
 .langkah{display:flex;gap:8px;margin:0 0 22px;flex-wrap:wrap}.langkah span{padding:6px 14px;border-radius:999px;background:#ece9e2;color:var(--redup);font-size:14px}.langkah span.kini{background:var(--aksen);color:#fff}.langkah span.lewat{background:var(--baik-lembut);color:var(--baik)}</style>
 
@@ -42,38 +56,32 @@ tr.tidak-datang td{background:#efede8;color:var(--redup)}tr.tidak-datang td:firs
 
 {# ---------------------------------------------------------------- DIPESAN #}
 {% if po.status == "dibuat" %}
+{# 19 Des 2026: saat mencatat barang datang, editor pesanan dilipat jadi satu baris supaya barang tidak tampil dua kali. #}
+<details id="pesanan"{% if not buka_datang or not hasil.baris %} open{% endif %}><summary><span class="ringkas-po"><b>Pesanan</b><span>{{ hasil.baris|length }} barang</span><span>Rp{{ hasil.total|ribuan }}</span><span class="tautan-po">Ubah pesanan</span></span></summary>
 {% include "master/_po_editor.html" %}
+</details>
 
 {% if hasil.baris %}
-<details class="lipat" id="datang" style="margin-top:22px" {% if buka_datang %}open{% endif %}><summary style="font-size:17px;font-weight:600">Barang sudah sampai? Catat faktur di sini</summary>
+<details class="lipat" id="datang" style="margin-top:22px" {% if buka_datang %}open{% endif %}><summary style="font-size:17px;font-weight:600">Barang sudah sampai? Catat di sini</summary>
 <form method="post" class="kartu" id="form-datang">{% csrf_token %}<input type="hidden" name="aksi" value="datang">
-  <p style="margin-top:0">Isi jumlah yang benar-benar datang dan harga seperti tertulis di faktur. Stok dan hutang baru berubah setelah di-ACC.</p>
-  <div class="gulir" style="margin-bottom:16px"><table>
-    <tr><th>Barang</th><th>Varian</th><th class="angka">Dipesan</th><th class="angka">Datang</th><th class="angka">Harga satuan di faktur</th><th class="angka">Disc %</th><th class="angka">Jumlah</th><th class="angka kol-berat" title="Berat kira-kira per satuan, untuk membagi ongkir">Berat (kg)</th><th class="angka kol-manual">Ongkir baris</th>{% if pilihan_lokasi %}<th>Ditaruh di</th>{% endif %}</tr>
+  <div class="gulir" style="margin-bottom:14px"><table class="tabel-datang">
+    <tr><th>Barang</th><th class="angka">Datang</th><th class="angka">Harga di nota</th><th class="angka">Disc %</th><th class="angka">Jumlah</th><th class="angka kol-berat" title="Berat kira-kira per satuan, untuk membagi ongkir">Berat (kg)</th><th class="angka kol-manual">Ongkir baris</th>{% if pilihan_lokasi %}<th>Ditaruh di</th>{% endif %}</tr>
     {% for h in hasil.baris %}
-    <tr data-baris="{{ h.objek.id }}"><td>{{ h.objek.item_name }}</td><td>{{ h.objek.variant|varian }}</td><td class="angka redup">{{ h.objek.jumlah_pesan|qty:h.objek }}</td>
+    <tr data-baris="{{ h.objek.id }}"><td>{{ h.objek.item_name }}{% if h.objek.variant != "N/A" %}<div class="ket-po">{{ h.objek.variant }}</div>{% endif %}</td>
       <td class="angka"><input class="kotak" style="width:90px" name="terima_{{ h.objek.id }}" value="{{ h.objek.jumlah_pesan|qty_isi:h.objek }}" data-pesan="{{ h.objek.jumlah_pesan|qty_isi:h.objek }}" data-nama="{{ h.objek.item_name }}{% if h.objek.variant != 'N/A' %} {{ h.objek.variant }}{% endif %}" inputmode="numeric">
-        <div><button type="button" class="tombol kecil" data-tidak-datang style="margin-top:4px;padding:2px 8px;font-size:12px">Tidak datang</button></div></td>
+        <div class="ket-po" style="white-space:nowrap">dari {{ h.objek.jumlah_pesan|qty:h.objek }} · <button type="button" class="tautan-po" data-tidak-datang>tidak datang</button></div></td>
       {% include "master/_po_harga_sel.html" with b=h.objek %}
       {% include "master/_po_biaya_sel.html" with b=h.objek %}
       {% if pilihan_lokasi %}{% include "master/_po_lokasi_sel.html" with b=h.objek %}{% endif %}</tr>
     {% endfor %}
   </table></div>
-  <div class="kisi">
-    <div><label>Tanggal barang datang</label><input type="date" name="tanggal_terima" value="{% if po.kiriman.tanggal %}{{ po.kiriman.tanggal|date:'Y-m-d' }}{% else %}{{ hari_ini|date:'Y-m-d' }}{% endif %}" required>{% if po.kiriman.tanggal %}<div class="kecil redup">dari surat jalan</div>{% endif %}</div>
-    <div><label title="Nomor pesanan versi supplier (SO / nomor order). Rujukan saja, bukan tagihan.">No. SO / pesanan supplier</label><input type="text" name="nomor_so" maxlength="60" value="{{ po.nomor_so }}" placeholder="kalau ada"></div>
-    <div><label title="Dokumen yang menyebut jumlah tagihan. Nomor diisi tanpa memilih jenis = faktur.">Jenis tagihan</label><select name="jenis_tagihan"><option value="">Pilih…</option>{% for k, l in jenis_tagihan %}<option value="{{ k }}" {% if '' == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-    <div><label>Nomor tagihan</label><input type="text" name="nomor_faktur">{% if po.lanjutan_dari and po.lanjutan_dari.nomor_faktur %}<button type="button" class="tombol kecil" style="margin-top:6px" data-faktur-sama data-nomor="{{ po.lanjutan_dari.nomor_faktur }}" data-tanggal="{{ po.lanjutan_dari.tanggal_faktur|date:'Y-m-d' }}" data-tempo="{{ po.lanjutan_dari.jatuh_tempo|date:'Y-m-d' }}" data-ppn="{{ po.lanjutan_dari.mode_ppn }}">Faktur sama: {{ po.lanjutan_dari.nomor_faktur }}</button>{% endif %}</div>
-    <div><label>Tanggal faktur</label><input type="date" name="tanggal_faktur"></div>
-    <div><label>Jatuh tempo</label><input type="date" name="jatuh_tempo"></div>
-    <div><label>PPN di faktur</label><select name="mode_ppn">{% for k, l in mode_ppn %}<option value="{{ k }}" {% if po.mode_ppn == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-    <div><label>Nomor faktur pajak (kalau ada)</label><input type="text" name="nomor_faktur_pajak"></div>
-    {% include "master/_po_biaya.html" %}
+  <div class="isian-po">
+    {% include "master/_po_tagihan.html" with mode="datang" %}
+    {% include "master/_po_biaya.html" with mode="datang" %}
   </div>
-  {% include "master/_po_pecah.html" %}
+  <div data-catatan hidden style="margin-top:14px"><label>Catatan <span class="ket-po">(jumlah datang beda dari pesanan)</span></label><input type="text" name="catatan_terima" placeholder="mis. semen kurang 5 sak, menyusul minggu depan"></div>
   {% include "master/_po_tidak_datang.html" %}
-  <div style="margin-top:16px"><label>Catatan perubahan (wajib kalau jumlah datang beda dari pesanan)</label><input type="text" name="catatan_terima" placeholder="mis. semen kurang 5 sak, menyusul minggu depan"></div>
-  <div style="margin-top:16px"><button class="tombol utama" type="submit">Catat barang datang</button></div>
+  <div class="kirim-po"><button class="tombol utama" type="submit">Catat barang datang</button><span class="ket-po">Stok &amp; hutang berubah setelah ACC.</span></div>
 </form></details>
 {% include "master/_draf_form.html" with form_id="form-datang" draf_kunci=po.id|stringformat:"s"|add:":datang" %}
 {% endif %}
@@ -85,6 +93,11 @@ tr.tidak-datang td{background:#efede8;color:var(--redup)}tr.tidak-datang td:firs
 
 <script>
 (function(){
+  const lipatDatang = document.getElementById('datang'), pesanan = document.getElementById('pesanan');
+  if (lipatDatang && pesanan){
+    lipatDatang.addEventListener('toggle', () => { pesanan.open = !lipatDatang.open; });
+    pesanan.addEventListener('toggle', () => { if (pesanan.open && lipatDatang.open) lipatDatang.open = false; });
+  }
   const datang = document.getElementById('form-datang');
   if (datang) datang.addEventListener('submit', e => {
     const beda = [...datang.querySelectorAll('[data-pesan]')].some(i => i.value.trim() !== i.dataset.pesan);
@@ -146,9 +159,9 @@ tr.tidak-datang td{background:#efede8;color:var(--redup)}tr.tidak-datang td:firs
 {% if po.status == "menunggu" %}
 <details class="lipat" open><summary>Harga dan data faktur</summary>
 <form method="post" class="kartu" id="form-faktur">{% csrf_token %}<input type="hidden" name="aksi" value="faktur">
-  <p style="margin-top:0">Periksa sebelum ACC. Kalau barang datang dicatat kepala gudang, harga masih harga pesanan dan data faktur masih kosong.</p>
+  <p class="ket-po" style="margin-top:0">Periksa harga dan data tagihan sebelum ACC.</p>
   <div class="gulir" style="margin-bottom:16px"><table>
-    <tr><th>Barang</th><th class="angka">Datang</th><th class="angka">Harga satuan di faktur</th><th class="angka">Disc %</th><th class="angka">Jumlah</th><th class="angka kol-berat" title="Berat kira-kira per satuan, untuk membagi ongkir">Berat (kg)</th><th class="angka kol-manual">Ongkir baris</th><th class="angka" title="Yang masuk ke modal saat ACC, menurut isian yang terakhir disimpan">Modal / satuan</th>{% if pilihan_lokasi %}<th>Ditaruh di</th>{% endif %}</tr>
+    <tr><th>Barang</th><th class="angka">Datang</th><th class="angka">Harga di nota</th><th class="angka">Disc %</th><th class="angka">Jumlah</th><th class="angka kol-berat" title="Berat kira-kira per satuan, untuk membagi ongkir">Berat (kg)</th><th class="angka kol-manual">Ongkir baris</th><th class="angka" title="Yang masuk ke modal saat ACC, menurut isian yang terakhir disimpan">Modal / satuan</th>{% if pilihan_lokasi %}<th>Ditaruh di</th>{% endif %}</tr>
     {% for h in hasil.baris %}<tr data-qty="{{ h.qty|qty_isi:h.objek }}" data-baris="{{ h.objek.id }}"{% if not h.qty %} class="tidak-datang"{% endif %}>
       <td>{{ h.objek.item_name }} <span class="redup">{{ h.objek.variant|varian }}</span>{% if not h.qty %} <span class="label">tidak datang</span>{% elif h.berubah and h.qty < h.objek.jumlah_pesan and not h.objek.di_luar_pesanan %} <span class="label awas">kurang</span>{% endif %}{% if h.objek.di_luar_pesanan %} <span class="label awas" title="Dicatat gudang, tidak ada di pesanan">tidak dipesan</span>{% endif %}</td>
       <td class="angka">{% if h.berubah %}<b style="color:var(--bahaya)">{{ h.qty|qty:h.objek }}</b>{% else %}{{ h.qty|qty:h.objek }}{% endif %}
@@ -168,20 +181,13 @@ tr.tidak-datang td{background:#efede8;color:var(--redup)}tr.tidak-datang td:firs
       {% if hasil.pembulatan %}<span>Pembulatan faktur <b>{{ hasil.pembulatan|ribuan }}</b> <span class="kecil redup">masuk modal</span></span>{% endif %}
       <span style="margin-left:auto">Total hutang <b style="font-size:18px">{{ hasil.total|rupiah }}</b></span>
     </div>
-    <div class="kecil redup" style="margin-top:4px">Angka di kotak ini dan kolom Modal / satuan menurut isian yang terakhir disimpan. Ubah harga lalu <b>Simpan data faktur</b> untuk menghitung ulang.</div>
+    <div class="ket-po" style="margin-top:4px">Menurut isian yang terakhir disimpan.</div>
   </div>
-  <div class="kisi">
-    <div><label title="Nomor pesanan versi supplier (SO / nomor order). Rujukan saja, bukan tagihan.">No. SO / pesanan supplier</label><input type="text" name="nomor_so" maxlength="60" value="{{ po.nomor_so }}" placeholder="kalau ada"></div>
-    <div><label title="Dokumen yang menyebut jumlah tagihan. Nomor diisi tanpa memilih jenis = faktur.">Jenis tagihan</label><select name="jenis_tagihan"><option value="">Pilih…</option>{% for k, l in jenis_tagihan %}<option value="{{ k }}" {% if po.jenis_tagihan == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-    <div><label>Nomor tagihan</label><input type="text" name="nomor_faktur" value="{{ po.nomor_faktur }}"></div>
-    <div><label>Tanggal faktur</label><input type="date" name="tanggal_faktur" value="{{ po.tanggal_faktur|date:'Y-m-d' }}"></div>
-    <div><label>Jatuh tempo</label><input type="date" name="jatuh_tempo" value="{{ po.jatuh_tempo|date:'Y-m-d' }}"></div>
-    <div><label>PPN di faktur</label><select name="mode_ppn">{% for k, l in mode_ppn %}<option value="{{ k }}" {% if po.mode_ppn == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
-    <div><label>Nomor faktur pajak (kalau ada)</label><input type="text" name="nomor_faktur_pajak" value="{{ po.nomor_faktur_pajak }}"></div>
-    {% include "master/_po_biaya.html" %}
+  <div class="isian-po">
+    {% include "master/_po_tagihan.html" with mode="faktur" %}
+    {% include "master/_po_biaya.html" with mode="faktur" %}
   </div>
-  {% include "master/_po_pecah.html" %}
-  <div style="margin-top:16px"><button class="tombol" type="submit">Simpan data faktur</button></div>
+  <div class="kirim-po"><button class="tombol" type="submit">Simpan data faktur</button></div>
 </form></details>
 {% include "master/_draf_form.html" with form_id="form-faktur" draf_kunci=po.id|stringformat:"s"|add:":faktur" %}
 <div class="kartu baris" style="margin-top:18px;border-color:var(--aksen)">
@@ -306,12 +312,13 @@ document.querySelectorAll('select[data-cara-bagi]').forEach(sel => {
     if (mode === 'terpisah') hitung += Math.round(total * TARIF / 100);
     const ong = form.querySelector('[name=ongkir]'), ke = form.querySelector('[name=ongkir_tagihan]');
     if (ong && (!ke || ke.value !== 'terpisah')) hitung += des(ong.value) || 0;
+    // 19 Des 2026: total selalu tampil; selisih hanya kalau "total di nota" diisi.
     const isi = angka(tf.querySelector('input').value), ket = tf.querySelector('[data-hitungan]');
-    ket.style.color = '';
-    if (isi === null){ ket.textContent = 'Hitungan kita Rp' + ribuan(hitung); return; }
-    const beda = isi - hitung;
-    ket.textContent = beda === 0 ? 'Sama dengan hitungan kita.' : 'Hitungan kita Rp' + ribuan(hitung) + ' · selisih ' + (beda > 0 ? '+' : '−') + ribuan(Math.abs(beda));
-    if (Math.abs(beda) > 1000) ket.style.color = 'var(--bahaya)';
+    let tambah = '';
+    if (isi !== null){ const beda = isi - hitung;
+      tambah = beda === 0 ? ' <span class="ket-po">cocok</span>'
+        : ' <span class="ket-po" style="color:' + (Math.abs(beda) > 1000 ? 'var(--bahaya)' : 'inherit') + '">selisih ' + (beda > 0 ? '+' : '−') + ribuan(Math.abs(beda)) + '</span>'; }
+    ket.innerHTML = '<b style="font-size:17px">Rp' + ribuan(hitung) + '</b>' + tambah;
   }
   const forms = [...document.querySelectorAll('form')].filter(f => f.querySelector('[data-harga-faktur]'));
   forms.forEach(f => { f.addEventListener('input', () => segar(f)); f.addEventListener('change', () => segar(f)); });
