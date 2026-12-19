@@ -33,7 +33,7 @@
 .rk-item .kd{font-weight:600;white-space:nowrap}.rk-item .ket{color:var(--redup);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rk-tambah{border:0;background:none;font:inherit;font-size:13px;color:var(--aksen);cursor:pointer;padding:4px 8px 4px 14px;min-height:32px}
 .rk-panel{background:var(--kartu,#fff);border:1px solid var(--garis);border-radius:12px;padding:14px 16px;min-width:0}
-.rk-kepala{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}.rk-kepala h3{margin:0;font-size:22px}
+.rk-kepala{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}.rk-kepala h3{margin:0;font-size:22px}.rk-kepala h3.ubah-kode{cursor:pointer;border-radius:6px;padding:0 4px;margin-left:-4px}.rk-kepala h3.ubah-kode:hover{background:var(--latar-2,#efebe3)}.rk-kepala h3.ubah-kode::after{content:" ✎";font-size:14px;color:var(--redup)}
 .rk-isian{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin:12px 0}
 .rk-isian label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--redup)}
 .rk-isian .centang{flex-direction:row;align-items:center;gap:8px;color:var(--teks);font-size:14px;padding-top:18px}
@@ -122,7 +122,7 @@
 {% for e in daftar %}
 <section class="rk-panel" data-panel="{{ e.kunci }}" hidden aria-label="Rak {{ e.kunci }}">
 {% if e.grup %}
-  <div class="rk-kepala"><h3>{{ e.grup }}</h3>{% if e.pendek != e.grup %}<span class="chip-jenis" title="Kode yang dilihat karyawan">karyawan: {{ e.pendek }}</span>{% endif %}<a class="tombol kecil" style="margin-left:auto;order:9" href="{% url 'master:rak_cetak' %}?lokasi={{ e.tempat_id|default_if_none:'' }}&rak={{ e.grup|urlencode }}" target="_blank" rel="noopener">Cetak rak ini ›</a><span class="redup">{{ e.nama|default:"nama beda-beda" }} · {{ e.n_baris }} baris{% if e.n_kolom > 1 %} × {{ e.n_kolom }} kolom{% endif %} · {{ e.jumlah|ribuan }} varian</span></div>
+  <div class="rk-kepala"><h3 {% if 'kelola_rak' in hak %}class="ubah-kode" title="Klik untuk ganti kode" tabindex="0"{% endif %}>{{ e.grup }}</h3>{% if e.pendek != e.grup %}<span class="chip-jenis" title="Kode yang dilihat karyawan">karyawan: {{ e.pendek }}</span>{% endif %}<a class="tombol kecil" style="margin-left:auto;order:9" href="{% url 'master:rak_cetak' %}?lokasi={{ e.tempat_id|default_if_none:'' }}&rak={{ e.grup|urlencode }}" target="_blank" rel="noopener">Cetak rak ini ›</a><span class="redup">{{ e.nama|default:"nama beda-beda" }} · {{ e.n_baris }} baris{% if e.n_kolom > 1 %} × {{ e.n_kolom }} kolom{% endif %} · {{ e.jumlah|ribuan }} varian</span></div>
   <div class="gambar-rak" data-rak="{{ e.grup }}" style="grid-template-columns:auto repeat({{ e.n_kolom }}, minmax(62px, 1fr));grid-template-rows:repeat({{ e.n_baris }}, minmax(44px, auto)) auto">
     {% for l in e.sel.label %}<div class="sb" style="grid-row:{{ l.baris_css }};grid-column:1">{{ l.teks }}</div>{% endfor %}
     {% for x in e.sel.kotak %}{% if x.r %}<a href="{% url 'master:barang' %}?rak={{ x.r.kode|urlencode }}" data-kotak="{{ x.r.kode }}" data-gabung="{% if x.gabung %}1{% endif %}" class="{% if x.r.jumlah %}isi{% endif %}{% if x.gabung %} gabungan{% endif %}" title="{{ x.r.kode }}" style="grid-row:{{ x.baris_css }} / span {{ x.tinggi }};grid-column:{{ x.kolom_css }} / span {{ x.lebar }}"><b>{{ x.r.kode }}</b><span>{{ x.r.jumlah }} varian</span></a>{% else %}<div class="kosong redup kecil" style="grid-row:{{ x.baris_css }};grid-column:{{ x.kolom_css }}">-</div>{% endif %}{% endfor %}
@@ -166,7 +166,7 @@
   <p class="kecil">Ruangan: {% if e.ruang_id == "__tetap" %}beda-beda{% elif e.rak.0.ruang %}{{ e.rak.0.ruang.nama }}{% else %}-{% endif %} · Langsung: {% if e.langsung_campur %}campur{% else %}{{ e.langsung|yesno:"ya,tidak" }}{% endif %}</p>
   {% endif %}
 {% else %}{% with r=e.rak.0 %}
-  <div class="rk-kepala"><h3>{{ r.kode }}</h3>{% if r.jenis != "rak" %}<span class="chip-jenis jenis-{{ r.jenis }}">{{ r.get_jenis_display }}</span>{% endif %}<span class="redup">{{ r.jumlah|ribuan }} varian · <a href="{% url 'master:barang' %}?rak={{ r.kode|urlencode }}">lihat barang</a></span></div>
+  <div class="rk-kepala"><h3 {% if 'kelola_rak' in hak %}class="ubah-kode" title="Klik untuk ganti kode" tabindex="0"{% endif %}>{{ r.kode }}</h3>{% if r.jenis != "rak" %}<span class="chip-jenis jenis-{{ r.jenis }}">{{ r.get_jenis_display }}</span>{% endif %}<span class="redup">{{ r.jumlah|ribuan }} varian · <a href="{% url 'master:barang' %}?rak={{ r.kode|urlencode }}">lihat barang</a></span></div>
   {% if 'kelola_rak' in hak %}
   <form method="post">{% csrf_token %}<input type="hidden" name="aksi" value="simpan"><input type="hidden" name="kode" value="{{ r.kode }}"><input type="hidden" name="tempat" value="{{ r.tempat_id|default_if_none:'' }}"><input type="hidden" name="lokasi" value="{{ r.lokasi }}">
     <div class="rk-isian">
@@ -198,6 +198,12 @@
 {% else %}<div class="kartu redup" style="padding:22px;text-align:center">Belum ada rak{% if aktif %} di {{ aktif.nama }}{% endif %}.{% if daftar_ruang and 'kelola_rak' in hak %} {% for ru in daftar_ruang %}<button type="button" class="rk-tambah" data-buka-laci="laci-tambah" data-isi='{"ruang": "{{ ru.id }}"}'>+ di {{ ru.nama }}</button>{% endfor %}{% endif %}</div>{% endif %}
 <script>
 // Ganti kode rak yang salah ketik (15 Nov 2026): tanya kode baru, kotak/barang/hitungan/denah ikut.
+// Klik kode rak di judul panel = Ganti kode (19 Des 2026), sama dengan tombol di Lainnya.
+document.addEventListener('click', e => {
+  const h = e.target.closest('h3.ubah-kode'); if (!h) return;
+  const f = h.closest('.rk-panel').querySelector('form[data-ganti-kode]'); if (f) f.requestSubmit();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches && e.target.matches('h3.ubah-kode')) e.target.click(); });
 document.addEventListener('submit', e => {
   const f = e.target; if (!f.matches || !f.matches('form[data-ganti-kode]')) return;
   const lama = f.dataset.gantiKode, n = +(f.dataset.n || 1), contoh = f.dataset.contoh || '';
