@@ -5,11 +5,12 @@
 <p class="sub">Tempat stok disimpan di toko yang memegang stok kasir. Stok Toko (display) tidak diisi langsung: dihitung dari total stok dikurangi semua gudang.
   Lihat <a href="{% url 'master:stok_lokasi' %}">stok per lokasi</a>.</p>
 <div class="gulir"><table>
-  <tr><th>Kode</th><th>Nama</th><th title="Gudang yang satu daerah/bersambung diberi kelompok yang sama">Kelompok</th><th>Jenis</th><th>Keterangan</th><th>PIC</th><th class="angka">Urutan</th><th class="angka">Rak</th><th class="angka">Varian</th><th class="angka">Unit</th>{% if 'kelola_lokasi' in hak %}<th></th>{% endif %}</tr>
+  <tr><th></th><th>Kode</th><th>Nama</th><th title="Gudang yang satu daerah/bersambung diberi kelompok yang sama">Kelompok</th><th>Jenis</th><th>Keterangan</th><th>PIC</th><th class="angka">Rak</th><th class="angka">Varian</th><th class="angka">Unit</th>{% if 'kelola_lokasi' in hak %}<th></th>{% endif %}</tr>
   {% for gr in grup %}
   <tr class="grup-lok{% if gr.nonaktif %} tutup{% endif %}" data-grup="{{ forloop.counter }}"><th colspan="99"><span class="panah">▾</span> {{ gr.nama|default:"Tanpa kelompok" }} <span class="redup" style="font-weight:400">· {{ gr.baris|length }} lokasi{% if gr.unit %} · {{ gr.unit|ribuan }} unit{% endif %}</span></th></tr>
   {% for d in gr.baris %}{% with l=d.lokasi %}
-  <tr class="{% if not l.aktif %}nonaktif{% endif %}" data-anggota="{{ forloop.parentloop.counter }}"{% if gr.nonaktif %} hidden{% endif %}>
+  <tr class="{% if not l.aktif %}nonaktif{% endif %}" data-anggota="{{ forloop.parentloop.counter }}" data-id="{{ l.id }}"{% if gr.nonaktif %} hidden{% endif %}>
+    <td class="pegangan">{% if 'kelola_lokasi' in hak and l.aktif %}<span title="Tarik untuk mengubah urutan" aria-label="Tarik untuk mengubah urutan">⠿</span>{% endif %}</td>
     {% if 'kelola_lokasi' in hak %}
     <td><input type="text" name="kode" value="{{ l.kode }}" form="lok-{{ l.id }}" style="width:110px" required></td>
     <td><input type="text" name="nama" value="{{ l.nama }}" form="lok-{{ l.id }}" required></td>
@@ -17,9 +18,8 @@
     <td>{{ l.get_jenis_display }}</td>
     <td><input type="text" name="keterangan" value="{{ l.keterangan }}" form="lok-{{ l.id }}"></td>
     <td>{% if l.pic %}{{ l.pic.first_name|default:l.pic.username }}{% else %}-{% endif %}</td>
-    <td class="angka"><input type="text" name="urutan" value="{{ l.urutan }}" form="lok-{{ l.id }}" style="width:60px" inputmode="numeric"></td>
     {% else %}
-    <td>{{ l.kode }}</td><td>{{ l.nama }}</td><td>{{ l.kelompok|default:"-" }}</td><td>{{ l.get_jenis_display }}</td><td>{{ l.keterangan }}</td><td>{% if l.pic %}{{ l.pic.first_name|default:l.pic.username }}{% else %}-{% endif %}</td><td class="angka">{{ l.urutan }}</td>
+    <td>{{ l.kode }}</td><td>{{ l.nama }}</td><td>{{ l.kelompok|default:"-" }}</td><td>{{ l.get_jenis_display }}</td><td>{{ l.keterangan }}</td><td>{% if l.pic %}{{ l.pic.first_name|default:l.pic.username }}{% else %}-{% endif %}</td>
     {% endif %}
     <td class="angka">{{ d.rak|ribuan }}</td>
     <td class="angka">{% if l.jenis == 'gudang' %}<a href="{% url 'master:stok_lokasi' %}?lokasi={{ l.id }}">{{ d.varian|ribuan }}</a>{% else %}<span class="redup">dihitung</span>{% endif %}</td>
@@ -32,7 +32,7 @@
   {% endwith %}{% endfor %}{% endfor %}
 </table></div>
 <datalist id="daftar-kelompok">{% for k in nama_kelompok %}<option value="{{ k }}">{% endfor %}</datalist>
-<style>.grup-lok th{background:var(--latar-2,#efebe3);cursor:pointer;text-align:left;font-size:15px;padding:8px 10px}.grup-lok.tutup .panah{display:inline-block;transform:rotate(-90deg)}</style>
+<style>.grup-lok th{background:var(--latar-2,#efebe3);cursor:pointer;text-align:left;font-size:15px;padding:8px 10px}.grup-lok.tutup .panah{display:inline-block;transform:rotate(-90deg)}.pegangan{width:28px;padding-right:0}.pegangan span{cursor:grab;touch-action:none;font-size:20px;color:var(--redup);padding:6px 4px;user-select:none}tr.ditarik{background:var(--aksen-lembut,#fbeee6);box-shadow:0 2px 10px rgba(0,0,0,.15)}</style>
 {% if 'kelola_lokasi' in hak %}
 <h3>Tambah gudang</h3>
 <form method="post" class="kartu baris">{% csrf_token %}<input type="hidden" name="aksi" value="simpan">
@@ -40,7 +40,6 @@
   <div style="flex:1;min-width:180px"><label>Nama</label><input type="text" name="nama" required placeholder="Gudang A"></div>
   <div style="width:170px"><label>Kelompok</label><input type="text" name="kelompok" list="daftar-kelompok" maxlength="40"></div>
   <div style="flex:2;min-width:200px"><label>Keterangan</label><input type="text" name="keterangan"></div>
-  <div style="width:90px"><label>Urutan</label><input type="text" name="urutan" inputmode="numeric" value="0"></div>
   <div><button class="tombol utama" type="submit">Tambah</button></div>
 </form>
 <p class="kecil redup">Gudang yang masih menyimpan stok tidak bisa dinonaktifkan; pindahkan stoknya dulu.</p>
@@ -54,6 +53,36 @@ document.querySelectorAll('tr.grup-lok').forEach(h => h.addEventListener('click'
   const tutup = h.classList.toggle('tutup');
   document.querySelectorAll(`tr[data-anggota="${h.dataset.grup}"]`).forEach(r => r.hidden = tutup);
 }));
+// Urutan dengan tarik (21 Des 2026): tarik ⠿ naik/turun di dalam kelompoknya; langsung tersimpan.
+(() => {
+  let baris = null;
+  document.querySelectorAll('.pegangan span').forEach(p => p.addEventListener('pointerdown', e => {
+    baris = p.closest('tr'); baris.classList.add('ditarik'); p.setPointerCapture(e.pointerId); e.preventDefault();
+  }));
+  document.addEventListener('pointermove', e => {
+    if (!baris) return;
+    const teman = [...document.querySelectorAll(`tr[data-anggota="${baris.dataset.anggota}"]:not(.nonaktif)`)];
+    for (const t of teman) {
+      if (t === baris) continue;
+      const k = t.getBoundingClientRect();
+      if (e.clientY > k.top && e.clientY < k.bottom) {
+        if (e.clientY < k.top + k.height / 2) t.before(baris); else t.after(baris);
+        break;
+      }
+    }
+  });
+  document.addEventListener('pointerup', async () => {
+    if (!baris) return;
+    baris.classList.remove('ditarik'); baris = null;
+    const f = new FormData();
+    f.append('csrfmiddlewaretoken', '{{ csrf_token }}'); f.append('aksi', 'urutkan');
+    document.querySelectorAll('tr[data-id]:not(.nonaktif)').forEach(t => f.append('id', t.dataset.id));
+    try {
+      const r = await fetch(location.pathname, {method: 'POST', body: f, credentials: 'same-origin', headers: {'X-Requested-With': 'fetch'}});
+      kabar(r.ok ? 'Urutan tersimpan.' : 'Urutan belum tersimpan.', !r.ok);
+    } catch (x) { kabar('Urutan belum tersimpan: koneksi ke server putus.', true); }
+  });
+})();
 // 30 Nov 2026: ubah beberapa baris lalu Enter / Simpan -> semua baris yang berubah tersimpan sekaligus
 // (dulu hanya baris itu, dan isian baris lain hilang karena halaman dimuat ulang).
 (function(){

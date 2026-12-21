@@ -135,7 +135,7 @@ def pindah(pengguna, info, *, dari, ke, jumlah, catatan="", hak):
 _TETAP = object()
 
 
-def simpan_lokasi(pengguna, *, hak, id=None, kode, nama, keterangan="", urutan=0, pic=_TETAP, kelompok=None):
+def simpan_lokasi(pengguna, *, hak, id=None, kode, nama, keterangan="", urutan=None, pic=_TETAP, kelompok=None):
     """pic: id akun PIC, "" = kosongkan, tidak diisi = tetap (PIC diatur di halaman Tim gudang)."""
     if HAK not in hak:
         raise Tolak("Akun ini tidak boleh mengelola lokasi.")
@@ -150,7 +150,7 @@ def simpan_lokasi(pengguna, *, hak, id=None, kode, nama, keterangan="", urutan=0
         lain = lain.exclude(pk=id)
     if lain.exists():
         raise Tolak(f"Kode {kode} sudah dipakai.")
-    urutan = baca_angka(urutan, boleh_kosong=True) or 0
+    urutan = baca_angka(urutan, boleh_kosong=True)          # kosong = tetap (urutan diubah lewat tarik, 21 Des 2026)
     kelompok = None if kelompok is None else rapikan_teks(kelompok)[:40]     # None = tetap
     # PIC: karyawan aplikasi gudang (lihat pembelian.penerima_boleh).
     from master.layanan.pembelian import penerima_boleh
@@ -163,7 +163,9 @@ def simpan_lokasi(pengguna, *, hak, id=None, kode, nama, keterangan="", urutan=0
         lokasi = Lokasi.objects.get(pk=id)
         lama = f"{lokasi.kode} - {lokasi.nama}"
         lama_pic = lokasi.pic
-        lokasi.kode, lokasi.nama, lokasi.keterangan, lokasi.urutan = kode, nama, rapikan_teks(keterangan), urutan
+        lokasi.kode, lokasi.nama, lokasi.keterangan = kode, nama, rapikan_teks(keterangan)
+        if urutan is not None:
+            lokasi.urutan = urutan
         if kelompok is not None:
             lokasi.kelompok = kelompok
         if pic is _TETAP:
@@ -176,9 +178,27 @@ def simpan_lokasi(pengguna, *, hak, id=None, kode, nama, keterangan="", urutan=0
             catat(pengguna, objek="lokasi", kolom="pic", lama=f"{kode}: {nm(lama_pic)}", baru=f"{kode}: {nm(pic_user)}")
     else:
         lokasi = Lokasi.objects.create(kode=kode, nama=nama, jenis="gudang", keterangan=rapikan_teks(keterangan),
-                                       urutan=urutan, pic=pic_user, kelompok=kelompok or "")
+                                       urutan=urutan if urutan is not None else _urutan_akhir(), pic=pic_user, kelompok=kelompok or "")
         catat(pengguna, aksi="tambah", objek="lokasi", kolom="lokasi", baru=f"{kode} - {nama}")
     return lokasi
+
+
+def _urutan_akhir():
+    from django.db.models import Max
+    return (Lokasi.objects.aggregate(m=Max("urutan"))["m"] or 0) + 10
+
+
+def urutkan(pengguna, ids, *, hak):
+    """Urutan baru dari tarik di halaman Gudang & lokasi: ids = semua lokasi aktif sesuai urutan tampil."""
+    if HAK not in hak:
+        raise Tolak("Akun ini tidak boleh mengelola lokasi.")
+    ada = {l.pk: l for l in Lokasi.objects.filter(pk__in=[int(i) for i in ids if str(i).isdigit()])}
+    for n, i in enumerate(ids, 1):
+        l = ada.get(int(i)) if str(i).isdigit() else None
+        if l is not None and l.urutan != n * 10:
+            l.urutan = n * 10
+            l.save(update_fields=["urutan"])
+    catat(pengguna, objek="lokasi", kolom="urutan", baru=" > ".join(ada[int(i)].kode for i in ids if str(i).isdigit() and int(i) in ada))
 
 
 def ubah_aktif(pengguna, lokasi, *, hak):

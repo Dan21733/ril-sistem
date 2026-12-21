@@ -703,3 +703,44 @@ def siapkan(request):
     if lewat_fetch:
         return JsonResponse({"html": render_to_string("gudang/_siapkan_daftar.html", konteks, request=request)})
     return render(request, "gudang/siapkan.html", konteks)
+
+
+@perlu("gudang")
+def rak(request):
+    """PIC membuat rak / posisi lantai di lokasinya sendiri (21 Des 2026). Kode dibuat otomatis."""
+    from master.layanan import rak as svc_rak
+    from master.models import Lokasi, Ruang
+    saya = list(Lokasi.objects.filter(pic=request.user, aktif=True).order_by("urutan", "id"))
+    if not saya:
+        messages.info(request, "Menu Rak hanya untuk PIC lokasi. Minta pemilik menjadikanmu PIC.")
+        return redirect("gudang:beranda")
+    lokasi = next((l for l in saya if str(l.pk) == (request.POST.get("lokasi") or request.GET.get("lokasi"))), saya[0])
+    if request.method == "POST":
+        angka = lambda n: int(request.POST.get(n)) if str(request.POST.get(n) or "").isdigit() else 0
+        jenis = request.POST.get("jenis")
+        try:
+            kode = svc_rak.buat_oleh_pic(request.user, lokasi, jenis=jenis, ruang_id=request.POST.get("ruang"),
+                                         baris=angka("baris"), kolom=angka("kolom") or 1, nama=request.POST.get("nama"))
+        except Tolak as tolak:
+            messages.error(request, str(tolak))
+            return redirect(f"{request.path}?lokasi={lokasi.pk}")
+        pendek = kode.split("-", 1)[1]
+        messages.success(request, f"{'Rak' if jenis == 'rak' else 'Posisi lantai'} {pendek} dibuat. Tempel stiker {pendek} di tempatnya.")
+        return redirect(f"{request.path}?lokasi={lokasi.pk}&baru={kode}")
+    daftar_ruang = list(Ruang.objects.filter(lokasi=lokasi))
+    entri, sudah = [], {}
+    for r in sorted(Rak.objects.filter(tempat=lokasi), key=svc_rak.urut):
+        k = r.induk or r.kode
+        if k in sudah:
+            e = sudah[k]
+            e["baris"], e["kolom"] = max(e["baris"], r.baris or 1), max(e["kolom"], r.kolom or 1)
+            continue
+        e = sudah[k] = {"kode": k, "pendek": svc_rak.pendek_dasar(r), "nama": r.nama, "jenis": r.jenis, "ruang_id": r.ruang_id,
+                        "grup": bool(r.induk), "baris": r.baris or 1, "kolom": r.kolom or 1, "baru": r.dari_pic}
+        entri.append(e)
+    bagian = [{"ruang": ru, "entri": [e for e in entri if e["ruang_id"] == ru.id]} for ru in daftar_ruang]
+    tanpa = [e for e in entri if e["ruang_id"] not in {ru.id for ru in daftar_ruang}]
+    if tanpa:
+        bagian.append({"ruang": None, "entri": tanpa})
+    return render(request, "gudang/rak.html", {"menu": "rak", "lokasi": lokasi, "lokasi_saya": saya, "bagian": bagian,
+                                               "daftar_ruang": daftar_ruang, "baru": request.GET.get("baru", "")})

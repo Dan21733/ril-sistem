@@ -89,6 +89,11 @@ def daftar(request):
                                   kode=request.POST.get("kode"), nama=request.POST.get("nama"),
                                   keterangan=request.POST.get("keterangan"), urutan=request.POST.get("urutan"), **lain)
                 messages.success(request, "Lokasi tersimpan.")
+            elif aksi == "urutkan":
+                svc.urutkan(request.user, request.POST.getlist("id"), hak=hak)
+                if request.headers.get("X-Requested-With") == "fetch":
+                    from django.http import JsonResponse
+                    return JsonResponse({"ok": True})
             elif aksi == "aktif":
                 svc.ubah_aktif(request.user, get_object_or_404(Lokasi, pk=request.POST.get("id")), hak=hak)
                 messages.success(request, "Status lokasi diubah.")

@@ -1,0 +1,41 @@
+{% extends "gudang/base.html" %}
+{% block judul %}Rak{% endblock %}
+{% block isi %}
+<style>
+.rk-ru{margin:14px 0 6px;font-weight:600}
+.rk-item{display:flex;align-items:center;gap:12px}.rk-kode{font-size:22px;font-weight:700;min-width:84px;font-variant-numeric:tabular-nums}
+.rk-item.baru{background:var(--baik-lembut)}
+.rk-buat summary{list-style:none;cursor:pointer}.rk-buat summary::-webkit-details-marker{display:none}
+.rk-buat[open] summary{margin-bottom:10px}
+.rk-buat form{display:grid;gap:10px}
+.rk-buat input[type=number]{width:100%;box-sizing:border-box;font:inherit;font-size:20px;padding:8px 10px;border:1px solid var(--garis);border-radius:8px}
+</style>
+<div class="judul-hal"><h2>Rak {{ lokasi.nama }}</h2>
+  {% if lokasi_saya|length > 1 %}<select onchange="location.href='?lokasi='+this.value">{% for l in lokasi_saya %}<option value="{{ l.id }}" {% if l.id == lokasi.id %}selected{% endif %}>{{ l.nama }}</option>{% endfor %}</select>{% endif %}</div>
+<div class="dua" style="margin-bottom:12px">
+  <details class="kartu rk-buat"{% if not bagian %} open{% endif %}><summary class="tombol utama penuh">+ Rak</summary>
+    <form method="post">{% csrf_token %}<input type="hidden" name="jenis" value="rak"><input type="hidden" name="lokasi" value="{{ lokasi.id }}">
+      {% if daftar_ruang %}<div><label>Ruangan</label><select name="ruang" required>{% for ru in daftar_ruang %}<option value="{{ ru.id }}">{{ ru.nama }}</option>{% endfor %}</select></div>{% endif %}
+      <div class="dua"><div><label>Tingkat (ke atas)</label><input type="number" name="baris" min="1" max="20" value="5" required inputmode="numeric"></div>
+        <div><label>Kolom (ke samping)</label><input type="number" name="kolom" min="1" max="20" value="1" required inputmode="numeric"></div></div>
+      <button class="tombol utama" type="submit">Buat rak</button>
+      <span class="redup kecil">Kode dibuat otomatis. Tingkat 1 = paling bawah, kolom 1 = paling kiri.</span>
+    </form></details>
+  <details class="kartu rk-buat"><summary class="tombol penuh">+ Posisi lantai</summary>
+    <form method="post">{% csrf_token %}<input type="hidden" name="jenis" value="lantai"><input type="hidden" name="lokasi" value="{{ lokasi.id }}">
+      {% if daftar_ruang %}<div><label>Ruangan</label><select name="ruang" required>{% for ru in daftar_ruang %}<option value="{{ ru.id }}">{{ ru.nama }}</option>{% endfor %}</select></div>{% endif %}
+      <div><label>Nama (boleh kosong)</label><input type="text" name="nama" maxlength="60" placeholder="mis. dekat pintu, tumpukan keramik"></div>
+      <button class="tombol utama" type="submit">Buat posisi lantai</button>
+    </form></details>
+</div>
+{% for bg in bagian %}
+<div class="rk-ru">{% if bg.ruang %}{{ bg.ruang.nama }}{% else %}Tanpa ruangan{% endif %} <span class="redup kecil" style="font-weight:400">· {{ bg.entri|length }}</span></div>
+{% if bg.entri %}<div class="daftar">{% for e in bg.entri %}
+  <div class="brs rk-item{% if e.kode == baru %} baru{% endif %}"><span class="rk-kode">{{ e.pendek }}</span>
+    <span class="nama"><b>{% if e.jenis == "lantai" %}Posisi lantai{% elif e.grup %}{{ e.baris }} tingkat{% if e.kolom > 1 %} × {{ e.kolom }} kolom{% endif %}{% else %}Rak{% endif %}</b>
+      <span class="redup kecil">{% if e.grup %}stiker: {{ e.pendek }}-1{% if e.kolom > 1 %}-1{% endif %} (bawah kiri) … {{ e.pendek }}-{{ e.baris }}{% if e.kolom > 1 %}-{{ e.kolom }}{% endif %} (atas kanan){% else %}{{ e.nama }}{% endif %}</span></span>
+    {% if e.baru %}<span class="label">baru</span>{% endif %}</div>
+{% endfor %}</div>{% else %}<p class="redup kecil">Belum ada rak.</p>{% endif %}
+{% empty %}<p class="redup">Belum ada rak di {{ lokasi.nama }}. Tekan <b>+ Rak</b> untuk mulai.</p>
+{% endfor %}
+{% endblock %}

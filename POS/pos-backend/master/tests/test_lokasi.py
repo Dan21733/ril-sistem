@@ -79,6 +79,15 @@ class LokasiTest(Dasar):
                                                     "nama": "Gudang B2", "urutan": "0"})
         self.gb.refresh_from_db()
         self.assertEqual((self.gb.nama, self.gb.kelompok), ("Gudang B2", "Pasar"))   # tanpa isian kelompok = tetap
+        # Urutan lewat tarik (21 Des 2026): urutan = posisi tampil x 10; simpan baris tanpa urutan tidak mengubahnya
+        r = self.client.post(reverse("master:lokasi"), {"aksi": "urutkan", "id": [self.gb.id, self.ga.id]},
+                             HTTP_X_REQUESTED_WITH="fetch")
+        self.assertEqual(r.json(), {"ok": True})
+        self.ga.refresh_from_db(); self.gb.refresh_from_db()
+        self.assertEqual((self.gb.urutan, self.ga.urutan), (10, 20))
+        self.client.post(reverse("master:lokasi"), {"aksi": "simpan", "id": self.ga.id, "kode": self.ga.kode, "nama": self.ga.nama})
+        self.ga.refresh_from_db()
+        self.assertEqual(self.ga.urutan, 20)
         isi = self.client.get(reverse("master:lokasi")).content.decode()
         self.assertIn('<option value="Pasar">', isi)
         self.assertLess(isi.index("> Pasar <"), isi.index("Tanpa kelompok"))

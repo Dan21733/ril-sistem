@@ -424,3 +424,48 @@ def label_lengkap(r):
     else:
         dasar = label(r)
     return f"{r.ruang.nama} · {dasar}" if r.ruang_id and r.ruang else dasar
+
+
+# ---------------------------------------------------------------------------
+# Rak dibuat PIC dari tablet gudang (21 Des 2026): kode otomatis, PIC tinggal isi ukuran.
+# Kode lengkap = awalan lokasi + R<n> (rak) / L<n> (posisi lantai); karyawan melihat tanpa awalan:
+# KR1-R3-2-1 tampil R3-2-1, KR1-L2 tampil L2.
+# ---------------------------------------------------------------------------
+
+def awalan_lokasi(lokasi):
+    return re.sub(r"[^A-Z0-9]", "", (lokasi.kode or "").upper())[:8] or f"LOK{lokasi.pk}"
+
+
+def _kode_berikut(lokasi, huruf):
+    p = awalan_lokasi(lokasi)
+    pendek = {pendek_dasar(r).upper() for r in Rak.objects.filter(tempat=lokasi)}
+    dipakai = set(Rak.objects.filter(kode__startswith=f"{p}-").values_list("kode", flat=True)) | set(
+        Rak.objects.filter(induk__startswith=f"{p}-").values_list("induk", flat=True))
+    n = 1
+    while f"{huruf}{n}" in pendek or f"{p}-{huruf}{n}" in dipakai:
+        n += 1
+    return f"{p}-{huruf}{n}"
+
+
+def buat_oleh_pic(pengguna, lokasi, *, jenis, ruang_id=None, baris=1, kolom=1, nama=""):
+    """jenis "rak" (baris x kolom kotak) atau "lantai" (satu posisi). Hanya PIC lokasi itu. Mengembalikan kode."""
+    from master.models import Lokasi
+    with transaction.atomic():
+        lokasi = Lokasi.objects.select_for_update().get(pk=lokasi.pk)      # dua PIC menekan bersamaan: nomor tidak kembar
+        if lokasi.pic_id != pengguna.pk or not lokasi.aktif:
+            raise Tolak("Hanya PIC lokasi ini yang bisa menambah rak di sini.")
+        ruang = ruang_untuk(lokasi, ruang_id) if ruang_id else None
+        nama = layanan.rapikan_teks(nama)[:100]
+        if jenis == "rak":
+            kode = _kode_berikut(lokasi, "R")
+            ubah_ukuran(pengguna, induk=kode, baris=baris, kolom=kolom, nama=nama or f"Rak {kode.split('-', 1)[1]}",
+                        tempat=lokasi)
+            Rak.objects.filter(induk=kode).update(ruang=ruang, dari_pic=True)
+        elif jenis == "lantai":
+            kode = _kode_berikut(lokasi, "L")
+            Rak.objects.create(kode=kode, nama=nama or f"Lantai {kode.split('-', 1)[1]}", tempat=lokasi, ruang=ruang,
+                               jenis="lantai", dari_pic=True)
+            layanan.catat(pengguna, aksi="tambah", objek="rak", kolom="rak", baru=f"Posisi lantai {kode} (PIC)")
+        else:
+            raise Tolak("Pilih rak atau posisi lantai.")
+    return kode

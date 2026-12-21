@@ -1245,6 +1245,12 @@ def rak(request):
                 t = ubah["tempat"]
                 return redirect(f"{reverse('master:rak')}?lokasi={t.pk if t else 'tanpa'}&buka={kode}")
             return redirect(f"{reverse('master:rak')}?lokasi={request.GET.get('lokasi', '')}&buka={kode}")
+        elif aksi == "sudah_cek":
+            # Rak buatan PIC (21 Des 2026) sudah dilihat pemilik: tanda "baru" hilang.
+            n = Rak.objects.filter(Q(induk=kode) | Q(kode=kode)).update(dari_pic=False)
+            if n:
+                layanan.catat(request.user, aksi="ubah", objek="rak", kolom="rak", baru=f"{kode}: sudah dicek")
+            return redirect(f"{reverse('master:rak')}?lokasi={request.GET.get('lokasi', '')}&buka={kode}")
         elif aksi in ("ruang_tambah", "ruang_ubah", "ruang_hapus", "ruang_geser"):
             from master.models import Lokasi, Ruang
             try:
