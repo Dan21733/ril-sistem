@@ -157,7 +157,21 @@ def stok(request):
         b["kolom"] = [jumlah.get(l.id, 0) for l in gudang]
         b["toko"] = (b["in_stock"] or 0) - b["di_gudang"]
     semua = Item.objects.annotate(di_gudang=_total_gudang())
+    # Kategori per gudang (21 Des 2026): setelah opname, isi tiap gudang = barang yang stoknya ada di sana.
+    # Tidak perlu diatur manual; selalu mengikuti stok per lokasi terbaru.
+    kategori_lokasi, lokasi_pilih = [], None
+    if str(g.get("lokasi") or "").isdigit():
+        from django.db.models import Count
+        lokasi_pilih = Lokasi.objects.filter(pk=g["lokasi"]).first()
+        dasar = semua.filter(in_stock__gt=F("di_gudang")) if g["lokasi"] == str(toko.id) else Item.objects.filter(
+            Exists(StokLokasi.objects.filter(varian__item_name=OuterRef("item_name"), varian__variant=OuterRef("variant"),
+                                             lokasi_id=g["lokasi"]).exclude(jumlah=0)))
+        kategori_lokasi = sorted(((r["category"] or "", r["n"]) for r in
+                                  dasar.values("category").annotate(n=Count("item_name")).order_by()),
+                                 key=lambda x: (not x[0], kunci_alami(x[0])))
     return render(request, "master/stok_lokasi.html", {
+        "kategori_lokasi": kategori_lokasi, "lokasi_pilih": lokasi_pilih,
+        "qs_tanpa_kategori": _qs_tanpa(request, "kategori", "hal"),
         "menu": "stok_lokasi", "barang": barang, "halaman": halaman, "g": g, "gudang": gudang, "toko": toko,
         "qs_halaman": _qs_tanpa(request, "hal"),
         "jumlah_minus": semua.filter(in_stock__lt=F("di_gudang")).count(),
@@ -273,18 +287,42 @@ def tiket_daftar(request, baru=False):
     hak = hak_pengguna(request.user)
     if request.method == "POST":
         try:
+            from django.db import transaction
+            from master.layanan.rak import uraikan
             untuk = get_user_model().objects.filter(pk=request.POST.get("untuk") or 0, is_active=True).first()
-            t = svc_tiket.buka(request.user, posisi=request.POST.get("posisi", "1") != "0", untuk=untuk, tujuan=request.POST.get("tujuan"),
-                               lingkup=request.POST.get("lingkup"), batas=request.POST.get("batas"), hak=hak,
-                               mulai=request.POST.get("mulai") or None,
-                               jenis=request.POST.get("jenis") or "lokasi", izin=request.POST.getlist("izin"),
-                               kategori=request.POST.getlist("kategori"), brand=request.POST.getlist("brand"),
-                               lokasi=request.POST.get("lokasi"), rak=request.POST.getlist("rak"),
-                               sesi=_sesi_dari(request.POST.get("sesi"), request.POST.get("jenis")))
-            messages.success(request, f"Tugas #{t.id} dibuka untuk {t.untuk.first_name or t.untuk.username}.")
-            peringatan = svc_tiket.peringatan_pic(t)
-            if peringatan:
-                messages.warning(request, peringatan)
+            jenis = request.POST.get("jenis") or "lokasi"
+            # Hitung stok boleh banyak lokasi sekaligus (21 Des 2026): satu tugas per lokasi, rak yang dipilih dibagi
+            # ke lokasinya masing-masing (rak tanpa lokasi ikut semua); lokasi tanpa rak terpilih = semua raknya.
+            daftar_lokasi = [x for x in request.POST.getlist("lokasi") if x] if jenis == "hitung" else []
+            kode_rak = uraikan(request.POST.getlist("rak"))
+            tempat = dict(Rak.objects.filter(kode__in=kode_rak).values_list("kode", "tempat_id"))
+            nama_lokasi = dict(Lokasi.objects.filter(pk__in=[x for x in daftar_lokasi if x.isdigit()]).values_list("pk", "nama"))
+            tujuan = request.POST.get("tujuan")
+            dibuat = []
+            with transaction.atomic():
+                for lid in daftar_lokasi or [None]:
+                    banyak = len(daftar_lokasi) > 1
+                    rak_sini = ([k for k in kode_rak if tempat.get(k) is None or str(tempat.get(k)) == str(lid)]
+                                if banyak else request.POST.getlist("rak"))
+                    judul = (f"Hitung stok di {nama_lokasi.get(int(lid) if str(lid).isdigit() else 0, '')}" if banyak and request.POST.get("tujuan_auto") == "1"
+                             else tujuan)
+                    dibuat.append(svc_tiket.buka(
+                        request.user, posisi=request.POST.get("posisi", "1") != "0", untuk=untuk, tujuan=judul,
+                        lingkup=request.POST.get("lingkup"), batas=request.POST.get("batas"), hak=hak,
+                        mulai=request.POST.get("mulai") or None, jenis=jenis, izin=request.POST.getlist("izin"),
+                        kategori=request.POST.getlist("kategori"), brand=request.POST.getlist("brand"),
+                        lokasi=lid, rak=rak_sini, sesi=_sesi_dari(request.POST.get("sesi"), jenis)))
+            t = dibuat[0]
+            nama = t.untuk.first_name or t.untuk.username
+            if len(dibuat) > 1:
+                messages.success(request, f"{len(dibuat)} tugas hitung dibuka untuk {nama}: "
+                                          + ", ".join(nama_lokasi.get(int(x) if x.isdigit() else 0, x) for x in daftar_lokasi) + ".")
+            else:
+                messages.success(request, f"Tugas #{t.id} dibuka untuk {nama}.")
+            for x in dibuat:
+                peringatan = svc_tiket.peringatan_pic(x)
+                if peringatan:
+                    messages.warning(request, peringatan)
             if t.sesi_id:
                 return redirect("master:opname_sesi", sesi_id=t.sesi_id)
         except Tolak as tolak:

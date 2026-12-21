@@ -218,6 +218,23 @@ class SesiOpnameTest(Dasar):
         self.assertRedirects(r, url, fetch_redirect_response=False)
         self.assertEqual(self.client.get(reverse("master:opname")).status_code, 200)
 
+    def test_tugas_banyak_lokasi_dan_kategori_per_gudang(self):
+        """21 Des 2026: hitung banyak tempat sekaligus = satu tugas per tempat, rak terpilih ikut tempatnya;
+        Stok per gudang menampilkan kategori barang yang stoknya ada di gudang itu."""
+        self.client.force_login(self.admin)
+        self.client.post(reverse("master:tiket_baru"), {
+            "jenis": "hitung", "untuk": self.gudang2.id, "tujuan": "Hitung stok di Gudang A, Toko", "tujuan_auto": "1",
+            "lokasi": [self.ga.id, self.toko.id], "rak": ["A3", "P1"],
+            "batas": (timezone.localtime() + timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M"), "sesi": self.sesi.id})
+        tugas = {t.saring["lokasi"]: t for t in Tiket.objects.filter(sesi=self.sesi, untuk=self.gudang2)}
+        self.assertEqual(set(tugas), {self.ga.id, self.toko.id})
+        self.assertEqual(tugas[self.ga.id].saring["rak"], ["A3"])
+        self.assertEqual(tugas[self.toko.id].saring["rak"], ["P1"])
+        self.assertEqual(tugas[self.ga.id].tujuan, "Hitung stok di Gudang A")
+        r = self.client.get(reverse("master:stok_lokasi") + f"?lokasi={self.ga.id}")
+        self.assertContains(r, "Kategori di <b>Gudang A</b>")
+        self.assertContains(r, "&amp;kategori=")
+
     def test_rak_selesai_dibekukan(self):
         """23 Nov 2026: rak yang ditandai selesai tidak bisa dihitung tugas lain atau dipindah sampai ACC."""
         from master.models import RakSelesai

@@ -15,6 +15,12 @@
     <option value="semua_gudang" {% if g.toko == "semua_gudang" %}selected{% endif %}>Semua di gudang</option></select></div>
   <div><button class="tombol utama" type="submit">Terapkan</button> <a class="tombol" href="{% url 'master:stok_lokasi' %}">Reset</a></div>
 </form>
+{% if lokasi_pilih %}<div class="kartu" style="margin:-6px 0 16px">
+  <div class="kecil redup" style="margin-bottom:6px">Kategori di <b>{{ lokasi_pilih.nama }}</b> · {{ kategori_lokasi|length }} kategori, jumlah = varian yang stoknya ada di sini</div>
+  <div class="baris" style="gap:6px;flex-wrap:wrap">
+    <a class="tombol kecil{% if not g.kategori %} utama{% endif %}" href="?{{ qs_tanpa_kategori }}">Semua</a>
+    {% for k, n in kategori_lokasi %}{% if k %}<a class="tombol kecil{% if g.kategori == k %} utama{% endif %}" href="?{{ qs_tanpa_kategori }}&amp;kategori={{ k|urlencode }}">{{ k }} · {{ n|ribuan }}</a>{% else %}<span class="tombol kecil" style="cursor:default" title="Barang tanpa kategori">tanpa kategori · {{ n|ribuan }}</span>{% endif %}{% empty %}<span class="redup kecil">Belum ada barang yang stoknya tercatat di sini.</span>{% endfor %}
+  </div></div>{% endif %}
 {% if not gudang %}<p class="pesan">Belum ada gudang. <a href="{% url 'master:lokasi' %}">Tambah gudang</a> dulu; sampai itu semua stok dihitung di Toko.</p>{% endif %}
 
 <div class="gulir"><table>
