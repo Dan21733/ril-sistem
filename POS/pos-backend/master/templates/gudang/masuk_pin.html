@@ -40,6 +40,7 @@ h1{font-size:20px;margin:0 0 2px}p{color:#6b665d;margin:0 0 16px;font-size:14px}
   <div class="memeriksa" id="memeriksa" role="status"><div><div class="putar"></div>Memeriksa PIN…</div></div>
 </form>
 <script>
+try { localStorage.setItem('gudang-pengguna', ''); } catch (e) {}   // belum masuk: halaman opname simpanan tidak boleh dipakai
 const pin = document.getElementById('pin'), titik = [...document.querySelectorAll('.titik span')], f = document.getElementById('f');
 let terkirim = false;
 const gambar = () => titik.forEach((t, i) => t.classList.toggle('isi', i < pin.value.length));

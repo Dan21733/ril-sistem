@@ -28,4 +28,10 @@ urlpatterns = [
     path("tiket/<int:tiket_id>/", v.tiket_isi, name="tiket_isi"),
     path("tiket/<int:tiket_id>/barang/", v.tiket_barang, name="tiket_barang"),
     path("tiket/<int:tiket_id>/hitung/", v.tiket_hitung, name="tiket_hitung"),
+    # Opname satu halaman (21 Des 2026): semua tugas hitung, tetap jalan tanpa sinyal.
+    path("opname/", v.opname_hal, name="opname"),
+    path("opname/data/", v.opname_data, name="opname_data"),
+    path("opname/simpan/", v.opname_simpan, name="opname_simpan"),
+    path("opname/serahkan/", v.opname_serahkan, name="opname_serahkan"),
+    path("sw.js", v.sw, name="sw"),
 ]

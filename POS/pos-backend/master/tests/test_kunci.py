@@ -69,6 +69,9 @@ class KunciGudangTest(Dasar):
         self.assertContains(r, "opname 5 Nov", status_code=423)
         self.assertEqual(self.client.get("/gudang/").status_code, 200)
         self.assertNotEqual(self.client.get("/gudang/hitung/").status_code, 423)
+        # Halaman opname satu halaman dan menu Rak (PIC menambah rak saat opname) tetap terbuka; sw.js tanpa gerbang.
+        for url in ("/gudang/opname/", "/gudang/opname/data/", "/gudang/rak/", "/gudang/sw.js"):
+            self.assertNotEqual(self.client.get(url).status_code, 423, url)
         kunci.kunci_ops(self.admin, str(p.pk), False)
         self.assertEqual(self.client.get("/gudang/ambil/").status_code, 200)
 

@@ -73,20 +73,26 @@ def rak_lokasi(lokasi):
     return list(Rak.objects.filter(Q(tempat=lokasi) | Q(tempat__isnull=True)).select_related("ruang").order_by("kode"))
 
 
-def barang_tablet(t):
-    """Semua barang aktif untuk dimuat ke tablet (tanpa stok, harga, modal). `l` = masuk lingkup tugas."""
-    from master.layanan.opname import lingkup_tugas
-    lingkup = set(lingkup_tugas(t).values_list("pk", flat=True))
+def barang_umum():
+    """Semua barang aktif untuk tablet (tanpa stok, harga, modal): satu daftar untuk semua gudang dan tugas.
+    Urut id supaya versinya (hash) stabil selama barang tidak berubah."""
     info = {(i["item_name"], i["variant"]): i for i in Item.objects.values("item_name", "variant", "brand", "category")}
     hasil = []
     for v in VarianInfo.objects.filter(aktif=True, sampah__isnull=True).only(
-            "id", "item_name", "variant", "rak_id", "satuan", "kelipatan", "alias_tambahan"):
+            "id", "item_name", "variant", "rak_id", "satuan", "kelipatan", "alias_tambahan").order_by("id"):
         i = info.get((v.item_name, v.variant), {})
         k = int(v.kelipatan or 1) if v.satuan else 1
         hasil.append({"i": v.id, "n": v.item_name, "v": "" if v.variant == "N/A" else v.variant,
                       "b": i.get("brand") or "", "c": i.get("category") or "", "a": v.alias_tambahan or "",
-                      "r": v.rak_id or "", "s": v.satuan or "", "k": k, "l": v.id in lingkup})
+                      "r": v.rak_id or "", "s": v.satuan or "", "k": k})
     return hasil
+
+
+def barang_tablet(t):
+    """Seperti barang_umum, ditambah `l` = masuk lingkup tugas."""
+    from master.layanan.opname import lingkup_tugas
+    lingkup = set(lingkup_tugas(t).values_list("pk", flat=True))
+    return [dict(b, l=b["i"] in lingkup) for b in barang_umum()]
 
 
 def hitungan_tugas(t):

@@ -165,6 +165,47 @@ def hitung(request):
     return redirect("gudang:tiket")
 
 
+def _rak_tablet(t, lokasi):
+    """Pilihan rak tugas hitung di tablet. Rak lingkup tugas didahulukan (tab "Rak tugas ini" di pemilih rak),
+    sisanya "Rak lain". `di_lokasi` = rak milik lokasi tugas (bukan rak lama tanpa lokasi), untuk kemajuan rak."""
+    from master.layanan import rak as svc_rak
+    from master.layanan import sesi_opname as svc_sesi
+    rak_tugas = set((t.saring or {}).get("rak") or [])
+    daftar = [{"kode": r.kode, "nama": r.nama, "induk": r.induk, "baris": r.baris, "kolom": r.kolom,
+               "ruang": r.ruang.nama if r.ruang_id else "", "ruang_urut": r.ruang.urutan if r.ruang_id else "",
+               "jenis": r.jenis, "lebar": r.lebar, "tinggi": r.tinggi, "label": svc_rak.label_lengkap(r),
+               "tugas": r.kode in rak_tugas, "pendek": svc_rak.kode_pendek(r),
+               "pendek_induk": svc_rak.pendek_dasar(r) if r.induk else "",
+               "di_lokasi": lokasi is not None and r.tempat_id == lokasi.pk}
+              for r in sorted(svc_sesi.rak_lokasi(lokasi), key=lambda r: (r.kode not in rak_tugas, svc_rak.urut(r)))]
+    return daftar, rak_tugas
+
+
+def _simpan_tablet(user, t, isi):
+    """Antrean tablet untuk satu tugas hitung: {"entri": [...], "selesai": [{rak, ya}]}.
+
+    Dipakai halaman hitung per tugas dan halaman opname satu halaman. Tolak (tugas tidak bisa diisi lagi)
+    diteruskan ke pemanggil; entri yang ditolak satu per satu masuk "gagal" tanpa menggagalkan yang lain.
+    """
+    from master.layanan import sesi_opname as svc_sesi
+    entri, minta_selesai = isi.get("entri"), (isi.get("selesai") or []) if t.sesi_id else []
+    if entri or not minta_selesai:
+        hasil = svc_sesi.simpan(user, t, entri) if t.sesi_id else opname.simpan_entri(user, t, entri)
+    else:
+        hasil = {"ok": [], "gagal": []}
+    # Rak selesai dihitung (23 Nov 2026): antrean terpisah {rak, ya}; jawabannya peta terbaru.
+    if t.sesi_id:
+        hasil["selesai_ok"], hasil["selesai_gagal"] = [], []
+        for x in minta_selesai[:50]:
+            try:
+                svc_sesi.tandai_rak(user, t, x.get("rak"), bool(x.get("ya")))
+                hasil["selesai_ok"].append(x.get("rak"))
+            except Tolak as tolak:
+                hasil["selesai_gagal"].append({"rak": x.get("rak"), "pesan": str(tolak)})
+        hasil["selesai"] = svc_sesi.peta_selesai(t)
+    return hasil
+
+
 @perlu("gudang_hitung")
 def tiket_hitung(request, tiket_id):
     """Tugas hitung di tablet: daftar barang dimuat sekali, isian dikirim berupa antrian JSON.
@@ -183,23 +224,7 @@ def tiket_hitung(request, tiket_id):
     if request.method == "POST":
         if request.content_type == "application/json":
             try:
-                isi = json.loads(request.body or b"{}")
-                entri, minta_selesai = isi.get("entri"), (isi.get("selesai") or []) if t.sesi_id else []
-                if entri or not minta_selesai:
-                    hasil = svc_sesi.simpan(request.user, t, entri) if t.sesi_id else \
-                        opname.simpan_entri(request.user, t, entri)
-                else:
-                    hasil = {"ok": [], "gagal": []}
-                # Rak selesai dihitung (23 Nov 2026): antrean terpisah {rak, ya}; jawabannya peta terbaru.
-                if t.sesi_id:
-                    hasil["selesai_ok"], hasil["selesai_gagal"] = [], []
-                    for x in minta_selesai[:50]:
-                        try:
-                            svc_sesi.tandai_rak(request.user, t, x.get("rak"), bool(x.get("ya")))
-                            hasil["selesai_ok"].append(x.get("rak"))
-                        except Tolak as tolak:
-                            hasil["selesai_gagal"].append({"rak": x.get("rak"), "pesan": str(tolak)})
-                    hasil["selesai"] = svc_sesi.peta_selesai(t)
+                hasil = _simpan_tablet(request.user, t, json.loads(request.body or b"{}"))
             except (ValueError, AttributeError):
                 return JsonResponse({"pesan": "Isi kiriman tidak terbaca."}, status=400)
             except Tolak as tolak:
@@ -219,14 +244,7 @@ def tiket_hitung(request, tiket_id):
             messages.error(request, str(tolak))
         return redirect("gudang:tiket_hitung", t.id)
     lokasi = opname.lokasi_tugas(t)
-    rak_tugas = set((t.saring or {}).get("rak") or [])
-    # Rak lingkup tugas didahulukan (tab "Rak tugas ini" di pemilih rak), sisanya di "Rak lain".
-    daftar_rak = [{"kode": r.kode, "nama": r.nama, "induk": r.induk, "baris": r.baris, "kolom": r.kolom,
-                   "ruang": r.ruang.nama if r.ruang_id else "", "ruang_urut": r.ruang.urutan if r.ruang_id else "",
-                   "jenis": r.jenis, "lebar": r.lebar, "tinggi": r.tinggi, "label": svc_rak.label_lengkap(r),
-                   "tugas": r.kode in rak_tugas, "pendek": svc_rak.kode_pendek(r),
-                   "pendek_induk": svc_rak.pendek_dasar(r) if r.induk else ""}
-                  for r in sorted(svc_sesi.rak_lokasi(lokasi), key=lambda r: (r.kode not in rak_tugas, svc_rak.urut(r)))]
+    daftar_rak, rak_tugas = _rak_tablet(t, lokasi)
     if request.GET.get("data") == "1":
         # Tombol "Perbarui barang" di tablet: barang, hitungan, rak, dan denah terbaru tanpa memuat ulang halaman
         # (16 Nov 2026: rak baru / kode rak yang diganti pemilik saat tugas jalan langsung terlihat).
@@ -248,6 +266,156 @@ def tiket_hitung(request, tiket_id):
                                  and lokasi.pk in {l.pk for l in svc_rak.lokasi_pic(request.user)}),
         "pindah_rak": not t.sesi_id and opname.perbarui_posisi(t),
     })
+
+
+# ---------------------------------------------------------------------------
+# Opname satu halaman (21 Des 2026)
+# ---------------------------------------------------------------------------
+
+
+def _tugas_hitung(user):
+    """Tugas hitung milik karyawan yang masih terbuka, termasuk yang belum mulai atau lewat batas (tablet
+    menampilkan keadaannya sendiri dari jam, jadi tetap benar tanpa sinyal). Batas terdekat dulu."""
+    return list(Tiket.objects.filter(untuk=user, jenis="hitung", status="terbuka")
+                .select_related("sesi").order_by("batas", "id"))
+
+
+@perlu("gudang_hitung")
+def opname_hal(request):
+    """Semua tugas hitung karyawan dalam satu halaman: pindah gudang/tugas tanpa pindah halaman.
+
+    Halaman ini hanya kerangka (sama untuk semua tugas, disimpan service worker /gudang/sw.js supaya bisa dibuka
+    tanpa sinyal). Isinya diambil dari opname_data lalu disimpan di tablet (IndexedDB); antrean hitungan memakai
+    kunci localStorage yang sama dengan halaman hitung per tugas, jadi antrean lama ikut terbawa.
+    """
+    return render(request, "gudang/opname.html", {"menu": "tiket", "tanpa_jejak": True})
+
+
+@perlu("gudang_hitung")
+def opname_data(request):
+    """Data halaman opname: satu daftar barang untuk semua tugas (tanpa stok, harga, modal) + per tugas: lokasi,
+    lingkup, rak, hitungan tersimpan, rak selesai.
+
+    ?versi= = versi daftar barang yang sudah ada di tablet; kalau sama, "barang" dikirim null (hemat kuota di
+    sinyal lemah). ?ringan=1 = hanya token CSRF baru dan pemilik akun (untuk kiriman yang ditolak karena token basi).
+    """
+    import hashlib
+    import json
+
+    from django.http import JsonResponse
+    from django.middleware.csrf import get_token
+
+    from master.layanan import rak as svc_rak
+    from master.layanan import sesi_opname as svc_sesi
+    from master.layanan.denah import data_pemilih
+    dasar = {"csrf": get_token(request), "pengguna": request.user.pk}
+    if request.GET.get("ringan") == "1":
+        return JsonResponse(dasar)
+    tugas = _tugas_hitung(request.user)
+    pic = {l.pk for l in svc_rak.lokasi_pic(request.user)} if any(t.sesi_id for t in tugas) else set()
+    daftar = []
+    for t in tugas:
+        lokasi = opname.lokasi_tugas(t)
+        rak, rak_tugas = _rak_tablet(t, lokasi)
+        s = t.saring or {}
+        lingkup = (list(opname.lingkup_tugas(t).values_list("pk", flat=True))
+                   if (s.get("rak") or s.get("kategori") or s.get("varian")) else None)   # None = semua barang
+        daftar.append({
+            "id": t.id, "judul": t.tujuan, "sesi": t.sesi_id, "sesi_nama": t.sesi.nama if t.sesi_id else "",
+            "lokasi": {"id": lokasi.pk, "nama": lokasi.nama} if lokasi else None,
+            "lingkup_teks": opname.lingkup_teks(t), "lingkup": lingkup,
+            "mulai": t.mulai.isoformat() if t.mulai else None, "batas": t.batas.isoformat(),
+            "catatan": t.catatan_putusan or "",
+            "rak": rak, "ada_tugas": bool(rak_tugas),
+            "hitungan": svc_sesi.hitungan_tugas(t) if t.sesi_id else opname.hitungan_tablet(t),
+            "selesai": svc_sesi.peta_selesai(t),
+            "boleh_tambah_rak": bool(t.sesi_id and lokasi is not None and lokasi.pk in pic),
+            "pindah_rak": bool(not t.sesi_id and opname.perbarui_posisi(t)),
+        })
+    barang = svc_sesi.barang_umum() if tugas else []
+    versi = hashlib.sha1(json.dumps(barang, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()[:16]
+    return JsonResponse({**dasar, "versi": versi, "barang": None if request.GET.get("versi") == versi else barang,
+                         "tugas": daftar, "denah": data_pemilih(), "ganti": svc_rak.peta_ganti(),
+                         "waktu": timezone.now().isoformat()})
+
+
+@perlu("gudang_hitung")
+def opname_simpan(request):
+    """Antrean semua tugas sekaligus: {"tugas": [{"id", "entri", "selesai"}]} -> {"tugas": {id: hasil}}.
+
+    Satu tugas yang ditolak (mis. lewat batas, sudah dikirim) tidak menggagalkan tugas lain: hasilnya {"pesan"}
+    dan antreannya tetap di tablet. Tugas milik orang lain dijawab {"pesan", "hilang": true}.
+    """
+    import json
+
+    from django.http import JsonResponse
+    if request.method != "POST":
+        return JsonResponse({"pesan": "Pakai POST."}, status=405)
+    try:
+        daftar = json.loads(request.body or b"{}")["tugas"]
+        if not isinstance(daftar, list) or len(daftar) > 30:
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        return JsonResponse({"pesan": "Isi kiriman tidak terbaca."}, status=400)
+    ids = [int(x["id"]) for x in daftar if isinstance(x, dict) and str(x.get("id", "")).isdigit()]
+    milik = Tiket.objects.select_related("sesi").filter(untuk=request.user, jenis="hitung").in_bulk(ids)
+    hasil = {}
+    for x in daftar:
+        if not isinstance(x, dict):
+            continue
+        t = milik.get(int(x["id"])) if str(x.get("id", "")).isdigit() else None
+        if t is None:
+            hasil[str(x.get("id"))] = {"pesan": "Tugas ini tidak ditemukan atau bukan milikmu.", "hilang": True}
+            continue
+        try:
+            hasil[str(t.id)] = _simpan_tablet(request.user, t, x)
+        except (ValueError, AttributeError, TypeError):
+            hasil[str(t.id)] = {"pesan": "Isi kiriman tidak terbaca."}
+        except Tolak as tolak:
+            hasil[str(t.id)] = {"pesan": str(tolak)}
+    return JsonResponse({"tugas": hasil})
+
+
+@perlu("gudang_hitung")
+def opname_serahkan(request):
+    """Kirim satu tugas ke pemilik dari halaman opname: JSON {"id", "dihitung_oleh"}."""
+    import json
+
+    from django.http import JsonResponse
+
+    from master.layanan import sesi_opname as svc_sesi
+    if request.method != "POST":
+        return JsonResponse({"pesan": "Pakai POST."}, status=405)
+    try:
+        isi = json.loads(request.body or b"{}")
+        tid = int(isi.get("id"))
+    except (ValueError, TypeError, AttributeError):
+        return JsonResponse({"pesan": "Isi kiriman tidak terbaca."}, status=400)
+    t = Tiket.objects.select_related("sesi").filter(pk=tid, untuk=request.user, jenis="hitung").first()
+    if t is None:
+        return JsonResponse({"pesan": "Tugas ini tidak ditemukan."}, status=404)
+    oleh = str(isi.get("dihitung_oleh") or "")
+    try:
+        if t.sesi_id:
+            n = svc_sesi.kirim(request.user, t, oleh)
+            pesan = f"Tugas #{t.id} dikirim ({n} hitungan). Terima kasih."
+        else:
+            op = opname.kirim_tugas(request.user, t, dihitung_oleh=oleh)
+            pesan = f"Tugas #{t.id} dikirim ({op.baris.count()} barang). Stok dan rak berubah setelah pemilik ACC."
+    except Tolak as tolak:
+        return JsonResponse({"pesan": str(tolak)}, status=409)
+    return JsonResponse({"ok": True, "pesan": pesan})
+
+
+def sw(request):
+    """Service worker aplikasi gudang. Tanpa login dan tanpa gerbang perangkat (akun/gerbang.py): isinya kode
+    statis tanpa data. Menyimpan halaman opname supaya tetap terbuka tanpa sinyal."""
+    from django.http import HttpResponse
+    from django.template.loader import render_to_string
+    r = HttpResponse(render_to_string("gudang/sw.js", request=request), content_type="application/javascript; charset=utf-8")
+    r["Cache-Control"] = "no-cache"
+    r["Service-Worker-Allowed"] = "/gudang/"
+    return r
 
 
 @perlu("gudang_buka_dus")

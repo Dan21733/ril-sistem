@@ -15,8 +15,13 @@ from master.layanan import perangkat_ops
 
 AWALAN = "/gudang/"
 # Selama perangkat dikunci pemilik (mis. stock opname) hanya ini yang terbuka: masuk/keluar,
-# daftar Tugas, panduan, dan halaman hitung (opname buta, tanpa angka stok sistem).
-BOLEH_SAAT_DIKUNCI = re.compile(r"^/gudang/(masuk/|keluar/|panduan/|hitung/|tiket/\d+/hitung/)?$")
+# daftar Tugas, panduan, halaman hitung (opname buta, tanpa angka stok sistem), halaman opname satu halaman,
+# dan menu Rak (21 Des 2026: PIC menambah rak hanya saat stock opname; tanpa angka stok).
+BOLEH_SAAT_DIKUNCI = re.compile(
+    r"^/gudang/(masuk/|keluar/|panduan/|hitung/|tiket/\d+/hitung/|opname/(data/|simpan/|serahkan/)?|rak/)?$")
+# Service worker: kode statis tanpa data, diambil browser tanpa jaminan membawa cookie perangkat. Dilewatkan
+# supaya tidak tercatat sebagai perangkat baru yang menunggu persetujuan.
+LEWAT = {"/gudang/sw.js"}
 
 
 def karyawan_aktif(worker_id):
@@ -36,7 +41,7 @@ class GerbangPerangkat:
         self.get_response = get_response
 
     def __call__(self, request):
-        if not request.path.startswith(AWALAN) or not perangkat_ops.wajib():
+        if not request.path.startswith(AWALAN) or not perangkat_ops.wajib() or request.path in LEWAT:
             return self.get_response(request)
         p, kunci_baru = perangkat_ops.kenali(request)
         if p is None or p.status != "disetujui":

@@ -98,7 +98,10 @@ document.addEventListener('keydown', e => {
   const semua = [...document.querySelectorAll('input.angka')], i = semua.indexOf(e.target);
   if (semua[i + 1]){ e.preventDefault(); semua[i + 1].focus(); semua[i + 1].select(); }
 });
-</script>
+{% if not tanpa_jejak %}// Akun terakhir yang membuka aplikasi gudang di tablet ini: halaman opname yang dibuka tanpa sinyal
+// memeriksanya supaya halaman simpanan akun lain tidak dipakai setelah keluar/ganti akun.
+try { localStorage.setItem('gudang-pengguna', '{% if request.user.is_authenticated %}{{ request.user.pk }}{% endif %}'); } catch (e) {}
+{% endif %}</script>
 {% include "master/_tanya.html" %}
 {% include "master/_pilih_rak.html" %}
 </body>
