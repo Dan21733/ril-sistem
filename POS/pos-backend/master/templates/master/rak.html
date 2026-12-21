@@ -69,7 +69,7 @@
 <p class="sub">Lokasi penyimpanan barang. {{ total_rak|ribuan }} rak · {{ tanpa_rak|ribuan }} varian <a href="{% url 'master:barang' %}?rak=-">belum punya rak</a>.</p>
 {% if tab %}<div class="rk-atas">
   <label class="redup kecil" for="pilih-lokasi">Lokasi</label>
-  <select id="pilih-lokasi" onchange="location.href='?lokasi=' + encodeURIComponent(this.value)">{% for t in tab %}<option value="{{ t.kunci }}" {% if aktif and t.kunci == aktif.kunci %}selected{% endif %}>{{ t.nama }} · {{ t.n }} rak</option>{% endfor %}</select>
+  <select id="pilih-lokasi" onchange="location.href='?lokasi=' + encodeURIComponent(this.value)">{% for g in tab_grup %}<optgroup label="{{ g.nama|default:'Tanpa kelompok' }}">{% for t in g.baris %}<option value="{{ t.kunci }}" {% if aktif and t.kunci == aktif.kunci %}selected{% endif %}>{{ t.nama }} · {{ t.n }} rak</option>{% endfor %}</optgroup>{% endfor %}</select>
   {% if aktif.lokasi %}
   <span class="redup kecil">PIC lokasi: {% if aktif.lokasi.pic %}{{ aktif.lokasi.pic.first_name|default:aktif.lokasi.pic.username }}{% else %}belum ada{% endif %}</span>
   {% if 'kelola_rak' in hak %}

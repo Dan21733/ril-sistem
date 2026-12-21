@@ -1093,6 +1093,14 @@ def _kelompok_rak(daftar):
     return urut
 
 
+def _tab_grup(tab):
+    """Pilihan lokasi di halaman Rak dikelompokkan sama seperti Gudang & lokasi (21 Des 2026)."""
+    from master.layanan.lokasi import kelompok_lokasi
+    grup = kelompok_lokasi([{**t, "unit": 0} for t in tab if t["lokasi"]])
+    tanpa = [t for t in tab if not t["lokasi"]]
+    return grup + ([{"nama": "Tanpa lokasi", "baris": tanpa}] if tanpa else [])
+
+
 @perlu()
 def rak(request):
     hak = hak_pengguna(request.user)
@@ -1321,7 +1329,7 @@ def rak(request):
         "bagian": bagian, "daftar_ruang": daftar_ruang, "denah": denah,
         "menu": "rak", "daftar": entri, "daftar_lokasi": daftar_lokasi, "daftar_pic": penerima_boleh(),
         "tanpa_rak": VarianInfo.objects.filter(rak__isnull=True, sampah__isnull=True).count(),
-        "tab": tab, "aktif": aktif, "total_rak": sum(per_lokasi.values()),
+        "tab": tab, "tab_grup": _tab_grup(tab), "aktif": aktif, "total_rak": sum(per_lokasi.values()),
         "ruang_terisi": {bg["ruang"].id for bg in bagian if bg["ruang"]}, "jenis_pilihan": Rak.JENIS,
     })
 

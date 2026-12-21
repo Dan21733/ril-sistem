@@ -82,6 +82,8 @@ class LokasiTest(Dasar):
         isi = self.client.get(reverse("master:lokasi")).content.decode()
         self.assertIn('<option value="Pasar">', isi)
         self.assertLess(isi.index("> Pasar <"), isi.index("Tanpa kelompok"))
+        rak = self.client.get(reverse("master:rak")).content.decode()           # pilihan lokasi di halaman Rak ikut berkelompok
+        self.assertIn('<optgroup label="Pasar"><option value="%d"' % self.gb.id, rak)
         info = self.info("Palu", "Besar")
         r = self.client.post(reverse("master:stok_lokasi_pindah", args=[info.id]),
                              {"dari": self.toko.id, "ke": self.gb.id, "jumlah": "3"})
