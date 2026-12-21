@@ -566,6 +566,12 @@ def _impor_satu(n):
          "nama": nama or "Tanpa nama", "telepon": telepon, "jenis": sop["jenis"],
          "jatuh_tempo": jatuh_tempo, "jenis_acc": jenis_acc, "minimal": minimal,
          "acc_status": "menunggu" if jenis_acc else "", "acc_oleh": "", "stok_dikurangi": not n.stok_ditunda}
+    # Disetujui super admin di tablet (PIN pemilik, 21 Des 2026): tidak perlu ACC lagi di master.
+    from pos import pengaturan as aturan_kasir
+    from pos.models import NotaPersetujuan
+    setuju = NotaPersetujuan.objects.filter(sync_id=n.sync_id).values_list("approver_worker_id", flat=True).first()
+    if jenis_acc and setuju and setuju in aturan_kasir.super_kasir():
+        r["acc_status"], r["acc_oleh"] = "disetujui", _nama_kasir(setuju)
     p = buat(pengguna, r, toko=toko, nomor=t.transaction_id or f"kasir {str(n.sync_id)[:8]}", tanggal=tanggal,
              total=total, cara=n.cara if n.cara in CARA_BAYAR else "lainnya", sumber="kasir", kasir_sync_id=n.sync_id)
     if catatan:

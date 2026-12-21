@@ -58,8 +58,9 @@ def karyawan(request):
     daftar = svc.daftar()
     ops = akun_karyawan.hak_ops_semua()
     for d in daftar:
-        d["hak"] = set(ops.get(d["id"], [])) | ({"pos_jual"} if d["jual"] else set()) | ({"penyetuju"} if d["penyetuju"] else set())
-        ringkas = (["Kasir"] if d["jual"] else []) + (["Penyetuju"] if d["penyetuju"] else [])
+        sup = d["id"] in aturan.super_kasir()
+        d["hak"] = set(ops.get(d["id"], [])) | ({"pos_jual"} if d["jual"] else set()) | ({"penyetuju"} if d["penyetuju"] else set()) | ({"super_kasir"} if sup else set())
+        ringkas = (["Kasir"] if d["jual"] else []) + (["Super admin"] if sup else ["Penyetuju"] if d["penyetuju"] else [])
         o = ops.get(d["id"], [])
         if o:
             ringkas.append("Gudang")

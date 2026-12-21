@@ -124,7 +124,7 @@ def daftar_offline(sekarang=None, mundur_hari=2, maju_hari=3):
     # dan PIN penyetuju membuka harga di bawah floor. PIN penyetuju hanya
     # dicek server; saat offline nota di bawah floor ditahan untuk ACC master.
     # Karyawan tanpa hak jualan (pengaturan `bukan_kasir`) juga tidak dikirim.
-    penyetuju = pengaturan.penyetuju_floor() | pengaturan.bukan_kasir()
+    penyetuju = pengaturan.penyetuju_floor() | pengaturan.super_kasir() | pengaturan.bukan_kasir()
     workers = list(Worker.objects.exclude(id__in=penyetuju).only("name", "pin").order_by("name"))
     riwayat = {}
 

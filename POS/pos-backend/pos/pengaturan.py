@@ -26,6 +26,9 @@ BAWAAN = {
     "refund_maks_persen": "100",
     # worker_id (dipisah koma) yang PIN-nya boleh menyetujui harga di bawah floor.
     "penyetuju_floor": "",
+    # worker_id super admin kasir (21 Des 2026, pemilik): PIN-nya menyetujui semuanya di tablet:
+    # harga di bawah floor, void/retur/refund nota siapa pun, dan tempo/piutang (langsung disetujui).
+    "super_kasir": "",
     # worker_id (dipisah koma) yang PIN-nya TIDAK boleh dipakai jualan/void/retur di kasir
     # (mis. staf gudang). Daftar larangan: karyawan yang tidak disebut tetap boleh.
     "bukan_kasir": "",
@@ -52,6 +55,10 @@ def metode_bayar():
 
 def penyetuju_floor():
     return {x.strip() for x in str(baca("penyetuju_floor")).split(",") if x.strip()}
+
+
+def super_kasir():
+    return {x.strip() for x in str(baca("super_kasir")).split(",") if x.strip()}
 
 
 def bukan_kasir():

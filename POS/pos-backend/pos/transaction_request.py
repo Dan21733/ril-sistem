@@ -93,7 +93,7 @@ def verifikasi_penyetuju(approver_pin, throttle_identifier, waktu=None, cache=No
         pesan = exc.detail.get("pin") if isinstance(exc.detail, dict) else exc.detail
         raise serializers.ValidationError({"approver_pin": pesan}) from exc
 
-    if approver_id not in pengaturan.penyetuju_floor():
+    if approver_id not in pengaturan.penyetuju_floor() | pengaturan.super_kasir():
         raise serializers.ValidationError(
             {"approver_pin": "PIN ini bukan milik penyetuju harga di bawah floor."}
         )

@@ -73,7 +73,7 @@ document.querySelectorAll('.panel-hak form').forEach(f => {
   f.querySelectorAll('.isi-paket').forEach(b => b.addEventListener('click', () =>
     b.dataset.hak.split(' ').forEach(h => { const c = f.querySelector(`input[value="${h}"]`); if (c) c.checked = true; })));
   f.querySelector('.kosongkan-ops')?.addEventListener('click', () =>
-    f.querySelectorAll('input[name=hak]').forEach(c => { if (!['pos_jual', 'penyetuju'].includes(c.value)) c.checked = false; }));
+    f.querySelectorAll('input[name=hak]').forEach(c => { if (!['pos_jual', 'penyetuju', 'super_kasir'].includes(c.value)) c.checked = false; }));
 });
 </script>
 <p class="kecil redup"><b>Hak akses</b>: dicentang satu-satu per karyawan. <b>Jualan di kasir</b> dicabut = PIN-nya tidak bisa dipakai jualan, void, atau retur di tablet

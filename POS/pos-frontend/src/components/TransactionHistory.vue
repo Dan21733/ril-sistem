@@ -2063,7 +2063,7 @@ watch(queueSignature, async () => {
               </label>
 
               <label class="refund-field">
-                PIN kasir penyetuju (6 digit)
+                PIN kasir nota ini atau super admin (6 digit)
                 <input
                   v-model="refundPin"
                   type="password"
@@ -2099,7 +2099,7 @@ watch(queueSignature, async () => {
               </div>
 
               <p class="history-filter-hint">
-                Hanya PIN kasir nota ini yang boleh menyetujui; cantumkan
+                Hanya PIN kasir nota ini atau super admin yang boleh menyetujui; cantumkan
                 ACC master di kolom alasan bila diminta. Nama penyetuju
                 tercatat di riwayat.
               </p>

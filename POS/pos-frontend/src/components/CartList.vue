@@ -397,6 +397,10 @@ const needsFloorApproval = computed(() => props.cartItems.some(
   (item) => cartItemPriceProblem(item) === PRICE_RANGE_PROBLEM.BELOW,
 ))
 
+/* Tempo/DP kurang (21 Des 2026): PIN super admin di sini langsung menyetujui piutangnya,
+   tanpa menunggu ACC di master. Boleh kosong: piutang tetap menunggu ACC pemilik. */
+const perluPenyetuju = computed(() => needsFloorApproval.value || dpBelowMinimal.value)
+
 const floorApprovalReady = computed(() => !needsFloorApproval.value
   || isRetry.value || approverPin.value.length === 6 || mintaAcc.value)
 
@@ -1247,7 +1251,7 @@ async function completeTransaction() {
       cashierName,
       pin,
       pinVerifiedLocally,
-      approverPin: needsFloorApproval.value && approverPin.value.length === 6 ? approverPin.value : null,
+      approverPin: perluPenyetuju.value && approverPin.value.length === 6 ? approverPin.value : null,
       mintaAcc: needsFloorApproval.value && !approverPin.value && mintaAcc.value,
     })
     cashierPin.value = ''
@@ -2198,8 +2202,8 @@ async function completeTransaction() {
                     </p>
                   </div>
 
-                  <div v-if="needsFloorApproval && !isRetry" class="floor-approval" role="group" aria-labelledby="floor-approval-title">
-                    <p id="floor-approval-title" class="floor-approval-title">Ada harga di bawah batas floor</p>
+                  <div v-if="perluPenyetuju && !isRetry" class="floor-approval" role="group" aria-labelledby="floor-approval-title">
+                    <p id="floor-approval-title" class="floor-approval-title">{{ needsFloorApproval ? 'Ada harga di bawah batas floor' : 'Tempo / DP kurang: boleh disetujui super admin di sini (kosong = tunggu ACC pemilik)' }}</p>
                     <label for="approver-pin">PIN penyetuju</label>
                     <input
                       id="approver-pin"
@@ -2214,7 +2218,7 @@ async function completeTransaction() {
                       @keydown="preventNonNumericInput"
                       @input="updateApproverPin"
                     />
-                    <label class="floor-approval-alt">
+                    <label v-if="needsFloorApproval" class="floor-approval-alt">
                       <input v-model="mintaAcc" type="checkbox" :disabled="isEditingLocked || approverPin.length > 0" />
                       Tidak ada penyetuju: kirim nota untuk ACC pemilik
                     </label>

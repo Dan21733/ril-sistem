@@ -19,7 +19,8 @@ from master.layanan import inti as layanan
 from master.layanan.inti import Tolak
 from master.models import AkunKaryawan, HakAkun
 
-HAK_KASIR = [("pos_jual", "Jualan di kasir"), ("penyetuju", "Setujui harga di bawah floor")]
+HAK_KASIR = [("pos_jual", "Jualan di kasir"), ("penyetuju", "Setujui harga di bawah floor"),
+             ("super_kasir", "Super admin kasir: setujui semuanya (floor, void/retur, tempo)")]
 
 
 def hak_ops_semua():
@@ -95,6 +96,12 @@ def atur_semua(pengguna, worker_id, hak):
         atur_jual(pengguna, worker_id, "pos_jual" in hak)
         if ("penyetuju" in hak) != (worker_id in aturan.penyetuju_floor()):
             svc_karyawan.atur_penyetuju(pengguna, worker_id, "penyetuju" in hak)
+        if ("super_kasir" in hak) != (worker_id in aturan.super_kasir()):
+            ids = aturan.super_kasir()
+            ids = (ids | {worker_id}) if "super_kasir" in hak else (ids - {worker_id})
+            aturan.simpan(super_kasir=",".join(sorted(ids)))
+            layanan.catat(pengguna, aksi="ubah", objek="karyawan", kolom="super admin kasir",
+                          baru=f"{worker_id}: {'super admin' if 'super_kasir' in hak else 'bukan super admin'}")
     aturan.lupakan_cache()
     return hasil
 

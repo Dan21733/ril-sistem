@@ -302,7 +302,10 @@ def persist_refund(validated_data, worker_id, device_code):
 
         # Otorisasi lebih dulu daripada idempotency: replay payload identik
         # oleh kasir lain tetap ditolak, bukan dibalas idempotent.
-        if str(sale.worker_id) != str(worker_id) and not _retur_cod(sale, event_type):
+        # Super admin kasir (21 Des 2026) boleh mencatat void/retur/refund nota siapa pun.
+        from . import pengaturan
+        if (str(sale.worker_id) != str(worker_id) and not _retur_cod(sale, event_type)
+                and str(worker_id) not in pengaturan.super_kasir()):
             raise RefundForbidden(
                 "Hanya kasir nota asal yang boleh mencatat void, retur, "
                 "atau refund."

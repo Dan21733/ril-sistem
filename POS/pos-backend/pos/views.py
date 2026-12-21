@@ -383,7 +383,8 @@ class TransactionCreateAPIView(APIView):
         transaction_data = serializer.validated_data["transaction"]
         worker_id = serializer.validated_data["worker_id"]
         approver_id = serializer.validated_data.get("approver_id")
-        setuju_sendiri = bool(approver_id) and approver_id == worker_id
+        # Super admin (pemilik) yang berjualan sendiri boleh menyetujui notanya sendiri.
+        setuju_sendiri = bool(approver_id) and approver_id == worker_id and approver_id not in pengaturan.super_kasir()
         if setuju_sendiri:
             approver_id = None
         # Produksi selalu terautentikasi (device auth wajib); getattr hanya

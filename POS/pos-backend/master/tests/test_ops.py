@@ -193,6 +193,12 @@ class MasukPinTest(Dasar):
         self.assertNotIn(self.wid2, pengaturan.penyetuju_floor())
         user.refresh_from_db()
         self.assertFalse(user.is_active)
+        # Super admin kasir (21 Des 2026): dicentang -> masuk pengaturan, ringkasan "Super admin"
+        self.client.post(reverse("master:karyawan"), {"aksi": "hak", "id": self.wid2, "hak": ["pos_jual", "super_kasir"]})
+        self.assertIn(self.wid2, pengaturan.super_kasir())
+        self.assertContains(self.client.get(reverse("master:karyawan")), "Super admin")
+        self.client.post(reverse("master:karyawan"), {"aksi": "hak", "id": self.wid2, "hak": ["pos_jual"]})
+        self.assertNotIn(self.wid2, pengaturan.super_kasir())
 
     def test_menu_hanya_sesuai_hak(self):
         akun_karyawan.atur_hak_ops(self.admin, self.wid2, ["gudang_ambil"])

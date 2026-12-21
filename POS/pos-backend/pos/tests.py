@@ -5813,6 +5813,18 @@ class RefundEndpointTests(ExternalPostgresTableMixin, TransactionTestCase):
         self.assertEqual(detail.data["refund_status"], "none")
         self.assertEqual(detail.data["refunds"], [])
 
+    def test_super_admin_may_void_any_nota(self):
+        """Super admin kasir (21 Des 2026): PIN pemilik boleh mencatat void/retur nota kasir siapa pun."""
+        from pos import pengaturan
+        pengaturan.simpan(super_kasir="W002")
+        pengaturan.lupakan_cache()
+        try:
+            response = self._refund(self._base_payload(approver_pin="654321"))
+            self.assertEqual(response.status_code, 201, response.data)
+        finally:
+            pengaturan.simpan(super_kasir="")
+            pengaturan.lupakan_cache()
+
     def test_other_cashier_may_return_cod_goods(self):
         """COD yang barangnya dibawa pulang (12 Nov 2026): sopir bisa kembali
         setelah kasir nota pulang, jadi retur barang nota COD boleh dicatat

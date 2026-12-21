@@ -13,7 +13,7 @@ from master.layanan import piutang as svc
 from master.models import Pelanggan, Piutang
 from master.tests.dasar import Dasar
 
-PIN = {"111111": "ID001"}
+PIN = {"111111": "ID001", "777777": "ID007"}
 
 
 def _cek_pin(pin, waktu=None, cache=None):
@@ -41,7 +41,7 @@ class PiutangKasirTest(Dasar):
         self.api.credentials(HTTP_AUTHORIZATION=f"Device {create_device_token(self.device)}")
         self.urutan = 10
 
-    def _nota(self, piutang=None, bayar=4500, cara="cash", nama="Pak Budi", qty=3):
+    def _nota(self, piutang=None, bayar=4500, cara="cash", nama="Pak Budi", qty=3, pin="111111", approver=None):
         self.urutan += 1
         total = 1500 * qty
         t = {"sync_id": str(uuid.uuid4()), "transaction_id": f"T01-{self.urutan:06d}",
@@ -52,7 +52,10 @@ class PiutangKasirTest(Dasar):
                         "discount": 0, "subtotal": total}]}
         if piutang is not None:
             t["piutang"] = piutang
-        return self.api.post("/api/transactions/", {"pin": "111111", "transaction": t}, format="json"), t
+        body = {"pin": pin, "transaction": t}
+        if approver:
+            body["approver_pin"] = approver
+        return self.api.post("/api/transactions/", body, format="json"), t
 
     def _stok(self):
         return Item.objects.get(item_name="Palu", variant="Kecil").in_stock
@@ -101,6 +104,28 @@ class PiutangKasirTest(Dasar):
         self.assertEqual((p.jenis_acc, p.acc_status, p.pelanggan, p.acc_catatan), ("invoice", "menunggu", self.tempo, ""))
         p2 = Piutang.objects.get(kasir_sync_id=t2["sync_id"])
         self.assertIn("bukan pelanggan tempo", p2.acc_catatan)
+
+    def test_tempo_disetujui_super_admin_di_tablet(self, _):
+        """Super admin kasir (21 Des 2026): PIN pemilik di tablet = piutang langsung disetujui, tanpa ACC master.
+        Penyetuju biasa tetap menunggu ACC; super admin yang berjualan sendiri boleh menyetujui notanya sendiri."""
+        from pos import pengaturan
+        from pos.models import Worker
+        Worker.objects.create(id="ID007", name="Daniel", pin="x")
+        pengaturan.simpan(super_kasir="ID007", penyetuju_floor="ID001")
+        pengaturan.lupakan_cache()
+        r, t = self._nota({"dibayar": 0, "status_barang": "bawa", "pelanggan_id": self.tempo.id}, bayar=0, approver="777777")
+        self.assertEqual(r.status_code, 201, r.data)
+        r2, t2 = self._nota({"dibayar": 0, "status_barang": "bawa", "pelanggan_id": self.tempo.id}, bayar=0,
+                            pin="777777", approver="777777")
+        self.assertEqual(r2.status_code, 201, r2.data)
+        r3, t3 = self._nota({"dibayar": 0, "status_barang": "bawa", "pelanggan_id": self.tempo.id}, bayar=0,
+                            pin="777777", approver="111111")
+        self.assertEqual(r3.status_code, 201, r3.data)
+        svc.sinkron_kasir()
+        status = lambda t: Piutang.objects.get(kasir_sync_id=t["sync_id"]).acc_status
+        self.assertEqual((status(t), status(t2), status(t3)), ("disetujui", "disetujui", "menunggu"))
+        pengaturan.simpan(super_kasir="", penyetuju_floor="")
+        pengaturan.lupakan_cache()
 
     def test_daftar_tablet_dan_pelunasan_kasir(self, _):
         r, t = self._nota({"dibayar": 2500, "status_barang": "pesan"}, bayar=2500)
