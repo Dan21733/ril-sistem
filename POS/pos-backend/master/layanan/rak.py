@@ -447,12 +447,29 @@ def _kode_berikut(lokasi, huruf):
     return f"{p}-{huruf}{n}"
 
 
+def lokasi_pic(pengguna):
+    """Lokasi tempat akun ini boleh menambah rak dari tablet: lokasi yang ia pegang sebagai PIC.
+    Pemilik (superuser) dan super admin kasir (21 Des 2026, untuk mencoba langsung): semua lokasi aktif."""
+    from master.models import Lokasi
+    if not getattr(pengguna, "is_authenticated", False):
+        return []
+    qs = Lokasi.objects.filter(aktif=True).order_by("urutan", "id")
+    if pengguna.is_superuser:
+        return list(qs)
+    from pos import pengaturan
+    from master.layanan.akun_karyawan import worker_dari_user
+    wid = worker_dari_user(pengguna)
+    if wid and wid in pengaturan.super_kasir():
+        return list(qs)
+    return list(qs.filter(pic=pengguna))
+
+
 def buat_oleh_pic(pengguna, lokasi, *, jenis, ruang_id=None, baris=1, kolom=1, nama=""):
     """jenis "rak" (baris x kolom kotak) atau "lantai" (satu posisi). Hanya PIC lokasi itu. Mengembalikan kode."""
     from master.models import Lokasi
     with transaction.atomic():
         lokasi = Lokasi.objects.select_for_update().get(pk=lokasi.pk)      # dua PIC menekan bersamaan: nomor tidak kembar
-        if lokasi.pic_id != pengguna.pk or not lokasi.aktif:
+        if not lokasi.aktif or lokasi.pk not in {l.pk for l in lokasi_pic(pengguna)}:
             raise Tolak("Hanya PIC lokasi ini yang bisa menambah rak di sini.")
         ruang = ruang_untuk(lokasi, ruang_id) if ruang_id else None
         nama = layanan.rapikan_teks(nama)[:100]

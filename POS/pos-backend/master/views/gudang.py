@@ -710,7 +710,7 @@ def rak(request):
     """PIC membuat rak / posisi lantai di lokasinya sendiri (21 Des 2026). Kode dibuat otomatis."""
     from master.layanan import rak as svc_rak
     from master.models import Lokasi, Ruang
-    saya = list(Lokasi.objects.filter(pic=request.user, aktif=True).order_by("urutan", "id"))
+    saya = svc_rak.lokasi_pic(request.user)
     if not saya:
         messages.info(request, "Menu Rak hanya untuk PIC lokasi. Minta pemilik menjadikanmu PIC.")
         return redirect("gudang:beranda")

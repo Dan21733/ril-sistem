@@ -291,6 +291,7 @@ def konteks(request):
     return {"hak": hak, "hak_tugas": bool(hak & HAK_TUGAS), "daftar_toko": daftar, "tema": SimpleLazyObject(_tema),
             "toko_aktif": SimpleLazyObject(_toko_aktif), "toko_stok": SimpleLazyObject(_toko_stok),
             "toko_gudang": SimpleLazyObject(_toko_gudang),
+            "boleh_rak": SimpleLazyObject(lambda: bool(__import__("master.layanan.rak", fromlist=["x"]).lokasi_pic(user))),
             "banyak_toko": SimpleLazyObject(lambda: len(daftar) > 1),
             "jumlah_ambil": SimpleLazyObject(_ambil), "jumlah_retur": SimpleLazyObject(_retur),
             "jumlah_tinjau": SimpleLazyObject(_tinjau), "jumlah_tugas_acc": SimpleLazyObject(_tugas_acc),

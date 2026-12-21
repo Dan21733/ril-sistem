@@ -73,7 +73,7 @@ input.harga{width:130px;text-align:right;font-variant-numeric:tabular-nums;paddi
     {% if toko_gudang.stok_di_kasir %}<a href="{% url 'gudang:siapkan' %}" class="{% if menu == 'siapkan' %}aktif{% endif %}">Siapkan</a>{% endif %}
     {% if request.user.is_authenticated %}<a href="{% url 'gudang:tiket' %}" class="{% if menu == 'tiket' %}aktif{% endif %}">Tugas</a>{% endif %}
     {% if hak_tugas %}<a href="{% url 'gudang:riwayat' %}" class="{% if menu == 'riwayat' %}aktif{% endif %}">Riwayat</a>{% endif %}
-    {% if request.user.is_authenticated and request.user.pic_lokasi.exists %}<a href="{% url 'gudang:rak' %}" class="{% if menu == 'rak' %}aktif{% endif %}">Rak</a>{% endif %}
+    {% if boleh_rak %}<a href="{% url 'gudang:rak' %}" class="{% if menu == 'rak' %}aktif{% endif %}">Rak</a>{% endif %}
     {% if 'gudang_buka_dus' in hak %}<a href="{% url 'gudang:buka_dus' %}" class="{% if menu == 'buka_dus' %}aktif{% endif %}">Buka dus</a>{% endif %}
   </nav>
     <div class="akun"><a class="panduan-link{% if menu == 'panduan' %} aktif{% endif %}" href="{% url 'gudang:panduan' %}" title="Panduan" aria-label="Panduan">?</a>{% if request.user.is_authenticated %}{{ request.user.first_name|default:request.user.username }}<form method="post" action="{% url 'gudang:keluar' %}">{% csrf_token %}<button type="submit">Keluar</button></form>{% else %}<a href="{% url 'gudang:masuk' %}">Masuk</a>{% endif %}</div>

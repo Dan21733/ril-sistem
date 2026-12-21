@@ -51,3 +51,21 @@ class RakPicTest(Dasar):
         self.kr.save()
         self.client.force_login(self.gudang)
         self.assertRedirects(self.client.get(reverse("gudang:rak")), reverse("gudang:beranda"), fetch_redirect_response=False)
+
+    def test_super_admin_kasir_boleh_di_semua_lokasi(self):
+        from pos import pengaturan
+        from master.layanan import akun_karyawan
+        from master.models import AkunKaryawan
+        from pos.models import Worker
+        Worker.objects.get_or_create(id="ID009", defaults={"name": "Daniel", "pin": "x"})
+        AkunKaryawan.objects.create(user=self.finance, worker_id="ID009")
+        with self.assertRaises(Tolak):
+            svc_rak.buat_oleh_pic(self.finance, self.lain, jenis="lantai")
+        pengaturan.simpan(super_kasir="ID009")
+        pengaturan.lupakan_cache()
+        try:
+            self.assertEqual(svc_rak.buat_oleh_pic(self.finance, self.lain, jenis="lantai"), "KR2-L1")
+            self.assertGreaterEqual(len(svc_rak.lokasi_pic(self.finance)), 2)
+        finally:
+            pengaturan.simpan(super_kasir="")
+            pengaturan.lupakan_cache()
