@@ -70,6 +70,18 @@ class LokasiTest(Dasar):
     def test_halaman(self):
         self.client.force_login(self.admin)
         self.assertContains(self.client.get(reverse("master:lokasi")), "Gudang A")
+        # Kelompok (21 Des 2026): disimpan dari baris tabel, tampil sebagai judul kelompok, lokasi tanpa kelompok di bawah
+        self.client.post(reverse("master:lokasi"), {"aksi": "simpan", "id": self.gb.id, "kode": self.gb.kode,
+                                                    "nama": self.gb.nama, "urutan": "0", "kelompok": "  Pasar  "})
+        self.gb.refresh_from_db()
+        self.assertEqual(self.gb.kelompok, "Pasar")
+        self.client.post(reverse("master:lokasi"), {"aksi": "simpan", "id": self.gb.id, "kode": self.gb.kode,
+                                                    "nama": "Gudang B2", "urutan": "0"})
+        self.gb.refresh_from_db()
+        self.assertEqual((self.gb.nama, self.gb.kelompok), ("Gudang B2", "Pasar"))   # tanpa isian kelompok = tetap
+        isi = self.client.get(reverse("master:lokasi")).content.decode()
+        self.assertIn('<option value="Pasar">', isi)
+        self.assertLess(isi.index("> Pasar <"), isi.index("Tanpa kelompok"))
         info = self.info("Palu", "Besar")
         r = self.client.post(reverse("master:stok_lokasi_pindah", args=[info.id]),
                              {"dari": self.toko.id, "ke": self.gb.id, "jumlah": "3"})

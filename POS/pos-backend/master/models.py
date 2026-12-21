@@ -105,6 +105,8 @@ class Lokasi(models.Model):
     # datang ke lokasi ini, menjaga rak rapi & berlabel, menjelaskan selisih. Tidak menghitung lokasinya sendiri.
     pic = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="pic_lokasi")
     urutan = models.IntegerField(default=0)
+    # Kelompok tampilan (21 Des 2026): gudang yang satu daerah/bersambung dikelompokkan di halaman Gudang & lokasi.
+    kelompok = models.CharField(max_length=40, blank=True, default="")
 
     class Meta:
         db_table = "master_lokasi"

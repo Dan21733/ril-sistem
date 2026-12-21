@@ -135,7 +135,7 @@ def pindah(pengguna, info, *, dari, ke, jumlah, catatan="", hak):
 _TETAP = object()
 
 
-def simpan_lokasi(pengguna, *, hak, id=None, kode, nama, keterangan="", urutan=0, pic=_TETAP):
+def simpan_lokasi(pengguna, *, hak, id=None, kode, nama, keterangan="", urutan=0, pic=_TETAP, kelompok=None):
     """pic: id akun PIC, "" = kosongkan, tidak diisi = tetap (PIC diatur di halaman Tim gudang)."""
     if HAK not in hak:
         raise Tolak("Akun ini tidak boleh mengelola lokasi.")
@@ -151,6 +151,7 @@ def simpan_lokasi(pengguna, *, hak, id=None, kode, nama, keterangan="", urutan=0
     if lain.exists():
         raise Tolak(f"Kode {kode} sudah dipakai.")
     urutan = baca_angka(urutan, boleh_kosong=True) or 0
+    kelompok = None if kelompok is None else rapikan_teks(kelompok)[:40]     # None = tetap
     # PIC: karyawan aplikasi gudang (lihat pembelian.penerima_boleh).
     from master.layanan.pembelian import penerima_boleh
     pic_user = None
@@ -163,6 +164,8 @@ def simpan_lokasi(pengguna, *, hak, id=None, kode, nama, keterangan="", urutan=0
         lama = f"{lokasi.kode} - {lokasi.nama}"
         lama_pic = lokasi.pic
         lokasi.kode, lokasi.nama, lokasi.keterangan, lokasi.urutan = kode, nama, rapikan_teks(keterangan), urutan
+        if kelompok is not None:
+            lokasi.kelompok = kelompok
         if pic is _TETAP:
             pic_user = lama_pic
         lokasi.pic = pic_user
@@ -173,7 +176,7 @@ def simpan_lokasi(pengguna, *, hak, id=None, kode, nama, keterangan="", urutan=0
             catat(pengguna, objek="lokasi", kolom="pic", lama=f"{kode}: {nm(lama_pic)}", baru=f"{kode}: {nm(pic_user)}")
     else:
         lokasi = Lokasi.objects.create(kode=kode, nama=nama, jenis="gudang", keterangan=rapikan_teks(keterangan),
-                                       urutan=urutan, pic=pic_user)
+                                       urutan=urutan, pic=pic_user, kelompok=kelompok or "")
         catat(pengguna, aksi="tambah", objek="lokasi", kolom="lokasi", baru=f"{kode} - {nama}")
     return lokasi
 
@@ -200,6 +203,25 @@ def ringkasan_lokasi():
     hasil = []
     for l in Lokasi.objects.order_by("-aktif", "urutan", "id"):     # nonaktif paling bawah (16 Nov 2026)
         hasil.append({"lokasi": l, "unit": unit.get(l.id, 0), "varian": varian.get(l.id, 0), "rak": rak.get(l.id, 0)})
+    return hasil
+
+
+def kelompok_lokasi(daftar):
+    """Baris ringkasan_lokasi dikelompokkan (21 Des 2026): per Lokasi.kelompok, urut menurut urutan lokasi pertamanya.
+    Tanpa kelompok di bawah kelompok bernama; nonaktif selalu kelompok sendiri paling bawah."""
+    grup, nonaktif = {}, []
+    for d in daftar:
+        if not d["lokasi"].aktif:
+            nonaktif.append(d)
+        else:
+            # Toko (display) tanpa kelompok jadi kelompok sendiri paling atas, bukan ikut "Tanpa kelompok".
+            l = d["lokasi"]
+            grup.setdefault(l.kelompok or ("Toko (display)" if l.jenis == "toko" else ""), []).append(d)
+    berisi_toko = lambda b: any(x["lokasi"].jenis == "toko" for x in b)
+    urut = sorted(grup.items(), key=lambda kv: (not berisi_toko(kv[1]), kv[0] == "", kv[1][0]["lokasi"].urutan, kv[0].lower()))
+    hasil = [{"nama": nama, "baris": b, "unit": sum(x["unit"] for x in b)} for nama, b in urut]
+    if nonaktif:
+        hasil.append({"nama": "Nonaktif", "baris": nonaktif, "unit": 0, "nonaktif": True})
     return hasil
 
 

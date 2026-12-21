@@ -83,6 +83,8 @@ def daftar(request):
             aksi = request.POST.get("aksi")
             if aksi == "simpan":
                 lain = {"pic": request.POST["pic"]} if "pic" in request.POST else {}
+                if "kelompok" in request.POST:
+                    lain["kelompok"] = request.POST["kelompok"]
                 svc.simpan_lokasi(request.user, hak=hak, id=request.POST.get("id") or None,
                                   kode=request.POST.get("kode"), nama=request.POST.get("nama"),
                                   keterangan=request.POST.get("keterangan"), urutan=request.POST.get("urutan"), **lain)
@@ -93,7 +95,9 @@ def daftar(request):
         except Tolak as tolak:
             messages.error(request, str(tolak))
         return redirect("master:lokasi")
-    return render(request, "master/lokasi.html", {"menu": "lokasi", "daftar": svc.ringkasan_lokasi()})
+    daftar = svc.ringkasan_lokasi()
+    return render(request, "master/lokasi.html", {"menu": "lokasi", "daftar": daftar, "grup": svc.kelompok_lokasi(daftar),
+                                                  "nama_kelompok": sorted({d["lokasi"].kelompok for d in daftar} - {""})})
 
 
 def _total_gudang():
