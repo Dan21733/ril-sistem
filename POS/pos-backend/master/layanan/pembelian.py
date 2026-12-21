@@ -540,7 +540,7 @@ def penerima_boleh():
 def _pic_baris(po):
     """[(baris, id PIC efektif rak barangnya, id lokasi rak)]; PIC None = barang tanpa rak / rak tanpa PIC."""
     hasil = []
-    for b in po.baris.select_related("varian__rak__tempat"):
+    for b in po.baris.select_related("varian__rak__tempat", "varian__rak__ruang"):
         rak = b.varian.rak if b.varian_id else None
         hasil.append((b, rak.pic_efektif_id if rak else None, rak.tempat_id if rak else None))
     return hasil

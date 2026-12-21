@@ -64,7 +64,7 @@ def tarik_nota():
         for d in TransactionDetail.objects.filter(sync_id__in=ids).values("sync_id", "item_name", "variant", "quantity"):
             baris[d["sync_id"]].append(d)
         info = {(v.item_name, v.variant): v for v in VarianInfo.objects.filter(
-            item_name__in={d["item_name"] for b in baris.values() for d in b}).select_related("rak__tempat")}
+            item_name__in={d["item_name"] for b in baris.values() for d in b}).select_related("rak__tempat", "rak__ruang")}
         for n in sorted(baru, key=lambda n: n.transaction_time):
             cara = piutang.get(n.sync_id) or "bawa"
             if cara in ("ambil", "pesan") or n.sync_id in void or not baris.get(n.sync_id):
@@ -649,7 +649,9 @@ def tim_per_pic():
     pics = penerima_boleh()
     karyawan = list(KaryawanLapangan.objects.filter(aktif=True))
     lokasi = list(Lokasi.objects.filter(aktif=True).select_related("pic").order_by("urutan", "nama"))
-    rak = list(Rak.objects.exclude(pic=None).select_related("tempat"))
+    rak = list(Rak.objects.exclude(pic=None).select_related("tempat", "pic"))
+    from master.models import Ruang
+    ruang_pic = list(Ruang.objects.exclude(pic=None).select_related("pic"))
     kartu = [{"pic": u, "lokasi": [l for l in lokasi if l.pic_id == u.pk], "rak": [r for r in rak if r.pic_id == u.pk],
               "anak": [k for k in karyawan if k.ketua_id == u.pk]} for u in pics]
     ada = {u.pk for u in pics}
@@ -657,7 +659,9 @@ def tim_per_pic():
     for l in lokasi:
         l.jumlah_anak = anak.get(l.pic_id, 0)
         l.rak_pic_lain = sorted({r.pic.first_name or r.pic.username for r in rak
-                                 if r.tempat_id == l.pk and r.pic_id != l.pic_id})
+                                 if r.tempat_id == l.pk and r.pic_id != l.pic_id}
+                                | {ru.pic.first_name or ru.pic.username for ru in ruang_pic
+                                   if ru.lokasi_id == l.pk and ru.pic_id != l.pic_id})
     return {"kartu": kartu, "tanpa_tim": [k for k in karyawan if k.ketua_id not in ada], "lokasi": lokasi,
             "pics": pics, "karyawan": sorted(karyawan, key=lambda k: k.nama.lower()),
             "nonaktif": list(KaryawanLapangan.objects.filter(aktif=False))}

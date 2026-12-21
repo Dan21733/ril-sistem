@@ -33,7 +33,7 @@
 {% if bg.entri %}<div class="daftar">{% for e in bg.entri %}
   <div class="brs rk-item{% if e.kode == baru %} baru{% endif %}"><span class="rk-kode">{{ e.pendek }}</span>
     <span class="nama"><b>{% if e.jenis == "lantai" %}Posisi lantai{% elif e.grup %}{{ e.baris }} tingkat{% if e.kolom > 1 %} × {{ e.kolom }} kolom{% endif %}{% else %}Rak{% endif %}</b>
-      <span class="redup kecil">{% if e.grup %}stiker: {{ e.pendek }}-1{% if e.kolom > 1 %}-1{% endif %} (bawah kiri) … {{ e.pendek }}-{{ e.baris }}{% if e.kolom > 1 %}-{{ e.kolom }}{% endif %} (atas kanan){% else %}{{ e.nama }}{% endif %}</span></span>
+      <span class="redup kecil">{% if e.grup %}stiker: {{ e.pendek }}-1{% if e.kolom > 1 %}-1{% endif %} (bawah kiri) … {{ e.pendek }}-{{ e.baris }}{% if e.kolom > 1 %}-{{ e.kolom }}{% endif %} (atas kanan){% else %}{{ e.nama }}{% endif %}{% if e.pic %} · PIC {{ e.pic }}{% endif %}</span></span>
     {% if e.baru %}<span class="label">baru</span>{% endif %}</div>
 {% endfor %}</div>{% else %}<p class="redup kecil">Belum ada rak.</p>{% endif %}
 {% empty %}<p class="redup">Belum ada rak di {{ lokasi.nama }}. Tekan <b>+ Rak</b> untuk mulai.</p>

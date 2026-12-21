@@ -712,7 +712,7 @@ def rak(request):
     from master.models import Lokasi, Ruang
     saya = svc_rak.lokasi_pic(request.user)
     if not saya:
-        messages.info(request, "Menu Rak hanya untuk PIC lokasi. Minta pemilik menjadikanmu PIC.")
+        messages.info(request, "Menu Rak hanya untuk PIC gudang. Minta pemilik mencentang PIC gudang di hak aksesmu.")
         return redirect("gudang:beranda")
     lokasi = next((l for l in saya if str(l.pk) == (request.POST.get("lokasi") or request.GET.get("lokasi"))), saya[0])
     if request.method == "POST":
@@ -729,14 +729,18 @@ def rak(request):
         return redirect(f"{request.path}?lokasi={lokasi.pk}&baru={kode}")
     daftar_ruang = list(Ruang.objects.filter(lokasi=lokasi))
     entri, sudah = [], {}
-    for r in sorted(Rak.objects.filter(tempat=lokasi), key=svc_rak.urut):
+    from django.contrib.auth import get_user_model
+    pengguna_pic = {u.pk: (u.first_name or u.username) for u in get_user_model().objects.filter(
+        Q(pic_rak__tempat=lokasi) | Q(pic_ruang__lokasi=lokasi) | Q(pic_lokasi=lokasi)).distinct()}
+    for r in sorted(Rak.objects.filter(tempat=lokasi).select_related("ruang", "tempat"), key=svc_rak.urut):
         k = r.induk or r.kode
         if k in sudah:
             e = sudah[k]
             e["baris"], e["kolom"] = max(e["baris"], r.baris or 1), max(e["kolom"], r.kolom or 1)
             continue
         e = sudah[k] = {"kode": k, "pendek": svc_rak.pendek_dasar(r), "nama": r.nama, "jenis": r.jenis, "ruang_id": r.ruang_id,
-                        "grup": bool(r.induk), "baris": r.baris or 1, "kolom": r.kolom or 1, "baru": r.dari_pic}
+                        "grup": bool(r.induk), "baris": r.baris or 1, "kolom": r.kolom or 1, "baru": r.dari_pic,
+                        "pic": "kamu" if r.pic_efektif_id == request.user.pk else pengguna_pic.get(r.pic_efektif_id, "")}
         entri.append(e)
     bagian = [{"ruang": ru, "entri": [e for e in entri if e["ruang_id"] == ru.id]} for ru in daftar_ruang]
     tanpa = [e for e in entri if e["ruang_id"] not in {ru.id for ru in daftar_ruang}]

@@ -1264,7 +1264,9 @@ def rak(request):
                         svc_rak.geser_ruang(request.user, r, request.POST.get("arah"))
                     elif aksi == "ruang_ubah":
                         svc_rak.ubah_ruang(request.user, r, request.POST.get("nama"))
-                        messages.success(request, "Nama ruangan tersimpan.")
+                        if "pic" in request.POST:
+                            svc_rak.pic_ruang(request.user, r, request.POST.get("pic"))
+                        messages.success(request, "Ruangan tersimpan.")
                     else:
                         n = svc_rak.hapus_ruang(request.user, r)
                         messages.success(request, f"Ruangan dihapus. {n} rak jadi tanpa ruangan (raknya tidak terhapus).")
@@ -1314,8 +1316,8 @@ def rak(request):
     else:
         daftar = semua.filter(tempat=aktif["lokasi"])
     from master.models import Ruang
-    daftar_ruang = list(Ruang.objects.filter(lokasi=aktif["lokasi"])) if aktif and aktif["lokasi"] else []
-    entri = _kelompok_rak(sorted(daftar.select_related("ruang"), key=svc_rak.urut))
+    daftar_ruang = list(Ruang.objects.filter(lokasi=aktif["lokasi"]).select_related("pic")) if aktif and aktif["lokasi"] else []
+    entri = _kelompok_rak(sorted(daftar.select_related("ruang__pic"), key=svc_rak.urut))
     # Dikelompokkan per ruangan (urutan ruangan), "Tanpa ruangan" paling akhir.
     bagian = [{"ruang": ru, "entri": [e for e in entri if e["rak"][0].ruang_id == ru.id]} for ru in daftar_ruang]
     tanpa = [e for e in entri if not e["rak"][0].ruang_id or e["rak"][0].ruang_id not in {ru.id for ru in daftar_ruang}]
@@ -1326,6 +1328,10 @@ def rak(request):
         e["kunci"] = e["grup"] or e["rak"][0].kode
         e["pendek"] = svc_rak.pendek_dasar(e["rak"][0])          # yang dilihat karyawan (17 Nov 2026)
         e["kode_karyawan"] = e["rak"][0].kode_karyawan
+        # PIC kalau rak tidak diisi (21 Des 2026): ruangan dulu, lalu lokasi.
+        r0, nm = e["rak"][0], lambda u: u.first_name or u.username
+        e["ikut"] = (f"ruangan ({nm(r0.ruang.pic)})" if r0.ruang and r0.ruang.pic else
+                     f"lokasi ({nm(r0.tempat.pic)})" if r0.tempat and r0.tempat.pic else "ruangan/lokasi")
         if e["grup"]:
             e["campur"] = [n for n, k in (("nama", not e["nama"]), ("ruangan", e["ruang_id"] == "__tetap"),
                                           ("PIC", e["pic_id"] == "__tetap"), ("langsung", e["langsung_campur"])) if k]

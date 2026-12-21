@@ -388,6 +388,20 @@ def ubah_ruang(pengguna, ruang, nama):
     layanan.catat(pengguna, objek="ruang", kolom="nama", lama=lama, baru=nama)
 
 
+def pic_ruang(pengguna, ruang, pic_id):
+    """PIC ruangan (21 Des 2026): id akun PIC gudang, kosong = ikut PIC lokasi."""
+    from master.layanan.pembelian import penerima_boleh
+    pic = {u.pk: u for u in penerima_boleh()}.get(int(pic_id)) if str(pic_id or "").isdigit() else None
+    if str(pic_id or "").isdigit() and pic is None:
+        raise Tolak("PIC harus karyawan yang dicentang PIC gudang.")
+    if ruang.pic_id == (pic.pk if pic else None):
+        return
+    ruang.pic = pic
+    ruang.save(update_fields=["pic"])
+    layanan.catat(pengguna, objek="ruang", kolom="pic",
+                  baru=f"{ruang.nama}: {(pic.first_name or pic.username) if pic else 'ikut lokasi'}")
+
+
 def geser_ruang(pengguna, ruang, arah):
     """Naik/turunkan urutan ruangan di lokasinya (30 Nov 2026). Urutan dirapikan jadi 0..n-1."""
     semua = list(Ruang.objects.filter(lokasi=ruang.lokasi).order_by("urutan", "id"))
@@ -448,8 +462,8 @@ def _kode_berikut(lokasi, huruf):
 
 
 def lokasi_pic(pengguna):
-    """Lokasi tempat akun ini boleh menambah rak dari tablet: lokasi yang ia pegang sebagai PIC.
-    Pemilik (superuser) dan super admin kasir (21 Des 2026, untuk mencoba langsung): semua lokasi aktif."""
+    """Lokasi tempat akun ini boleh menambah rak dari tablet (21 Des 2026): semua lokasi aktif untuk PIC gudang
+    (hak "pic"; barang tiap PIC ada di banyak tempat), pemilik (superuser), dan super admin kasir."""
     from master.models import Lokasi
     if not getattr(pengguna, "is_authenticated", False):
         return []
@@ -461,7 +475,8 @@ def lokasi_pic(pengguna):
     wid = worker_dari_user(pengguna)
     if wid and wid in pengaturan.super_kasir():
         return list(qs)
-    return list(qs.filter(pic=pengguna))
+    from master.akun.akses import hak_pengguna
+    return list(qs) if "pic" in hak_pengguna(pengguna) else []
 
 
 def buat_oleh_pic(pengguna, lokasi, *, jenis, ruang_id=None, baris=1, kolom=1, nama=""):
@@ -473,15 +488,18 @@ def buat_oleh_pic(pengguna, lokasi, *, jenis, ruang_id=None, baris=1, kolom=1, n
             raise Tolak("Hanya PIC lokasi ini yang bisa menambah rak di sini.")
         ruang = ruang_untuk(lokasi, ruang_id) if ruang_id else None
         nama = layanan.rapikan_teks(nama)[:100]
+        # Rak baru dipegang PIC yang membuatnya (21 Des 2026). Pemilik/super admin yang mencoba: ikut ruangan/lokasi.
+        from master.akun.akses import hak_pengguna
+        pic = pengguna if (not pengguna.is_superuser and "pic" in hak_pengguna(pengguna)) else None
         if jenis == "rak":
             kode = _kode_berikut(lokasi, "R")
             ubah_ukuran(pengguna, induk=kode, baris=baris, kolom=kolom, nama=nama or f"Rak {kode.split('-', 1)[1]}",
-                        tempat=lokasi)
+                        tempat=lokasi, pic=pic)
             Rak.objects.filter(induk=kode).update(ruang=ruang, dari_pic=True)
         elif jenis == "lantai":
             kode = _kode_berikut(lokasi, "L")
             Rak.objects.create(kode=kode, nama=nama or f"Lantai {kode.split('-', 1)[1]}", tempat=lokasi, ruang=ruang,
-                               jenis="lantai", dari_pic=True)
+                               jenis="lantai", dari_pic=True, pic=pic)
             layanan.catat(pengguna, aksi="tambah", objek="rak", kolom="rak", baru=f"Posisi lantai {kode} (PIC)")
         else:
             raise Tolak("Pilih rak atau posisi lantai.")

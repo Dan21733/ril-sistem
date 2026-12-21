@@ -20,10 +20,10 @@
 
 {% if tab == 'tim' %}
 {# Dua tabel ringkas (12 Nov 2026): satu lokasi satu PIC, satu karyawan satu baris. Ganti pilihan = langsung tersimpan. #}
-<p class="sub">Tim hanya mengatur siapa yang direkomendasikan duluan di Siapkan; tanggung jawab dan bonus tetap bersama. PIC per rak (kalau satu lokasi dipegang beberapa orang) diatur di menu Rak.</p>
+<p class="sub">Tim hanya mengatur siapa yang direkomendasikan duluan di Siapkan; tanggung jawab dan bonus tetap bersama. PIC per ruangan atau per rak (kalau satu lokasi dipegang beberapa orang) diatur di menu Rak: yang paling dekat yang dipakai (rak, lalu ruangan, lalu lokasi).</p>
 <h3 style="margin-top:6px">Lokasi dan PIC</h3>
 <div class="gulir"><table class="tabel-tim" style="max-width:860px">
-  <tr><th style="width:38%">Lokasi</th><th style="width:34%">PIC</th><th class="angka">Anak buah</th><th>PIC rak lain</th></tr>
+  <tr><th style="width:38%">Lokasi</th><th style="width:34%">PIC</th><th class="angka">Anak buah</th><th>PIC ruangan/rak lain</th></tr>
   {% for l in lokasi %}<tr>
     <td><b>{{ l.nama }}</b></td>
     <td><form method="post">{% csrf_token %}<input type="hidden" name="aksi" value="pic_lokasi"><input type="hidden" name="lokasi" value="{{ l.id }}">

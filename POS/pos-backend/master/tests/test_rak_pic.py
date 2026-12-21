@@ -3,7 +3,7 @@ from django.urls import reverse
 
 from master.layanan import rak as svc_rak
 from master.layanan.inti import Tolak
-from master.models import Lokasi, Rak, Ruang
+from master.models import HakAkun, Lokasi, Rak, Ruang
 from master.tests.dasar import Dasar
 
 
@@ -12,6 +12,11 @@ class RakPicTest(Dasar):
         self.kr = Lokasi.objects.create(kode="KR-1", nama="Gudang Keramik 1", pic=self.gudang)
         self.lain = Lokasi.objects.create(kode="KR-2", nama="Gudang Keramik 2")
         self.ruang = Ruang.objects.create(lokasi=self.kr, nama="Depan")
+        self._hak(self.gudang, ["gudang", "pic"])                 # PIC gudang (hak "pic")
+
+    def _hak(self, user, hak):
+        HakAkun.objects.update_or_create(user=user, defaults={"hak": hak})
+        user.__dict__.pop("_hak_master", None)
 
     def test_kode_otomatis_dan_hanya_pic(self):
         k1 = svc_rak.buat_oleh_pic(self.gudang, self.kr, jenis="rak", ruang_id=self.ruang.id, baris=3, kolom=2)
@@ -25,8 +30,9 @@ class RakPicTest(Dasar):
         l1 = svc_rak.buat_oleh_pic(self.gudang, self.kr, jenis="lantai", ruang_id=self.ruang.id, nama="dekat pintu")
         self.assertEqual(l1, "KR1-L1")
         self.assertEqual(Rak.objects.get(kode="KR1-L1").jenis, "lantai")
-        with self.assertRaises(Tolak):
-            svc_rak.buat_oleh_pic(self.gudang, self.lain, jenis="rak", baris=1, kolom=1)   # bukan PIC-nya
+        self.assertEqual(Rak.objects.get(kode="KR1-R1-3-2").pic, self.gudang)              # dipegang pembuatnya
+        # Semua PIC boleh di lokasi mana pun (21 Des 2026), walau bukan PIC lokasi itu.
+        self.assertEqual(svc_rak.buat_oleh_pic(self.gudang, self.lain, jenis="rak", baris=1, kolom=1), "KR2-R1")
         with self.assertRaises(Tolak):
             svc_rak.buat_oleh_pic(self.gudang, self.kr, jenis="rak", baris=0, kolom=1)
         Rak.objects.filter(induk="KR1-R1").delete()                                       # nomor kosong dipakai lagi
@@ -47,8 +53,9 @@ class RakPicTest(Dasar):
         self.assertFalse(Rak.objects.filter(induk="KR1-R1", dari_pic=True).exists())
 
     def test_bukan_pic_tidak_ada_menu(self):
-        self.kr.pic = None
-        self.kr.save()
+        self._hak(self.gudang, ["gudang"])
+        with self.assertRaises(Tolak):
+            svc_rak.buat_oleh_pic(self.gudang, self.kr, jenis="lantai")
         self.client.force_login(self.gudang)
         self.assertRedirects(self.client.get(reverse("gudang:rak")), reverse("gudang:beranda"), fetch_redirect_response=False)
 
@@ -69,3 +76,25 @@ class RakPicTest(Dasar):
         finally:
             pengaturan.simpan(super_kasir="")
             pengaturan.lupakan_cache()
+
+    def test_pic_ruangan_di_antara_rak_dan_lokasi(self):
+        """Yang paling dekat dipakai: PIC rak, lalu PIC ruangan, lalu PIC lokasi (21 Des 2026)."""
+        from django.contrib.auth import get_user_model
+        b = get_user_model().objects.create_user("sari", password="x", first_name="Sari")
+        self._hak(b, ["gudang", "pic"])
+        svc_rak.buat(self.admin, induk="DP", nama="Rak DP", baris=2, kolom=1, tempat=self.kr)
+        Rak.objects.filter(induk="DP").update(ruang=self.ruang)
+        rak = lambda: Rak.objects.select_related("ruang", "tempat").get(kode="DP-1")
+        self.assertEqual(rak().pic_efektif_id, self.gudang.pk)                           # ikut lokasi
+        self.client.force_login(self.admin)
+        self.client.post(reverse("master:rak") + f"?lokasi={self.kr.id}",
+                         {"aksi": "ruang_ubah", "id": self.ruang.id, "nama": "Depan", "pic": b.id})
+        self.assertEqual(rak().pic_efektif_id, b.pk)                                     # ikut ruangan
+        isi = self.client.get(reverse("master:rak") + f"?lokasi={self.kr.id}&buka=DP").content.decode()
+        self.assertIn("ikut ruangan (Sari)", isi)
+        Rak.objects.filter(induk="DP").update(pic=self.gudang)
+        self.assertEqual(rak().pic_efektif_id, self.gudang.pk)                           # rak sendiri menang
+        self.client.post(reverse("master:rak") + f"?lokasi={self.kr.id}",
+                         {"aksi": "ruang_ubah", "id": self.ruang.id, "nama": "Depan", "pic": ""})
+        self.ruang.refresh_from_db()
+        self.assertIsNone(self.ruang.pic)

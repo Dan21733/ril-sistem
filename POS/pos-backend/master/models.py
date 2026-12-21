@@ -131,6 +131,8 @@ class Ruang(models.Model):
     w = models.PositiveSmallIntegerField(null=True, blank=True)
     h = models.PositiveSmallIntegerField(null=True, blank=True)
     denah = models.JSONField(default=dict, blank=True)
+    # PIC ruangan (21 Des 2026): kosong = ikut PIC lokasi. Rak di ruangan ini ikut PIC ini kalau raknya tidak diisi.
+    pic = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="pic_ruang")
 
     class Meta:
         db_table = "master_ruang"
@@ -195,8 +197,11 @@ class Rak(models.Model):
 
     @property
     def pic_efektif_id(self):
+        """Yang paling dekat dipakai (21 Des 2026): PIC rak, lalu PIC ruangan, lalu PIC lokasi."""
         if self.pic_id:
             return self.pic_id
+        if self.ruang_id and self.ruang is not None and self.ruang.pic_id:
+            return self.ruang.pic_id
         return self.tempat.pic_id if self.tempat_id and self.tempat else None
 
 
