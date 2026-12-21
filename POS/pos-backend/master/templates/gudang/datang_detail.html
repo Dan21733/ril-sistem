@@ -12,13 +12,13 @@
     <input class="angka wajib" type="text" name="terima_{{ b.id }}" value="{{ b.isi }}" inputmode="{% if b|berkoma %}decimal{% else %}numeric{% endif %}" placeholder="jumlah" autocomplete="off">
     {% if not b.di_luar_pesanan %}<button class="tombol kecil" type="button" data-tidak-datang>Tidak datang</button>{% endif %}
     {% if b.di_luar_pesanan and not ulang %}<button class="tombol kecil bahaya" type="submit" form="hapus-{{ b.id }}">Hapus</button>{% endif %}
-    {% if pilihan_lokasi and not ulang %}<select name="lokasi_{{ b.id }}" class="pilih-lokasi" style="flex:0 1 230px;min-width:170px" aria-label="Ditaruh di">{% for l in pilihan_lokasi %}<option value="{{ l.id }}" {% if b.usul == l.id|stringformat:"s" %}selected{% endif %}>{{ l.nama }}</option>{% endfor %}</select>{% endif %}</div>
+    {% if pilihan_lokasi and not ulang %}<select name="lokasi_{{ b.id }}" class="pilih-lokasi" style="flex:0 1 230px;min-width:170px" aria-label="Ditaruh di">{% for g in pilihan_lokasi|per_kelompok %}<optgroup label="{{ g.0 }}">{% for l in g.1 %}<option value="{{ l.id }}" {% if b.usul == l.id|stringformat:"s" %}selected{% endif %}>{{ l.nama }}</option>{% endfor %}</optgroup>{% endfor %}</select>{% endif %}</div>
   {% endfor %}
 </div>
 {% if ulang %}
 <div style="margin-top:10px"><label>Catatan untuk pemilik (wajib)</label><input type="text" name="catatan_terima" value="{{ kirim.catatan_terima }}" placeholder="mis. 2 sak sobek, memang kurang 5"></div>
 {% else %}
-{% if pilihan_lokasi %}<div class="alat" style="margin-top:10px"><select id="lokasi-semua" aria-label="Semua ditaruh di"><option value="">Semua ditaruh di…</option>{% for l in pilihan_lokasi %}<option value="{{ l.id }}">{{ l.nama }}</option>{% endfor %}</select></div>{% endif %}
+{% if pilihan_lokasi %}<div class="alat" style="margin-top:10px"><select id="lokasi-semua" aria-label="Semua ditaruh di"><option value="">Semua ditaruh di…</option>{% for g in pilihan_lokasi|per_kelompok %}<optgroup label="{{ g.0 }}">{% for l in g.1 %}<option value="{{ l.id }}">{{ l.nama }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>{% endif %}
 <div class="dua" style="margin-top:10px">
   <div><label>Tanggal datang</label><input type="date" name="tanggal_terima" value="{% if kirim.tanggal_terima %}{{ kirim.tanggal_terima }}{% else %}{{ hari_ini|date:'Y-m-d' }}{% endif %}"></div>
   <div><label>Nomor surat jalan (kalau ada)</label><input type="text" name="surat_jalan" value="{{ kirim.surat_jalan }}"></div>

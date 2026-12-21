@@ -13,8 +13,8 @@
     {% else %}<div><label>Hasil</label><input class="isi" type="text" disabled></div>{% endif %}
   </div>
   {% if pilihan_lokasi|length > 1 %}<div class="dua" style="margin-top:8px">
-    <div><label>Dus diambil dari</label><select name="lokasi_dari">{% for l in pilihan_lokasi %}<option value="{{ l.id }}" {% if k.usul_dari == l.id %}selected{% endif %}>{{ l.nama }}</option>{% endfor %}</select></div>
-    <div><label>Isinya ditaruh di</label><select name="lokasi_ke">{% for l in pilihan_lokasi %}<option value="{{ l.id }}" {% if k.usul_ke == l.id or not k.usul_ke and l.jenis == 'toko' %}selected{% endif %}>{{ l.nama }}</option>{% endfor %}</select></div>
+    <div><label>Dus diambil dari</label><select name="lokasi_dari">{% for g in pilihan_lokasi|per_kelompok %}<optgroup label="{{ g.0 }}">{% for l in g.1 %}<option value="{{ l.id }}" {% if k.usul_dari == l.id %}selected{% endif %}>{{ l.nama }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
+    <div><label>Isinya ditaruh di</label><select name="lokasi_ke">{% for g in pilihan_lokasi|per_kelompok %}<optgroup label="{{ g.0 }}">{% for l in g.1 %}<option value="{{ l.id }}" {% if k.usul_ke == l.id or not k.usul_ke and l.jenis == 'toko' %}selected{% endif %}>{{ l.nama }}</option>{% endfor %}</optgroup>{% endfor %}</select></div>
   </div>{% endif %}
   <div class="alat" style="margin:10px 0 0"><input type="text" name="catatan" placeholder="Catatan (boleh kosong)" aria-label="Catatan"><button class="tombol utama" type="submit">Catat buka dus</button></div>
 </form>

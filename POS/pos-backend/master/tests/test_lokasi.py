@@ -690,13 +690,17 @@ class HitungPosisiTest(Dasar):
         from master.layanan import opname
         t = self._tugas()
         self.assertTrue(t.saring["posisi"])
+        # Rak baru tidak bisa diketik di hitung biasa (21 Des 2026): hanya lewat menu Rak saat stock opname.
+        d0 = self._kirim(t, [{"kunci": "0", "varian": self.kecil.id, "rak": "GA-77", "jumlah": "1"}])
+        self.assertIn("hanya bisa ditambah saat stock opname", d0["gagal"][0]["pesan"])
+        Rak.objects.create(kode="GA-9", nama="GA-9", tempat=self.ga)
         d = self._kirim(t, [{"kunci": "1", "varian": self.kecil.id, "rak": "GA-1", "jumlah": "3"},
                             {"kunci": "2", "varian": self.kecil.id, "rak": "ga-9", "jumlah": "5"}])
         self.assertEqual(d["gagal"], [])
         b = t.opname.baris.get()
         self.assertEqual((b.hitung, b.stok_saat_hitung), (8, 7))
         self.assertEqual(sorted((r.kode, r.jumlah, r.rak_id) for r in b.per_rak.all()),
-                         [("GA-1", 3, "GA-1"), ("GA-9", 5, None)])
+                         [("GA-1", 3, "GA-1"), ("GA-9", 5, "GA-9")])
         # Koreksi: ketik ulang menimpa, hapus mengurangi.
         self._kirim(t, [{"kunci": "3", "varian": self.kecil.id, "rak": "GA-1", "jumlah": "4"}])
         self._kirim(t, [{"kunci": "4", "varian": self.kecil.id, "rak": "GA-9", "hapus": True}])
@@ -1185,10 +1189,11 @@ class HitungPosisiTest(Dasar):
         d = self._kirim(self._tugas(), [{"kunci": "1", "varian": self.kecil.id, "rak": "TK-01", "jumlah": "3"}])
         self.assertIn("lokasi lain", d["gagal"][0]["pesan"])
 
-    def test_acc_memindah_rak_dan_membuat_rak_baru(self):
+    def test_acc_memindah_rak(self):
         from master.layanan import opname
         from master.layanan.lokasi import rincian
         from master.models import VarianRak
+        Rak.objects.create(kode="GA-9", nama="GA-9", tempat=self.ga)
         VarianRak.objects.create(varian=self.kecil, rak_id="GA-2")          # rak tambahan lama, tidak ditemukan lagi
         VarianRak.objects.create(varian=self.kecil, rak_id="TK-01")         # di lokasi lain: tidak disentuh
         t = self._tugas()
@@ -1202,7 +1207,6 @@ class HitungPosisiTest(Dasar):
         opname.acc(self.admin, op, [b.id for b in op.baris.all()], hak=SEMUA_HAK)
         self.kecil.refresh_from_db()
         self.assertEqual(rincian(self.kecil)[self.ga.id], 7)                 # 6 + 1 = 7, tidak ada selisih
-        self.assertEqual(Rak.objects.get(kode="GA-9").tempat, self.ga)       # rak baru dibuat di lokasi tugas
         self.assertEqual(self.kecil.rak_id, "GA-9")                          # GA-1 kosong -> pindah
         self.assertEqual(set(VarianRak.objects.filter(varian=self.kecil).values_list("rak_id", flat=True)), {"TK-01"})
 
@@ -1221,12 +1225,11 @@ class HitungPosisiTest(Dasar):
     def test_tanpa_posisi_rak_hanya_dicatat(self):
         from master.layanan import opname
         t = self._tugas(posisi=False)
-        self._kirim(t, [{"kunci": "1", "varian": self.kecil.id, "rak": "GA-9", "jumlah": "7"}])
+        self._kirim(t, [{"kunci": "1", "varian": self.kecil.id, "rak": "GA-2", "jumlah": "7"}])
         op = opname.kirim_tugas(self.gudang, t, dihitung_oleh="Andi")
         opname.acc(self.admin, op, [b.id for b in op.baris.all()], hak=SEMUA_HAK)
         self.kecil.refresh_from_db()
         self.assertEqual(self.kecil.rak_id, "GA-1")
-        self.assertFalse(Rak.objects.filter(kode="GA-9").exists())
 
     def test_cek_ulang_mengembalikan_tugas_dengan_angkanya(self):
         from master.layanan import opname

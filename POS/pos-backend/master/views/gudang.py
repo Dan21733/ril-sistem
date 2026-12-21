@@ -242,7 +242,10 @@ def tiket_hitung(request, tiket_id):
         "daftar_rak": daftar_rak,
         "rak_tugas": rak_tugas,
         "selesai": svc_sesi.peta_selesai(t),
-        "boleh_rak_baru": not t.sesi_id,
+        # Rak baru (21 Des 2026): tidak lagi diketik di hitung biasa; saat stock opname lewat menu Rak (dibuat langsung).
+        "boleh_rak_baru": False,
+        "boleh_tambah_rak": bool(t.sesi_id and lokasi is not None and t.bisa_diisi
+                                 and lokasi.pk in {l.pk for l in svc_rak.lokasi_pic(request.user)}),
         "pindah_rak": not t.sesi_id and opname.perbarui_posisi(t),
     })
 
@@ -712,9 +715,12 @@ def rak(request):
     from master.models import Lokasi, Ruang
     saya = svc_rak.lokasi_pic(request.user)
     if not saya:
-        messages.info(request, "Menu Rak hanya untuk PIC gudang. Minta pemilik mencentang PIC gudang di hak aksesmu.")
+        messages.info(request, "Rak baru hanya bisa ditambah saat stock opname, dari tugas hitung opname-mu.")
         return redirect("gudang:beranda")
     lokasi = next((l for l in saya if str(l.pk) == (request.POST.get("lokasi") or request.GET.get("lokasi"))), saya[0])
+    kembali = request.POST.get("kembali") or request.GET.get("kembali") or ""
+    kembali = kembali if kembali.startswith("/gudang/") and "//" not in kembali else ""      # hanya alamat aplikasi gudang
+    lanjut = f"&kembali={kembali}" if kembali else ""
     if request.method == "POST":
         angka = lambda n: int(request.POST.get(n)) if str(request.POST.get(n) or "").isdigit() else 0
         jenis = request.POST.get("jenis")
@@ -723,10 +729,10 @@ def rak(request):
                                          baris=angka("baris"), kolom=angka("kolom") or 1, nama=request.POST.get("nama"))
         except Tolak as tolak:
             messages.error(request, str(tolak))
-            return redirect(f"{request.path}?lokasi={lokasi.pk}")
+            return redirect(f"{request.path}?lokasi={lokasi.pk}{lanjut}")
         pendek = kode.split("-", 1)[1]
         messages.success(request, f"{'Rak' if jenis == 'rak' else 'Posisi lantai'} {pendek} dibuat. Tempel stiker {pendek} di tempatnya.")
-        return redirect(f"{request.path}?lokasi={lokasi.pk}&baru={kode}")
+        return redirect(f"{request.path}?lokasi={lokasi.pk}&baru={kode}{lanjut}")
     daftar_ruang = list(Ruang.objects.filter(lokasi=lokasi))
     entri, sudah = [], {}
     from django.contrib.auth import get_user_model
@@ -747,4 +753,5 @@ def rak(request):
     if tanpa:
         bagian.append({"ruang": None, "entri": tanpa})
     return render(request, "gudang/rak.html", {"menu": "rak", "lokasi": lokasi, "lokasi_saya": saya, "bagian": bagian,
-                                               "daftar_ruang": daftar_ruang, "baru": request.GET.get("baru", "")})
+                                               "daftar_ruang": daftar_ruang, "baru": request.GET.get("baru", ""),
+                                               "kembali": kembali})

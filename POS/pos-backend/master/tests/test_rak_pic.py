@@ -1,5 +1,11 @@
 """PIC membuat rak / posisi lantai dari tablet gudang (21 Des 2026)."""
+from datetime import timedelta
+
 from django.urls import reverse
+from django.utils import timezone
+
+from master.akun.akses import SEMUA_HAK
+from master.layanan import sesi_opname, tiket
 
 from master.layanan import rak as svc_rak
 from master.layanan.inti import Tolak
@@ -12,7 +18,11 @@ class RakPicTest(Dasar):
         self.kr = Lokasi.objects.create(kode="KR-1", nama="Gudang Keramik 1", pic=self.gudang)
         self.lain = Lokasi.objects.create(kode="KR-2", nama="Gudang Keramik 2")
         self.ruang = Ruang.objects.create(lokasi=self.kr, nama="Depan")
-        self._hak(self.gudang, ["gudang", "pic"])                 # PIC gudang (hak "pic")
+        self._hak(self.gudang, ["gudang", "gudang_hitung", "pic"])   # PIC gudang (hak "pic")
+        # Rak baru hanya saat stock opname (21 Des 2026): tugas hitung sesi di Gudang Keramik 1.
+        self.sesi = sesi_opname.buka(self.admin, "Uji coba", hak=SEMUA_HAK)
+        self.tugas = tiket.buka(self.admin, untuk=self.gudang, tujuan="hitung", jenis="hitung", hak=SEMUA_HAK,
+                                batas=timezone.now() + timedelta(hours=2), lokasi=self.kr.id, sesi=self.sesi)
 
     def _hak(self, user, hak):
         HakAkun.objects.update_or_create(user=user, defaults={"hak": hak})
@@ -31,8 +41,8 @@ class RakPicTest(Dasar):
         self.assertEqual(l1, "KR1-L1")
         self.assertEqual(Rak.objects.get(kode="KR1-L1").jenis, "lantai")
         self.assertEqual(Rak.objects.get(kode="KR1-R1-3-2").pic, self.gudang)              # dipegang pembuatnya
-        # Semua PIC boleh di lokasi mana pun (21 Des 2026), walau bukan PIC lokasi itu.
-        self.assertEqual(svc_rak.buat_oleh_pic(self.gudang, self.lain, jenis="rak", baris=1, kolom=1), "KR2-R1")
+        with self.assertRaises(Tolak):                                                    # bukan lokasi tugas opname-nya
+            svc_rak.buat_oleh_pic(self.gudang, self.lain, jenis="rak", baris=1, kolom=1)
         with self.assertRaises(Tolak):
             svc_rak.buat_oleh_pic(self.gudang, self.kr, jenis="rak", baris=0, kolom=1)
         Rak.objects.filter(induk="KR1-R1").delete()                                       # nomor kosong dipakai lagi
@@ -46,14 +56,20 @@ class RakPicTest(Dasar):
                                                     "baris": "2", "kolom": "3"}, follow=True)
         self.assertContains(r, "Rak R1 dibuat")
         self.assertContains(r, "R1-2-3 (atas kanan)")
+        # Dari halaman hitung opname: tombol + Rak ke lokasi tugas, lalu kembali ke hitung.
+        hitung = self.client.get(reverse("gudang:tiket_hitung", args=[self.tugas.id]))
+        self.assertContains(hitung, f"?lokasi={self.kr.id}&amp;kembali=")
+        self.assertContains(self.client.get(reverse("gudang:rak") + f"?lokasi={self.kr.id}&kembali=/gudang/tiket/{self.tugas.id}/hitung/"),
+                            "Kembali ke hitung")
+        self.assertContains(self.client.get(reverse("gudang:ajukan")), '<optgroup label="')   # lokasi berkelompok
         self.client.force_login(self.admin)
         isi = self.client.get(reverse("master:rak") + f"?lokasi={self.kr.id}").content.decode()
         self.assertIn("baru dari PIC", isi)
         self.client.post(reverse("master:rak") + f"?lokasi={self.kr.id}", {"aksi": "sudah_cek", "kode": "KR1-R1"})
         self.assertFalse(Rak.objects.filter(induk="KR1-R1", dari_pic=True).exists())
 
-    def test_bukan_pic_tidak_ada_menu(self):
-        self._hak(self.gudang, ["gudang"])
+    def test_tanpa_stock_opname_tidak_bisa_tambah_rak(self):
+        sesi_opname.batal(self.admin, self.sesi, hak=SEMUA_HAK)                          # di luar opname
         with self.assertRaises(Tolak):
             svc_rak.buat_oleh_pic(self.gudang, self.kr, jenis="lantai")
         self.client.force_login(self.gudang)

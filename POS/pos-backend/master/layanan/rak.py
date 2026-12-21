@@ -462,8 +462,9 @@ def _kode_berikut(lokasi, huruf):
 
 
 def lokasi_pic(pengguna):
-    """Lokasi tempat akun ini boleh menambah rak dari tablet (21 Des 2026): semua lokasi aktif untuk PIC gudang
-    (hak "pic"; barang tiap PIC ada di banyak tempat), pemilik (superuser), dan super admin kasir."""
+    """Lokasi tempat akun ini boleh menambah rak dari tablet (21 Des 2026).
+    Karyawan: hanya saat stock opname, di lokasi tugas hitung sesi yang sedang ia kerjakan (bukan hitung biasa),
+    supaya rak tidak ditambah seenaknya. Pemilik (superuser) dan super admin kasir: semua lokasi aktif."""
     from master.models import Lokasi
     if not getattr(pengguna, "is_authenticated", False):
         return []
@@ -475,8 +476,16 @@ def lokasi_pic(pengguna):
     wid = worker_dari_user(pengguna)
     if wid and wid in pengaturan.super_kasir():
         return list(qs)
-    from master.akun.akses import hak_pengguna
-    return list(qs) if "pic" in hak_pengguna(pengguna) else []
+    from master.layanan.sesi_opname import sesi_buka
+    from master.models import Tiket
+    sesi = sesi_buka()
+    if sesi is None:
+        return []
+    ids = set()
+    for t in Tiket.objects.filter(sesi=sesi, untuk=pengguna, jenis="hitung", status="terbuka"):
+        if t.bisa_diisi:
+            ids.add((t.saring or {}).get("lokasi"))
+    return [l for l in qs if l.pk in ids]
 
 
 def buat_oleh_pic(pengguna, lokasi, *, jenis, ruang_id=None, baris=1, kolom=1, nama=""):

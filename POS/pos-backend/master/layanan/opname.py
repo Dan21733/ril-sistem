@@ -149,7 +149,8 @@ def simpan_entri(pengguna, t, entri):
                 if kode and rak is None:
                     if Rak.objects.filter(pk=kode).exists():
                         raise Tolak(f"Rak {kode} ada di lokasi lain, bukan di {lokasi.nama if lokasi else 'Toko'}.")
-                    rak_baru = kode
+                    # Rak baru hanya lewat menu Rak saat stock opname (21 Des 2026), tidak dari hitung biasa.
+                    raise Tolak(f"Rak {kode} belum ada. Rak baru hanya bisa ditambah saat stock opname.")
                 b = OpnameBaris.objects.filter(opname=op, varian=v).first()
                 if b is not None and not b.per_rak.exists():
                     # Hitungan lama (sebelum ada rincian rak): jadikan baris "tanpa rak".

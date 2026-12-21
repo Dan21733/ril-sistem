@@ -173,3 +173,11 @@ def rp_koma(nilai):
     bulat, _, koma = f"{d:f}".partition(".")
     koma = koma.rstrip("0")
     return ribuan(int(bulat)) + ("," + koma if koma else "")
+
+
+@register.filter
+def per_kelompok(daftar):
+    """Lokasi dikelompokkan seperti halaman Gudang & lokasi (21 Des 2026): [(judul, [lokasi])] untuk <optgroup>."""
+    from master.layanan.lokasi import kelompok_lokasi
+    grup = kelompok_lokasi([{"lokasi": l, "unit": 0} for l in daftar or []])
+    return [(g["nama"] or "Tanpa kelompok", [d["lokasi"] for d in g["baris"]]) for g in grup]
