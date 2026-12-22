@@ -455,10 +455,62 @@ def _kode_berikut(lokasi, huruf):
     pendek = {pendek_dasar(r).upper() for r in Rak.objects.filter(tempat=lokasi)}
     dipakai = set(Rak.objects.filter(kode__startswith=f"{p}-").values_list("kode", flat=True)) | set(
         Rak.objects.filter(induk__startswith=f"{p}-").values_list("induk", flat=True))
+    # Kode yang dicadangkan untuk tablet (buat rak tanpa sinyal, 22 Des 2026) juga dianggap terpakai.
+    from master.models import KodeRakCadangan
+    dipakai |= set(KodeRakCadangan.objects.filter(kode__startswith=f"{p}-").values_list("kode", flat=True))
     n = 1
     while f"{huruf}{n}" in pendek or f"{p}-{huruf}{n}" in dipakai:
         n += 1
     return f"{p}-{huruf}{n}"
+
+
+def _kode_terpakai(lokasi, kode):
+    """Kode dasar sudah dipakai rak/area (kode, induk, atau kode kotaknya) atau sama dengan kode pendek rak lain di
+    lokasi itu."""
+    from django.db.models import Q
+    if Rak.objects.filter(Q(kode=kode) | Q(induk=kode) | Q(kode__startswith=f"{kode}-")).exists():
+        return True
+    return kode.split("-", 1)[-1].upper() in {pendek_dasar(r).upper() for r in Rak.objects.filter(tempat=lokasi)}
+
+
+# ---------------------------------------------------------------------------
+# Buat rak tanpa sinyal (22 Des 2026): tiap karyawan yang boleh menambah rak di satu lokasi selama sesi opname
+# memegang beberapa kode cadangan. Tablet memakai kode itu saat membuat rak tanpa sinyal, jadi kode di stiker
+# sudah final dan dua tablet tidak pernah membuat kode yang sama. Nomor yang dicadangkan bisa membuat nomor rak
+# tampak loncat selama sesi; setelah dilepas, nomor itu dipakai lagi oleh penomoran otomatis (nomor bebas terkecil).
+# ---------------------------------------------------------------------------
+
+JUMLAH_CADANGAN = {"R": 3, "L": 2}
+
+
+def cadangkan(pengguna, lokasi, sesi):
+    """Pastikan akun ini memegang kode cadangan di lokasi itu untuk sesi ini. Mengembalikan {"R": [...], "L": [...]}
+    (urut nomor). Sisa cadangan dari sesi lain (sudah ditutup) dilepas."""
+    from master.models import KodeRakCadangan, Lokasi
+    with transaction.atomic():
+        lokasi = Lokasi.objects.select_for_update().get(pk=lokasi.pk)      # dua tablet bersamaan: kode tidak kembar
+        punya = KodeRakCadangan.objects.filter(untuk=pengguna, lokasi=lokasi)
+        punya.exclude(sesi=sesi).delete()
+        ada = list(punya.filter(sesi=sesi, dipakai__isnull=True))
+        for huruf, n in JUMLAH_CADANGAN.items():
+            for _ in range(n - sum(1 for c in ada if c.huruf == huruf)):
+                ada.append(KodeRakCadangan.objects.create(lokasi=lokasi, untuk=pengguna, sesi=sesi, huruf=huruf,
+                                                          kode=_kode_berikut(lokasi, huruf)))
+    nomor = lambda c: int(re.sub(r"\D", "", c.kode.rsplit("-", 1)[-1]) or 0)
+    return {h: [c.kode for c in sorted((c for c in ada if c.huruf == h), key=nomor)] for h in JUMLAH_CADANGAN}
+
+
+def lepas_cadangan(*, sesi=None, pengguna=None, lokasi_id=None):
+    """Lepas kode cadangan (sesi ditutup / karyawan tidak punya tugas terbuka lagi di lokasi itu)."""
+    from master.models import KodeRakCadangan
+    qs = KodeRakCadangan.objects.all()
+    if sesi is not None:
+        qs = qs.filter(sesi=sesi)
+    if pengguna is not None:
+        qs = qs.filter(untuk=pengguna)
+    if lokasi_id is not None:
+        qs = qs.filter(lokasi_id=lokasi_id)
+    return qs.delete()[0]
 
 
 def lokasi_pic(pengguna):
@@ -488,28 +540,58 @@ def lokasi_pic(pengguna):
     return [l for l in qs if l.pk in ids]
 
 
-def buat_oleh_pic(pengguna, lokasi, *, jenis, ruang_id=None, baris=1, kolom=1, nama=""):
-    """jenis "rak" (baris x kolom kotak) atau "lantai" (satu posisi). Hanya PIC lokasi itu. Mengembalikan kode."""
-    from master.models import Lokasi
+def buat_oleh_pic(pengguna, lokasi, *, jenis, ruang_id=None, baris=1, kolom=1, nama="", kode=None):
+    """jenis "rak" (baris x kolom kotak) atau "lantai" (satu posisi). Hanya PIC lokasi itu. Mengembalikan kode.
+
+    kode = kode cadangan yang dipakai tablet (rak dibuat tanpa sinyal, 22 Des 2026). Dipakai kalau dicadangkan
+    untuk akun ini atau masih bebas; kiriman ulang untuk kode yang sudah dibuat akun ini dijawab kode itu juga
+    (tidak dobel). Kalau kode itu ternyata sudah dipakai rak lain / dicadangkan akun lain, rak dibuat dengan kode
+    berikutnya; pemanggil membandingkan hasilnya supaya tablet memindahkan hitungan dan karyawan mengganti stiker."""
+    from django.utils import timezone
+
+    from master.models import KodeRakCadangan, Lokasi
     with transaction.atomic():
         lokasi = Lokasi.objects.select_for_update().get(pk=lokasi.pk)      # dua PIC menekan bersamaan: nomor tidak kembar
         if not lokasi.aktif or lokasi.pk not in {l.pk for l in lokasi_pic(pengguna)}:
             raise Tolak("Hanya PIC lokasi ini yang bisa menambah rak di sini.")
+        if jenis not in ("rak", "lantai"):
+            raise Tolak("Pilih rak atau posisi lantai.")
+        huruf = "R" if jenis == "rak" else "L"
+        cadangan, bentrok = None, False
+        kode = re.sub(r"\s+", "", str(kode or "")).upper() or None
+        if kode:
+            cadangan = KodeRakCadangan.objects.filter(kode=kode).first()
+            if cadangan is not None and cadangan.untuk_id == pengguna.pk and cadangan.dipakai is not None:
+                return kode                      # sudah dibuat; jawaban pertama tidak sampai ke tablet
+            if cadangan is not None and cadangan.untuk_id != pengguna.pk:
+                cadangan, kode, bentrok = None, None, True      # cadangan akun lain: jangan dipakai
+            elif (not re.fullmatch(rf"{re.escape(awalan_lokasi(lokasi))}-{huruf}\d+", kode)
+                  or _kode_terpakai(lokasi, kode)):
+                if cadangan is not None:
+                    cadangan.delete()
+                cadangan, kode, bentrok = None, None, True
+        if not kode and not bentrok:
+            # Tanpa kode (tablet lama / cadangan di tablet habis): pakai cadangan akun ini dulu supaya nomor tidak loncat.
+            for c in sorted(KodeRakCadangan.objects.filter(untuk=pengguna, lokasi=lokasi, huruf=huruf, dipakai__isnull=True),
+                            key=lambda c: int(re.sub(r"\D", "", c.kode.rsplit("-", 1)[-1]) or 0)):
+                if not _kode_terpakai(lokasi, c.kode):
+                    cadangan, kode = c, c.kode
+                    break
         ruang = ruang_untuk(lokasi, ruang_id) if ruang_id else None
         nama = layanan.rapikan_teks(nama)[:100]
         # Rak baru dipegang PIC yang membuatnya (21 Des 2026). Pemilik/super admin yang mencoba: ikut ruangan/lokasi.
         from master.akun.akses import hak_pengguna
         pic = pengguna if (not pengguna.is_superuser and "pic" in hak_pengguna(pengguna)) else None
+        kode = kode or _kode_berikut(lokasi, huruf)
         if jenis == "rak":
-            kode = _kode_berikut(lokasi, "R")
             ubah_ukuran(pengguna, induk=kode, baris=baris, kolom=kolom, nama=nama or f"Rak {kode.split('-', 1)[1]}",
                         tempat=lokasi, pic=pic)
             Rak.objects.filter(induk=kode).update(ruang=ruang, dari_pic=True)
-        elif jenis == "lantai":
-            kode = _kode_berikut(lokasi, "L")
+        else:
             Rak.objects.create(kode=kode, nama=nama or f"Lantai {kode.split('-', 1)[1]}", tempat=lokasi, ruang=ruang,
                                jenis="lantai", dari_pic=True, pic=pic)
             layanan.catat(pengguna, aksi="tambah", objek="rak", kolom="rak", baru=f"Posisi lantai {kode} (PIC)")
-        else:
-            raise Tolak("Pilih rak atau posisi lantai.")
+        if cadangan is not None:
+            cadangan.dipakai = timezone.now()
+            cadangan.save(update_fields=["dipakai"])
     return kode

@@ -313,9 +313,12 @@ def opname_data(request):
         return JsonResponse(dasar)
     tugas = _tugas_hitung(request.user)
     pic = {l.pk for l in svc_rak.lokasi_pic(request.user)} if any(t.sesi_id for t in tugas) else set()
-    daftar = []
+    daftar, cadangan = [], {}
     for t in tugas:
         lokasi = opname.lokasi_tugas(t)
+        if t.sesi_id and lokasi is not None and lokasi.pk in pic and str(lokasi.pk) not in cadangan:
+            # Kode rak cadangan untuk tablet ini: buat rak tanpa sinyal dengan kode final (22 Des 2026).
+            cadangan[str(lokasi.pk)] = svc_rak.cadangkan(request.user, lokasi, t.sesi)
         rak, rak_tugas = _rak_tablet(t, lokasi)
         s = t.saring or {}
         lingkup = (list(opname.lingkup_tugas(t).values_list("pk", flat=True))
@@ -336,14 +339,14 @@ def opname_data(request):
     barang = svc_sesi.barang_umum() if tugas else []
     versi = hashlib.sha1(json.dumps(barang, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()[:16]
     return JsonResponse({**dasar, "versi": versi, "barang": None if request.GET.get("versi") == versi else barang,
-                         "tugas": daftar, "denah": data_pemilih(), "ganti": svc_rak.peta_ganti(),
+                         "tugas": daftar, "denah": data_pemilih(), "ganti": svc_rak.peta_ganti(), "cadangan": cadangan,
                          "waktu": timezone.now().isoformat()})
 
 
 def _ruang_lokasi(lokasi):
     """Ruangan di lokasi, untuk pilihan "+ Rak" di dalam tugas."""
     from master.models import Ruang
-    return [{"id": r.pk, "nama": r.nama} for r in Ruang.objects.filter(lokasi=lokasi)]
+    return [{"id": r.pk, "nama": r.nama, "urut": r.urutan} for r in Ruang.objects.filter(lokasi=lokasi)]
 
 
 @perlu("gudang_hitung")
@@ -376,13 +379,20 @@ def opname_rak(request):
     if not t.bisa_diisi:
         return JsonResponse({"pesan": "Tugas ini sudah tidak bisa diisi."}, status=409)
     angka = lambda n: int(isi.get(n)) if str(isi.get(n) or "").isdigit() else 0
+    # kode = kode cadangan yang sudah dipakai tablet (rak dibuat tanpa sinyal, 22 Des 2026).
+    minta = str(isi.get("kode") or "").strip().upper() or None
     try:
         kode = svc_rak.buat_oleh_pic(request.user, lokasi, jenis=isi.get("jenis"), ruang_id=isi.get("ruang") or None,
-                                     baris=angka("baris"), kolom=angka("kolom") or 1, nama=str(isi.get("nama") or ""))
+                                     baris=angka("baris"), kolom=angka("kolom") or 1, nama=str(isi.get("nama") or ""),
+                                     kode=minta)
     except Tolak as tolak:
         return JsonResponse({"pesan": str(tolak)}, status=409)
     rak, _ = _rak_tablet(t, lokasi)
-    return JsonResponse({"kode": kode, "pendek": kode.split("-", 1)[1], "rak": rak, "denah": data_pemilih()})
+    jawab = {"kode": kode, "pendek": kode.split("-", 1)[1], "rak": rak, "denah": data_pemilih(),
+             "cadangan": {str(lokasi.pk): svc_rak.cadangkan(request.user, lokasi, t.sesi)}}
+    if minta and minta != kode:
+        jawab["ganti_dari"] = minta      # kode tablet sudah dipakai rak lain: hitungan pindah, stiker diganti
+    return JsonResponse(jawab)
 
 
 @perlu("gudang_hitung")
@@ -476,6 +486,12 @@ def opname_serahkan(request):
     if masalah:
         teks = "; ".join(f"{svc_tiket.nama_tempat(t)}: {p[:1].lower() + p[1:]}" for t, p in masalah)
         return JsonResponse({"pesan": f"Belum ada yang terkirim. {teks}", "tempat": [t.pk for t, _ in masalah]}, status=409)
+    # Kode rak cadangan di lokasi yang sudah tidak punya tugas terbuka untuk akun ini dilepas (22 Des 2026).
+    from master.layanan import rak as svc_rak
+    masih = {(x.saring or {}).get("lokasi") for x in Tiket.objects.filter(
+        untuk=request.user, jenis="hitung", status="terbuka").exclude(sesi=None)}
+    for lid in {(x.saring or {}).get("lokasi") for x, _ in hasil} - masih - {None}:
+        svc_rak.lepas_cadangan(pengguna=request.user, lokasi_id=lid)
     t = anggota[0]
     nomor, satuan, total = svc_tiket.kunci_grup(t), ("hitungan" if t.sesi_id else "barang"), sum(n for _, n in hasil)
     pesan = (f"Tugas #{nomor} dikirim: {len(hasil)} tempat, {total} {satuan}." if len(hasil) > 1

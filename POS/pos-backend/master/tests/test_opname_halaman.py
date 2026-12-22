@@ -139,7 +139,7 @@ class OpnameHalamanTest(Dasar):
                            batas=timezone.now() + timedelta(hours=2), lokasi=self.ga.id, varian=[self.kecil.id])
         data = self.client.get(reverse("gudang:opname_data")).json()
         d = {t["id"]: t for t in data["tugas"]}
-        self.assertEqual((d[a.id]["boleh_tambah_rak"], d[a.id]["ruang"]), (True, [{"id": ruang.id, "nama": "Depan"}]))
+        self.assertEqual((d[a.id]["boleh_tambah_rak"], d[a.id]["ruang"]), (True, [{"id": ruang.id, "nama": "Depan", "urut": 0}]))
         # Ruangan yang belum punya rak tetap ada di data denah (22 Des 2026): pemilih rak menggambarnya dan,
         # untuk yang boleh menambah rak, menawarkan "+ Rak di Depan".
         self.assertEqual((data["denah"]["Gudang A"]["ruang"]["Depan"]["blok"], data["denah"]["Gudang A"]["ruang"]["Depan"]["urut"]), ([], 0))
@@ -157,6 +157,52 @@ class OpnameHalamanTest(Dasar):
         self.assertEqual(kirim(tugas=self._tugas(self.gudang2, self.ga).id, jenis="rak", baris=2).status_code, 404)
         # Menu Rak tidak lagi di tab atas aplikasi gudang.
         self.assertNotContains(self.client.get(reverse("gudang:tiket")), f'href="{reverse("gudang:rak")}"')
+
+    def test_rak_tanpa_sinyal_pakai_kode_cadangan(self):
+        """22 Des 2026: tiap akun yang boleh menambah rak memegang kode cadangan, jadi tablet bisa membuat rak tanpa
+        sinyal dengan kode final; dua tablet tidak pernah memakai kode yang sama."""
+        from master.layanan import rak as svc_rak
+        from master.models import KodeRakCadangan, Ruang
+        ruang = Ruang.objects.create(lokasi=self.ga, nama="Belakang")
+        a = self._tugas(self.gudang, self.ga)
+        lid = str(self.ga.id)
+        c = self.client.get(reverse("gudang:opname_data")).json()["cadangan"][lid]
+        self.assertEqual(c, {"R": ["GA-R1", "GA-R2", "GA-R3"], "L": ["GA-L1", "GA-L2"]})
+        self.assertEqual(self.client.get(reverse("gudang:opname_data")).json()["cadangan"][lid], c)    # tidak bertambah
+        # Akun lain di lokasi yang sama memegang nomor sesudahnya.
+        b = self._tugas(self.gudang2, self.ga)
+        self.client.force_login(self.gudang2)
+        self.assertEqual(self.client.get(reverse("gudang:opname_data")).json()["cadangan"][lid]["R"], ["GA-R4", "GA-R5", "GA-R6"])
+        kirim = lambda **kw: self.client.post(reverse("gudang:opname_rak"), json.dumps(kw), content_type="application/json").json()
+        # Kode cadangan akun lain tidak dipakai: rak dibuat dengan kode bebas berikutnya, tablet diberi tahu.
+        r = kirim(tugas=b.id, jenis="rak", kode="GA-R1", baris=2, kolom=1)
+        self.assertEqual((r["kode"], r["ganti_dari"]), ("GA-R7", "GA-R1"))
+        # Kode cadangan sendiri: dipakai apa adanya (stiker yang sudah ditempel benar); kiriman ulang tidak dobel.
+        self.client.force_login(self.gudang)
+        r = kirim(tugas=a.id, jenis="rak", kode="GA-R1", ruang=ruang.id, baris=3, kolom=1)
+        self.assertEqual(r["kode"], "GA-R1")
+        self.assertNotIn("ganti_dari", r)
+        self.assertEqual(sorted(Rak.objects.filter(induk="GA-R1").values_list("kode", flat=True)), ["GA-R1-1", "GA-R1-2", "GA-R1-3"])
+        self.assertEqual(Rak.objects.get(kode="GA-R1-1").ruang, ruang)
+        r = kirim(tugas=a.id, jenis="rak", kode="GA-R1", ruang=ruang.id, baris=3, kolom=1)
+        self.assertEqual((r["kode"], Rak.objects.filter(induk="GA-R1").count()), ("GA-R1", 3))
+        self.assertEqual(r["cadangan"][lid]["R"], ["GA-R2", "GA-R3", "GA-R8"])       # diisi lagi, melewati kode terpakai
+        self.assertEqual(kirim(tugas=a.id, jenis="lantai", kode="GA-L1", nama="dekat pintu")["kode"], "GA-L1")
+        # Penomoran otomatis (mis. dari master) melewati kode yang dicadangkan.
+        self.assertNotIn(svc_rak._kode_berikut(self.ga, "R"), {"GA-R2", "GA-R3", "GA-R4", "GA-R5", "GA-R6", "GA-R8"})
+        # Kode cadangan ternyata sudah dipakai rak lain (dibuat manual): rak dapat kode lain, tablet memindahkan hitungan.
+        svc_rak.ubah_ukuran(self.admin, induk="GA-R2", baris=1, kolom=1, tempat=self.ga)
+        r = kirim(tugas=a.id, jenis="rak", kode="GA-R2", baris=1, kolom=1)
+        self.assertEqual(r["ganti_dari"], "GA-R2")
+        self.assertNotEqual(r["kode"], "GA-R2")
+        # Dilepas saat tugas dikirim (tidak ada tugas terbuka lagi di lokasi itu) dan saat sesi ditutup.
+        svc.simpan(self.gudang, a, [{"kunci": "k", "varian": self.kecil.id, "rak": "GA-R1-1", "jumlah": "4"}])
+        self.client.post(reverse("gudang:opname_serahkan"), json.dumps({"id": a.id, "dihitung_oleh": "Andi"}),
+                         content_type="application/json")
+        self.assertFalse(KodeRakCadangan.objects.filter(untuk=self.gudang).exists())
+        self.assertTrue(KodeRakCadangan.objects.filter(untuk=self.gudang2).exists())
+        svc.batal(self.admin, self.sesi, hak=SEMUA_HAK)
+        self.assertFalse(KodeRakCadangan.objects.exists())
 
     @override_settings(OPS_WAJIB_PERANGKAT=True, CACHES=LOKAL)
     def test_sw_tanpa_login_dan_tanpa_gerbang(self):

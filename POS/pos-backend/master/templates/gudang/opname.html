@@ -5,6 +5,9 @@
 Opname satu halaman (21 Des 2026). Semua tugas hitung karyawan di satu halaman: pindah gudang/tugas lewat pilihan
 di atas, tanpa pindah halaman. Satu tugas bisa untuk banyak tempat (22 Des 2026): tiap tempat tetap satu tiket di
 server (laporan per lokasi), di sini tampil sebagai satu tugas (nomor = grup) dan dikirim sekali untuk semua tempat.
+Rak baru bisa dibuat tanpa sinyal (22 Des 2026): kodenya dari cadangan kode yang dipegang akun ini (server), jadi
+kode di stiker sudah final; raknya menunggu di antrean tablet (rak-baru-<akun>) dan hitungan di rak itu baru dikirim
+sesudah server menerima raknya.
 Data (barang, tugas, rak, hitungan) diambil dari opname_data lalu disimpan di tablet
 (IndexedDB "gudang-opname"); antrean hitungan di localStorage dengan kunci yang sama seperti halaman hitung per tugas
 (sesi-hitung-<id>), jadi antrean lama ikut terbawa. Halaman ini disimpan service worker (/gudang/sw.js) supaya bisa
@@ -239,6 +242,45 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
   let aktif = null, saring = '', urut = lokal.baca('hitung-urut', 'rak'), modePilih = false;
   const terpilih = new Set();
   let ganti = {}, denah = null, terakhirSegar = 0, mati = false, mengirim = false;
+  // Rak dibuat tanpa sinyal (22 Des 2026): kode dari cadangan akun ini, rak menunggu di antrean sampai server menerima.
+  let cadangan = {};                                   // id lokasi -> {R: [kode], L: [kode]}
+  const KUNCI_RAK = 'rak-baru-' + PENGGUNA;
+  let rakAntri = lokal.baca(KUNCI_RAK, []);
+  const simpanRakAntri = () => lokal.tulis(KUNCI_RAK, rakAntri);
+  const pendekDari = kode => kode.slice(kode.indexOf('-') + 1);   // "GS1-R4" -> "R4", sama dengan server
+  // Pilihan rak untuk rak yang dibuat di tablet, bentuknya sama dengan dari server (_rak_tablet).
+  function rakLokal(x){
+    const p = pendekDari(x.kode), ruang = x.ruangNama || '', awal = ruang ? ruang + ' · ' : '';
+    const dasar = {induk: '', baris: null, kolom: null, ruang, ruang_urut: x.ruangUrut ?? '', lebar: 1, tinggi: 1,
+      tugas: false, di_lokasi: true, baru: true};
+    if (x.jenis === 'lantai') {
+      const nama = x.nama || 'Lantai ' + p;
+      return [{...dasar, kode: x.kode, nama, jenis: 'lantai', label: awal + nama, pendek: p, pendek_induk: ''}];
+    }
+    const nama = x.nama || 'Rak ' + p, kolom = x.kolom || 1, satu = kolom <= 1, hasil = [];
+    for (let b = 1; b <= x.baris; b++) for (let k = 1; k <= kolom; k++) {
+      const akhir = satu ? `-${b}` : `-${b}-${k}`;
+      hasil.push({...dasar, kode: x.kode + akhir, nama, induk: x.kode, baris: b, kolom: k, jenis: 'rak',
+        pendek: p + akhir, pendek_induk: p, label: awal + `Rak ${p} · baris ${b}` + (satu ? '' : ` · kolom ${k}`)});
+    }
+    return hasil;
+  }
+  const kodeTunda = () => new Set(rakAntri.flatMap(x => [x.kode, ...rakLokal(x).map(r => r.kode)]));
+  // Rak di antrean ikut tampil di semua tugas lokasi itu (juga setelah data baru dari server).
+  function pasangRakAntri(){
+    rakAntri.forEach(x => tugas.filter(d => d.lokasi && d.lokasi.id === x.lokasi).forEach(d => {
+      const ada = new Set((d.rak || []).map(r => r.kode));
+      d.rak = (d.rak || []).concat(rakLokal(x).filter(r => !ada.has(r.kode)));
+    }));
+  }
+  // Cadangan dari server dikurangi kode yang sudah dipakai rak di antrean (server belum tahu).
+  function pakaiCadangan(c){
+    const dipakai = new Set(rakAntri.map(x => x.kode));
+    cadangan = {};
+    Object.entries(c || {}).forEach(([lid, v]) => {
+      cadangan[lid] = {R: (v.R || []).filter(k => !dipakai.has(k)), L: (v.L || []).filter(k => !dipakai.has(k))};
+    });
+  }
 
   function pakaiBarang(mentah, v){
     barang = mentah.map(b => Object.assign({}, b, {cari: normal([b.n, b.v, b.b, b.c, b.a, b.r].join(' ')), nama: normal(b.n)}));
@@ -281,7 +323,7 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
 
   const diLingkup = (s, b) => !s.lingkup || s.lingkup.has(b.i);
   const bolehCari = (s, b) => !!s.d.sesi || diLingkup(s, b);   // tugas biasa: hanya barang lingkupnya (server menolak lainnya)
-  const jumlahAntri = s => Object.keys(s.antri).length + Object.keys(s.antriSelesai).length;
+  const jumlahAntri = s => Object.keys(s.antri).length + Object.keys(s.antriSelesai).length + rakAntri.filter(x => x.tugas === s.id).length;
   const jumlahBarang = s => { let n = 0; for (const v of s.perV.keys()) if (perId.has(v)) n++; return n; };
   function keadaanSelesai(s, r){
     if (r in s.antriSelesai) return s.antriSelesai[r] ? {milik: true} : null;
@@ -760,14 +802,18 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     document.querySelectorAll('#op-rakbaru [data-jenis]').forEach(b => b.classList.toggle('aktif', b.dataset.jenis === j));
     $('rakbaru-ukuran').hidden = j !== 'rak';
     $('rakbaru-nama-l').hidden = j === 'rak';
-    $('rakbaru-ket').textContent = j === 'rak' ? 'Kode dibuat otomatis. Tingkat 1 = paling bawah, kolom 1 = paling kiri.'
-      : 'Untuk barang di lantai (tumpukan semen, keramik). Kode dibuat otomatis.';
+    const c = aktif && aktif.d.lokasi ? ((cadangan[aktif.d.lokasi.id] || {})[j === 'rak' ? 'R' : 'L'] || []) : [];
+    $('rakbaru-ket').textContent = (c[0] ? `Kode: ${pendekDari(c[0])}. ` : 'Kode dibuat otomatis. ')
+      + (j === 'rak' ? 'Tingkat 1 = paling bawah, kolom 1 = paling kiri.' : 'Untuk barang di lantai (tumpukan semen, keramik).');
   }
   // ruangDiminta: nama ruangan dari pemilih rak ("+ Rak di GST-LB"); dari tombol "+ Rak" isinya event, diabaikan.
   function bukaRakBaru(ruangDiminta){
     const s = aktif;
     if (!s || !s.d.boleh_tambah_rak) return;
-    if (!navigator.onLine) { toast('Tambah rak perlu sinyal. Hitung di rak lain dulu, nanti tambah raknya.', true); return; }
+    const c = cadangan[s.d.lokasi && s.d.lokasi.id] || {};
+    if ((!navigator.onLine || mati) && !(c.R || []).length && !(c.L || []).length) {
+      toast('Tablet ini belum punya kode rak cadangan. Sambungkan internet sekali, lalu tambah raknya.', true); return;
+    }
     $('rakbaru-tempat').textContent = namaTugas(s.d);
     const ru = s.d.ruang || [];
     $('rakbaru-ruang-l').hidden = !ru.length;
@@ -780,15 +826,111 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     aturJenisBaru('rak');
     $('op-rakbaru').showModal();
   }
-  async function buatRak(){
-    const s = aktif, tb = $('rakbaru-buat');
+  function pesanStiker(jenis, p, isi){
+    const lebar = isi.some(x => (x.kolom || 1) > 1), awal = isi[0], akhir = isi[isi.length - 1];
+    return isi.length > 1
+      ? `Rak ${p} dibuat. Tempel stiker ${awal.pendek} (${lebar ? 'bawah kiri' : 'paling bawah'}) sampai ${akhir.pendek} (${lebar ? 'atas kanan' : 'paling atas'}).`
+      : `${jenis === 'rak' ? 'Rak' : 'Posisi lantai'} ${p} dibuat. Tempel stiker ${awal ? awal.pendek : p}.`;
+  }
+  // Rak dibuat di tablet dulu dengan kode cadangan (jalan tanpa sinyal), lalu dikirim lewat antrean.
+  function buatRak(){
+    const s = aktif;
     if (!s) return;
+    const ruangPilih = (s.d.ruang || []).find(r => String(r.id) === $('rakbaru-ruang').value);
     const isi = {tugas: s.id, jenis: jenisBaru, ruang: $('rakbaru-ruang').value || null,
       baris: parseInt($('rakbaru-baris').value, 10) || 0, kolom: parseInt($('rakbaru-kolom').value, 10) || 1,
       nama: $('rakbaru-nama').value.trim()};
     if (jenisBaru === 'rak' && !(isi.baris >= 1 && isi.baris <= 20 && isi.kolom >= 1 && isi.kolom <= 20)) {
       toast('Tingkat dan kolom diisi 1 sampai 20.', true); return;
     }
+    if (jenisBaru !== 'rak') { isi.baris = 1; isi.kolom = 1; }
+    const lid = s.d.lokasi && s.d.lokasi.id, daftar = (cadangan[lid] || {})[jenisBaru === 'rak' ? 'R' : 'L'] || [];
+    if (!daftar.length) {
+      if (!navigator.onLine || mati) { toast('Kode rak cadangan di tablet ini habis. Sambungkan internet sekali, lalu tambah raknya.', true); return; }
+      buatRakLangsung(s, isi); return;              // cadangan habis tapi ada sinyal: server yang memberi kode
+    }
+    const x = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), tugas: s.id, lokasi: lid,
+      jenis: jenisBaru, kode: daftar.shift(), ruang: isi.ruang, ruangNama: ruangPilih ? ruangPilih.nama : '',
+      ruangUrut: ruangPilih && ruangPilih.urut != null ? ruangPilih.urut : '', baris: isi.baris, kolom: isi.kolom, nama: isi.nama};
+    rakAntri.push(x); simpanRakAntri();
+    pasangRakAntri();
+    tugas.filter(d => d.lokasi && d.lokasi.id === lid).forEach(d => { const t = T.get(d.id); if (t) t.rakKenal = new Set(d.rak.map(r => r.kode)); });
+    const baru = rakLokal(x);
+    lokal.tulis(s.kunci + '-rak', baru[0].kode);         // rak baru langsung terpilih (tingkat paling bawah)
+    $('op-rakbaru').close();
+    if (s === aktif) { isiRak(); tampil(); }
+    simpanPotret(true); tandai();
+    toast(pesanStiker(x.jenis, pendekDari(x.kode), baru)
+      + (navigator.onLine && !mati ? '' : ' Tersimpan di tablet, terkirim sendiri saat ada sinyal.'));
+    kirim();
+  }
+  // Rak di antrean dikirim satu per satu. Ditolak server (mis. tugas sudah ditutup): keluar dari antrean, diberi tahu.
+  async function kirimRak(){
+    for (const x of [...rakAntri]) {
+      let r;
+      try {
+        r = await fetch(ALAMAT.rakBaru, {method: 'POST', redirect: 'manual', credentials: 'same-origin',
+          headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
+          body: JSON.stringify({tugas: x.tugas, jenis: x.jenis, kode: x.kode, ruang: x.ruang, baris: x.baris, kolom: x.kolom, nama: x.nama})});
+      } catch (e) { mati = true; return false; }
+      if (r.type === 'opaqueredirect' || r.status === 302) { sesiHabis(); return false; }
+      if (r.status === 403) { await tokenBaru(); return false; }
+      const d = await r.json().catch(() => null);
+      if (!d || r.status >= 500) return false;                 // server bermasalah: dicoba lagi nanti
+      rakAntri = rakAntri.filter(y => y.id !== x.id); simpanRakAntri();
+      if (!r.ok) { lepasRakLokal(x); toast(`Rak ${pendekDari(x.kode)} tidak jadi dibuat: ${d.pesan || 'ditolak server'}`, true); continue; }
+      terimaRak(x, d);
+    }
+    return true;
+  }
+  function lepasRakLokal(x){
+    tugas.forEach(d => { if (d.rak) d.rak = d.rak.filter(r => !(r.baru && (r.kode === x.kode || r.induk === x.kode))); });
+    tugas.forEach(d => { const t = T.get(d.id); if (t) t.rakKenal = new Set((d.rak || []).map(r => r.kode)); });
+    if (aktif) { isiRak(); tampil(); }
+    simpanPotret(true);
+  }
+  // Kode rak diganti (kode tablet ternyata sudah dipakai): antrean hitungan, rak selesai, dan rak pilihan ikut pindah.
+  function pindahKode(peta){
+    for (const s of T.values()) {
+      const baru = {}; let ubah = false;
+      Object.values(s.antri).forEach(e => { if (peta[e.rak]) { e.rak = peta[e.rak]; e.kunci = kunci(e.varian, e.rak); ubah = true; } baru[e.kunci] = e; });
+      if (ubah) { s.antri = baru; lokal.tulis(s.kunci, s.antri); }
+      const sel = {}; let ubahSel = false;
+      Object.entries(s.antriSelesai).forEach(([k, v]) => { if (peta[k]) { sel[peta[k]] = v; ubahSel = true; } else sel[k] = v; });
+      if (ubahSel) { s.antriSelesai = sel; lokal.tulis(s.kunci + '-selesai', sel); }
+      const r = lokal.baca(s.kunci + '-rak', ''); if (peta[r]) lokal.tulis(s.kunci + '-rak', peta[r]);
+    }
+  }
+  function terimaRak(x, d){
+    const peta = {};
+    if (d.kode && d.kode !== x.kode) {
+      rakLokal(x).forEach(r => { peta[r.kode] = d.kode + r.kode.slice(x.kode.length); });
+      peta[x.kode] = d.kode;
+    }
+    // Rak sudah resmi: daftar rak dari server untuk tugas yang membuatnya; tugas lain di lokasi itu memakai entri server-nya.
+    const resmi = (d.rak || []).filter(r => r.kode === d.kode || r.induk === d.kode);
+    tugas.filter(t => t.lokasi && t.lokasi.id === x.lokasi).forEach(t => {
+      if (t.id === x.tugas && Array.isArray(d.rak)) { t.rak = d.rak; return; }
+      const sisa = (t.rak || []).filter(r => !(r.kode === x.kode || r.induk === x.kode));
+      const ada = new Set(sisa.map(r => r.kode));
+      t.rak = sisa.concat(resmi.filter(r => !ada.has(r.kode)).map(r => ({...r, tugas: false})));
+    });
+    if (d.denah) { denah = d.denah; if (window.pilihRak) pilihRak.gantiDenah(denah); }
+    if (d.cadangan) pakaiCadangan(Object.assign({}, cadangan, d.cadangan));
+    pasangRakAntri();
+    if (Object.keys(peta).length) pindahKode(peta);
+    tugas.filter(t => t.lokasi && t.lokasi.id === x.lokasi).forEach(keadaan);
+    if (aktif && aktif.d.lokasi && aktif.d.lokasi.id === x.lokasi) { isiRak(); tampil(); }
+    simpanPotret(true);
+    if (Object.keys(peta).length) {
+      const isi = resmi.length ? resmi : rakLokal({...x, kode: d.kode});
+      toast(`Kode ${pendekDari(x.kode)} ternyata sudah dipakai, jadi rak ini ${d.pendek || pendekDari(d.kode)}. Ganti stikernya: `
+        + (isi.length > 1 ? `${isi[0].pendek} sampai ${isi[isi.length - 1].pendek}.` : `${(isi[0] || {}).pendek || d.pendek}.`), true);
+    }
+  }
+  // Cadangan kode habis tapi ada sinyal: cara lama, server yang memberi kode.
+  async function buatRakLangsung(s, isi){
+    const tb = $('rakbaru-buat');
     tb.disabled = true;
     try {
       const r = await fetch(ALAMAT.rakBaru, {method: 'POST', redirect: 'manual', credentials: 'same-origin',
@@ -799,6 +941,8 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
       if (!r.ok) { toast(d.pesan || 'Rak belum bisa dibuat.', true); return; }
       $('op-rakbaru').close();
       s.d.rak = d.rak || [];
+      if (d.cadangan) pakaiCadangan(Object.assign({}, cadangan, d.cadangan));
+      pasangRakAntri();
       s.rakKenal = new Set(s.d.rak.map(x => x.kode));
       if (d.denah) { denah = d.denah; if (window.pilihRak) pilihRak.gantiDenah(denah); }
       const isiRakBaru = s.d.rak.filter(x => x.induk === d.kode);
@@ -806,10 +950,7 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
       if (pertama) lokal.tulis(s.kunci + '-rak', pertama.kode);   // rak baru langsung terpilih (tingkat paling bawah)
       if (s === aktif) { isiRak(); tampil(); }
       simpanPotret(true);
-      const akhir = isiRakBaru[isiRakBaru.length - 1], lebar = isiRakBaru.some(x => (x.kolom || 1) > 1);
-      toast(isiRakBaru.length > 1
-        ? `Rak ${d.pendek} dibuat. Tempel stiker ${pertama.pendek} (${lebar ? 'bawah kiri' : 'paling bawah'}) sampai ${akhir.pendek} (${lebar ? 'atas kanan' : 'paling atas'}).`
-        : `${jenisBaru === 'rak' ? 'Rak' : 'Posisi lantai'} ${d.pendek} dibuat. Tempel stiker ${pertama ? pertama.pendek : d.pendek}.`);
+      toast(pesanStiker(isi.jenis, d.pendek, isiRakBaru.length ? isiRakBaru : [pertama].filter(Boolean)));
     } catch (e) {
       toast('Perlu sinyal untuk tambah rak. Coba lagi.', true);
     } finally {
@@ -821,7 +962,7 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
   function simpanPotret(segera){
     clearTimeout(simpanPotret.t);
     simpanPotret.t = setTimeout(() => {
-      idb.tulis('tugas-' + PENGGUNA, {waktu: Date.now(), ganti, denah, tugas: tugas.map(d => {
+      idb.tulis('tugas-' + PENGGUNA, {waktu: Date.now(), ganti, denah, cadangan, tugas: tugas.map(d => {
         const s = T.get(d.id), x = Object.assign({}, d);
         delete x.hitungan;
         x.selesai = s ? s.selesai : (d.selesai || {});
@@ -838,6 +979,8 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     const awalG = new Map();
     tugas.forEach((d, i) => { if (!awalG.has(nomor(d))) awalG.set(nomor(d), i); });
     tugas = tugas.map((d, i) => [d, i]).sort((a, b) => (awalG.get(nomor(a[0])) - awalG.get(nomor(b[0]))) || (a[1] - b[1])).map(x => x[0]);
+    if ('cadangan' in data) pakaiCadangan(data.cadangan);
+    pasangRakAntri();                                  // rak yang dibuat tanpa sinyal tetap ada di pilihan rak
     const ada = new Set(tugas.map(d => d.id));
     [...T.keys()].forEach(id => { if (!ada.has(id)) T.delete(id); });
     tugas.forEach(keadaan);
@@ -905,13 +1048,18 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
   // kecuali diubah lagi sementara itu. Tugas yang ditolak utuh (mis. lewat batas) antreannya tetap.
   async function kirim(){
     if (mengirim) return;
+    if (rakAntri.length) {
+      mengirim = true;
+      try { await kirimRak(); } finally { mengirim = false; }
+    }
+    const tunda = kodeTunda();                         // rak yang belum diterima server: hitungannya menunggu
     const paket = [];
     let total = 0;
     for (const d of tugas) {
       const s = T.get(d.id);
       if (!s) continue;
-      const entri = Object.values(s.antri).slice(0, Math.max(0, BATAS_KIRIM - total));
-      const sel = d.sesi ? Object.entries(s.antriSelesai).map(([rak, ya]) => ({rak, ya})) : [];
+      const entri = Object.values(s.antri).filter(e => !tunda.has(e.rak)).slice(0, Math.max(0, BATAS_KIRIM - total));
+      const sel = d.sesi ? Object.entries(s.antriSelesai).filter(([rak]) => !tunda.has(rak)).map(([rak, ya]) => ({rak, ya})) : [];
       if (!entri.length && !sel.length) continue;
       total += entri.length; paket.push({s, entri, sel});
       if (total >= BATAS_KIRIM) break;
@@ -938,7 +1086,10 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
         (h.gagal || []).forEach(g => { s.gagal[g.kunci] = g.pesan; dijawab.add(g.kunci); gagalBaru = true; });
         entri.forEach(e => {
           if (ok.has(e.kunci)) { if (e.hapus) s.tersimpan.delete(e.kunci); else s.tersimpan.set(e.kunci, e.jumlah); }
-          if (dijawab.has(e.kunci) && s.antri[e.kunci] === e) delete s.antri[e.kunci];
+          // Keluar dari antrean kalau tidak diubah lagi selama dikirim. Dibandingkan isinya, bukan objeknya: data baru
+          // dari server (mis. tepat saat sinyal kembali) membaca ulang antrean jadi objek baru dengan isi sama.
+          const kini = s.antri[e.kunci];
+          if (dijawab.has(e.kunci) && kini && kini.jumlah === e.jumlah && !!kini.hapus === !!e.hapus) delete s.antri[e.kunci];
         });
         lokal.tulis(s.kunci, s.antri);
         if (h.selesai) {

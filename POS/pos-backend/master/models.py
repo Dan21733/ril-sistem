@@ -1873,6 +1873,26 @@ class RakSelesai(models.Model):
         constraints = [models.UniqueConstraint(fields=["sesi", "rak"], name="master_rak_selesai_unik")]
 
 
+class KodeRakCadangan(models.Model):
+    """Kode rak / posisi lantai yang dicadangkan untuk satu karyawan di satu lokasi selama sesi opname (22 Des 2026).
+
+    Tablet gudang membuat rak tanpa sinyal memakai kode ini, jadi kodenya sudah final (stiker langsung benar) dan
+    dua tablet tanpa sinyal tidak pernah membuat kode yang sama. Kode yang dicadangkan dilewati penomoran otomatis.
+    dipakai terisi = raknya sudah dibuat (kiriman ulang dari tablet dijawab sukses, tidak dobel). Semua cadangan
+    dilepas saat sesi ditutup atau karyawan tidak punya tugas terbuka lagi di lokasi itu."""
+    lokasi = models.ForeignKey(Lokasi, on_delete=models.CASCADE, related_name="kode_cadangan")
+    untuk = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="kode_rak_cadangan")
+    sesi = models.ForeignKey(SesiOpname, null=True, blank=True, on_delete=models.CASCADE, related_name="kode_cadangan")
+    kode = models.CharField(max_length=20, unique=True)
+    huruf = models.CharField(max_length=1)          # R = rak, L = posisi lantai
+    dipakai = models.DateTimeField(null=True, blank=True)
+    dibuat = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "master_kode_rak_cadangan"
+        ordering = ["id"]
+
+
 class SesiHarga(models.Model):
     """Draf modal / harga jual / floor baru dari sesi opname, diterapkan sekaligus saat ACC.
 

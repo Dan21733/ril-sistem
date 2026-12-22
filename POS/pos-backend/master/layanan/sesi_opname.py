@@ -60,6 +60,8 @@ def batal(pengguna, sesi, *, hak):
             status="batal", diputus_oleh=pengguna.username, diputus_waktu=timezone.now())
         sesi.status, sesi.diputus_oleh, sesi.diputus_waktu = "batal", pengguna.username, timezone.now()
         sesi.save()
+        from master.layanan.rak import lepas_cadangan
+        lepas_cadangan(sesi=sesi)          # kode rak cadangan tablet dilepas (22 Des 2026)
     layanan.catat(pengguna, objek="opname", kolom="sesi", baru=f"Sesi opname #{sesi.id} dibatalkan; stok tidak berubah")
 
 
@@ -487,6 +489,8 @@ def acc(pengguna, sesi, *, hak):
             status="selesai", diputus_oleh=pengguna.username, diputus_waktu=timezone.now())
         sesi.status, sesi.diputus_oleh, sesi.diputus_waktu = "disetujui", pengguna.username, timezone.now()
         sesi.save()
+        from master.layanan.rak import lepas_cadangan
+        lepas_cadangan(sesi=sesi)          # kode rak cadangan tablet dilepas (22 Des 2026)
         layanan.catat(pengguna, objek="opname", kolom="sesi", lama="Sedang dihitung", baru="Disetujui",
                       catatan=f"Sesi #{sesi.id} {sesi.nama}: {r['jumlah_barang']} barang, {len(r['beda'])} selisih, "
                               f"{len(nonaktif)} dinonaktifkan, {len(r['diperiksa'])} dihitung ulang, "
