@@ -1209,8 +1209,11 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
   $('rakbaru-buat').addEventListener('click', buatRak);
   window.addEventListener('online', () => { mati = false; tandai(); kirim(); if (Date.now() - terakhirSegar > SEGAR_MENIT * 60000) perbarui(true); });
   window.addEventListener('offline', tandai);
+  // Muat ulang / tutup / pindah aplikasi saat angka masih diketik (kursor masih di kotak): angka itu disimpan dulu
+  // ke antrean tablet (22 Des 2026; dulu hanya tersimpan setelah Enter atau pindah kotak, jadi bisa hilang).
+  window.addEventListener('pagehide', lepasFokus);
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible') { lepasFokus(); return; }
     kirim();
     if (Date.now() - terakhirSegar > SEGAR_MENIT * 60000) perbarui(true);
   });
