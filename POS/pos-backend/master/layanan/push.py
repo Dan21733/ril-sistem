@@ -162,10 +162,24 @@ def menunggu():
         total = (n.payload or {}).get("total_amount") or 0
         hasil.append((f"nota:{n.sync_id}", "nota", "Harga di bawah floor" if floor else "Nota kasir ditahan",
                       f"Nota {n.transaction_id or ''} Rp{int(total):,}".replace(",", ".") + " menunggu ACC.", reverse("hp:beranda")))
-    for t in Tiket.objects.filter(status="dikirim").select_related("untuk")[:50]:
+    from master.layanan import tiket as svc_tiket
+    dikirim = list(Tiket.objects.filter(status="dikirim").select_related("untuk")[:50])
+    # Tugas banyak tempat = satu permintaan (22 Des 2026). Kuncinya nomor tugas + kiriman terakhir di tugas itu
+    # (semua tempat, apa pun statusnya), jadi ACC satu tempat tidak memicu notifikasi baru; tugas satu tempat
+    # kuncinya tetap seperti dulu.
+    terakhir = {}
+    for g, w in Tiket.objects.filter(grup__in={t.grup for t in dikirim if t.grup}).exclude(
+            dikirim_waktu=None).values_list("grup", "dikirim_waktu"):
+        terakhir[g] = max(w, terakhir.get(g, w))
+    peta = svc_tiket.peta_tempat([t for t in dikirim if t.grup]) if terakhir else {}
+    for anggota in svc_tiket.satukan(dikirim):
+        t = anggota[0]
+        nomor, waktu = svc_tiket.kunci_grup(t), (terakhir.get(t.grup) if t.grup else t.dikirim_waktu)
         nama = t.untuk.first_name or t.untuk.username
-        hasil.append((f"tugas:{t.id}:{t.dikirim_waktu:%Y%m%d%H%M%S}" if t.dikirim_waktu else f"tugas:{t.id}", "tugas",
-                      "Tugas selesai dikerjakan", f"{nama}: {t.tujuan}", reverse("hp:tugas_detail", args=[t.id])))
+        judul = (f"{svc_tiket.judul_grup(anggota)} ({', '.join(svc_tiket.nama_tempat(a, peta) for a in anggota)})"
+                 if len(anggota) > 1 else t.tujuan)
+        hasil.append((f"tugas:{nomor}:{waktu:%Y%m%d%H%M%S}" if waktu else f"tugas:{nomor}", "tugas",
+                      "Tugas selesai dikerjakan", f"{nama}: {judul}", reverse("hp:tugas_detail", args=[t.id])))
     for b in BukaDus.objects.filter(status="menunggu").select_related("konversi__dari")[:50]:
         hasil.append((f"dus:{b.id}", "dus", "Buka dus menunggu ACC",
                       f"{b.oleh}: {b.jumlah} {b.konversi.dari.item_name}", reverse("hp:beranda")))

@@ -1,0 +1,2 @@
+{% if saudara %}<p class="kecil" style="margin:0 0 10px">Bagian dari tugas <b>#{{ saudara.0.grup }}</b> untuk {{ saudara|length }} tempat:
+{% for a in saudara %}{% if a.ini %}<b>{{ a.tempat }}</b>{% elif a.op %}<a href="{% url 'master:opname_detail' a.op.id %}">{{ a.tempat }}</a>{% else %}<a href="{% url 'master:tiket_detail' a.id %}">{{ a.tempat }}</a>{% endif %} <span class="redup">({{ a.status_singkat }})</span>{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}

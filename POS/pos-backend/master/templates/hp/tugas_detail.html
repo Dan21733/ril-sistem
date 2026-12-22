@@ -22,6 +22,14 @@
   {% if ringkas.izin %}<div class="sel"><div class="utama">Boleh</div><span class="nilai" style="white-space:normal">{{ ringkas.izin|join:", " }}</span></div>{% endif %}
   {% for judul, isi, kosong in ringkas.lingkup %}<div class="sel"><div class="utama">{{ judul }}</div><span class="nilai" style="white-space:normal;max-width:65%">{% if isi %}{{ isi|join:", " }}{% else %}{{ kosong }}{% endif %}</span></div>{% endfor %}
 </div>
+{% if saudara %}
+{% comment %}Satu tugas banyak tempat (22 Des 2026): tiap tempat punya laporan sendiri.{% endcomment %}
+<div class="kepala-grup"><h2>Tugas #{{ saudara.0.grup }} · {{ saudara|length }} tempat</h2></div>
+<div class="grup">
+  {% for a in saudara %}{% if a.ini %}<div class="sel"><div class="utama"><div class="nama"><b>{{ a.tempat }}</b></div><div class="sub">yang sedang dibuka</div></div><span class="nilai">{{ a.status_singkat }}</span></div>
+  {% else %}<a class="sel panah" href="{% url 'hp:tugas_detail' a.id %}"><div class="utama"><div class="nama">{{ a.tempat }}</div><div class="sub">#{{ a.id }}</div></div><span class="nilai">{{ a.status_singkat }}</span></a>{% endif %}{% endfor %}
+</div>
+{% endif %}
 
 {% if t.status == 'diajukan' %}
 <div class="kepala-grup"><h2>Pengajuan dari karyawan</h2></div>

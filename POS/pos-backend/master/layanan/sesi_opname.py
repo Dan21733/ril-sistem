@@ -415,6 +415,7 @@ def tugas_ulang(pengguna, sesi, isian, *, untuk, hak, jam=4):
             hasil.append(svc_tiket.buka(
                 pengguna, untuk=untuk, tujuan=f"Hitung ulang {sesi.nama}", batas=timezone.now() + timedelta(hours=jam),
                 hak=hak, jenis="hitung", lokasi=l.id, sesi=sesi, varian=ids))
+        svc_tiket.jadikan_grup(hasil)   # banyak lokasi = satu tugas untuk karyawan (22 Des 2026)
     return hasil
 
 
@@ -446,7 +447,8 @@ def acc(pengguna, sesi, *, hak):
             raise Tolak("Sesi ini sudah ditutup.")
         jalan = Tiket.objects.filter(sesi=sesi, status="terbuka", batas__gt=timezone.now())
         if jalan.exists():
-            raise Tolak(f"Masih ada {jalan.count()} tugas yang sedang dihitung. Tunggu dikirim, atau batalkan.")
+            from master.layanan.tiket import jumlah_tugas
+            raise Tolak(f"Masih ada {jumlah_tugas(jalan)} tugas yang sedang dihitung. Tunggu dikirim, atau batalkan.")
         r = rekap(sesi)
         if r["konflik"]:
             raise Tolak(f"Ada {len(r['konflik'])} tempat yang dihitung dua tugas. Pilih salah satu dulu.")

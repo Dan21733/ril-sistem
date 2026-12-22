@@ -15,16 +15,38 @@
 <div class="gulir"><table>
   <tr><th>#</th><th>Tugas</th><th>Untuk</th><th>Batas</th><th class="angka">Isian</th><th>Status</th></tr>
   {% for t in isi %}
+  {% if t.anggota %}
+  {% comment %}Satu tugas banyak tempat (22 Des 2026): satu baris; ketuk untuk rincian tiap tempat (laporan per lokasi).{% endcomment %}
+  <tr class="tg-induk" data-grup="{{ t.id }}" style="cursor:pointer" aria-expanded="false">
+    <td><b>#{{ t.id }}</b></td>
+    <td><div class="potong-baris">{{ t.judul_grup }}</div><div class="kecil redup">{{ t.get_jenis_display }} · {{ t.tempat_grup }} <span class="tg-panah">▸ rincian</span></div></td>
+    <td>{{ t.untuk.first_name|default:t.untuk.username }}</td>
+    <td class="kecil" style="white-space:nowrap">{{ t.batas|date:"d M Y H:i" }}</td>
+    <td class="angka">{{ t.jumlah_grup }}</td>
+    <td>{% include "master/_label_tiket.html" with t=t.wakil %}{% if t.jumlah_wakil < t.anggota|length %} <span class="kecil redup">{{ t.jumlah_wakil }} dari {{ t.anggota|length }} tempat</span>{% endif %}</td></tr>
+  {% for a in t.anggota %}
+  <tr class="tg-anak" data-induk="{{ t.id }}" hidden style="cursor:pointer" onclick="location.href='{% url 'master:tiket_detail' a.id %}'">
+    <td class="kecil redup"><a href="{% url 'master:tiket_detail' a.id %}">↳ #{{ a.id }}</a></td>
+    <td><div>{{ a.tempat }}</div><div class="kecil redup">laporan tempat ini</div></td>
+    <td></td>
+    <td class="kecil" style="white-space:nowrap">{{ a.batas|date:"d M Y H:i" }}</td>
+    <td class="angka">{{ a.jumlah_usulan }}</td>
+    <td>{% include "master/_label_tiket.html" with t=a %}</td></tr>
+  {% endfor %}
+  {% else %}
   <tr style="cursor:pointer" onclick="location.href='{% url 'master:tiket_detail' t.id %}'">
     <td><a href="{% url 'master:tiket_detail' t.id %}"><b>#{{ t.id }}</b></a></td>
     <td><div class="potong-baris">{{ t.tujuan }}</div><div class="kecil redup">{{ t.get_jenis_display }}{% if t.lingkup %} · {{ t.lingkup }}{% endif %}</div></td>
     <td>{{ t.untuk.first_name|default:t.untuk.username }}</td>
     <td class="kecil" style="white-space:nowrap">{{ t.batas|date:"d M Y H:i" }}</td>
     <td class="angka">{{ t.jumlah_usulan }}</td>
-    <td>{% if t.status == 'terbuka' and t.lewat_batas %}<span class="label awas">Lewat batas</span>{% elif t.status == 'dikirim' %}<span class="label awas">Menunggu ACC</span>{% elif t.status == 'selesai' %}<span class="label baik">Selesai</span>{% elif t.status == 'ditolak' or t.status == 'batal' %}<span class="label bahaya">{{ t.get_status_display }}</span>{% elif t.belum_mulai %}<span class="label">Terjadwal {{ t.mulai|date:"D d M H:i" }}</span>{% else %}<span class="label netral">Dikerjakan</span>{% endif %}</td></tr>
+    <td>{% include "master/_label_tiket.html" %}</td></tr>
+  {% endif %}
   {% endfor %}
 </table></div>
 {% else %}<p class="redup kecil">{{ kosong }}</p>{% endif %}
 {% endfor %}
-<style>.potong-baris{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:620px}</style>
+<style>.potong-baris{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;max-width:620px}
+.tg-anak td{background:var(--latar-2,#f6f5f2)}.tg-anak td:first-child{padding-left:22px}.tg-panah{color:var(--aksen);white-space:nowrap}</style>
+{% include "master/_tugas_grup_js.html" %}
 {% endblock %}

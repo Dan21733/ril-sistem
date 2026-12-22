@@ -321,7 +321,7 @@ def opname_data(request):
         lingkup = (list(opname.lingkup_tugas(t).values_list("pk", flat=True))
                    if (s.get("rak") or s.get("kategori") or s.get("varian")) else None)   # None = semua barang
         daftar.append({
-            "id": t.id, "judul": t.tujuan, "sesi": t.sesi_id, "sesi_nama": t.sesi.nama if t.sesi_id else "",
+            "id": t.id, "grup": t.grup or t.id, "judul": t.tujuan, "sesi": t.sesi_id, "sesi_nama": t.sesi.nama if t.sesi_id else "",
             "lokasi": {"id": lokasi.pk, "nama": lokasi.nama} if lokasi else None,
             "lingkup_teks": opname.lingkup_teks(t), "lingkup": lingkup,
             "mulai": t.mulai.isoformat() if t.mulai else None, "batas": t.batas.isoformat(),
@@ -424,33 +424,64 @@ def opname_simpan(request):
 
 @perlu("gudang_hitung")
 def opname_serahkan(request):
-    """Kirim satu tugas ke pemilik dari halaman opname: JSON {"id", "dihitung_oleh"}."""
+    """Kirim tugas ke pemilik dari halaman opname: JSON {"id", "dihitung_oleh"} untuk satu tempat, atau
+    {"grup", "ids", "dihitung_oleh"} untuk tugas banyak tempat (22 Des 2026): semua tempat yang masih terbuka
+    dikirim sekaligus, satu gagal = tidak ada yang terkirim. `ids` = tempat yang dilihat tablet; kalau server
+    punya tempat terbuka lain (mis. baru dibuka lagi pemilik), ditolak supaya tablet memperbarui dulu."""
     import json
 
+    from django.db import transaction
     from django.http import JsonResponse
 
     from master.layanan import sesi_opname as svc_sesi
+    from master.layanan import tiket as svc_tiket
     if request.method != "POST":
         return JsonResponse({"pesan": "Pakai POST."}, status=405)
     try:
         isi = json.loads(request.body or b"{}")
-        tid = int(isi.get("id"))
-    except (ValueError, TypeError, AttributeError):
+        grup = int(isi["grup"]) if isi.get("grup") not in (None, "") else None
+        tid = None if grup else int(isi.get("id"))
+        ids = {int(x) for x in (isi.get("ids") or [])}
+    except (ValueError, TypeError, AttributeError, KeyError):
         return JsonResponse({"pesan": "Isi kiriman tidak terbaca."}, status=400)
-    t = Tiket.objects.select_related("sesi").filter(pk=tid, untuk=request.user, jenis="hitung").first()
-    if t is None:
-        return JsonResponse({"pesan": "Tugas ini tidak ditemukan."}, status=404)
+    qs = Tiket.objects.select_related("sesi").filter(untuk=request.user, jenis="hitung")
+    if grup:
+        anggota = list(qs.filter(grup=grup, status="terbuka").order_by("id"))
+        if not anggota:
+            return JsonResponse({"pesan": "Tugas ini sudah dikirim atau dibatalkan.", "perbarui": True}, status=409)
+        if ids and {t.pk for t in anggota} - ids:
+            return JsonResponse({"pesan": "Ada tempat yang baru dibuka lagi di tugas ini. Halaman diperbarui; "
+                                          "periksa lalu kirim lagi.", "perbarui": True}, status=409)
+    else:
+        t = qs.filter(pk=tid).first()
+        if t is None:
+            return JsonResponse({"pesan": "Tugas ini tidak ditemukan."}, status=404)
+        anggota = [t]
     oleh = str(isi.get("dihitung_oleh") or "")
-    try:
-        if t.sesi_id:
-            n = svc_sesi.kirim(request.user, t, oleh)
-            pesan = f"Tugas #{t.id} dikirim ({n} hitungan). Terima kasih."
-        else:
-            op = opname.kirim_tugas(request.user, t, dihitung_oleh=oleh)
-            pesan = f"Tugas #{t.id} dikirim ({op.baris.count()} barang). Stok dan rak berubah setelah pemilik ACC."
-    except Tolak as tolak:
-        return JsonResponse({"pesan": str(tolak)}, status=409)
-    return JsonResponse({"ok": True, "pesan": pesan})
+    hasil, masalah = [], []
+    with transaction.atomic():
+        for t in anggota:
+            try:
+                with transaction.atomic():
+                    if t.sesi_id:
+                        hasil.append((t, svc_sesi.kirim(request.user, t, oleh)))
+                    else:
+                        hasil.append((t, opname.kirim_tugas(request.user, t, dihitung_oleh=oleh).baris.count()))
+            except Tolak as tolak:
+                masalah.append((t, str(tolak)))
+        if masalah:
+            transaction.set_rollback(True)
+    if masalah and len(anggota) == 1:
+        return JsonResponse({"pesan": masalah[0][1]}, status=409)
+    if masalah:
+        teks = "; ".join(f"{svc_tiket.nama_tempat(t)}: {p[:1].lower() + p[1:]}" for t, p in masalah)
+        return JsonResponse({"pesan": f"Belum ada yang terkirim. {teks}", "tempat": [t.pk for t, _ in masalah]}, status=409)
+    t = anggota[0]
+    nomor, satuan, total = svc_tiket.kunci_grup(t), ("hitungan" if t.sesi_id else "barang"), sum(n for _, n in hasil)
+    pesan = (f"Tugas #{nomor} dikirim: {len(hasil)} tempat, {total} {satuan}." if len(hasil) > 1
+             else f"Tugas #{nomor} dikirim ({total} {satuan}).")
+    pesan += " Terima kasih." if t.sesi_id else " Stok dan rak berubah setelah pemilik ACC."
+    return JsonResponse({"ok": True, "pesan": pesan, "terkirim": [x.pk for x, _ in hasil]})
 
 
 def sw(request):
@@ -536,10 +567,10 @@ def tiket(request):
     _, perlu_alasan = svc_sesi.alasan_pic(request.user) if "gudang_hitung" in hak else (None, [])
     return render(request, "gudang/tiket.html", {
         "alasan_jumlah": len(perlu_alasan), "alasan_belum": sum(1 for b in perlu_alasan if not b["alasan"]),
-        "menu": "tiket", "aktif": [t for t in semua if t.bisa_diisi],
+        "menu": "tiket", "aktif": _satukan_gudang([t for t in semua if t.bisa_diisi]),
         "diajukan": [t for t in semua if t.status == "diajukan"],
         "boleh_ajukan": bool({"hitung", "lokasi"} & set(svc_tiket_jenis(hak))),
-        "terjadwal": sorted([t for t in semua if t.belum_mulai], key=lambda t: t.mulai),
+        "terjadwal": _satukan_gudang(sorted([t for t in semua if t.belum_mulai], key=lambda t: t.mulai)),
         "ada_riwayat": any(not t.bisa_diisi and not t.belum_mulai for t in semua),
         "jumlah_ambil_tugas": jumlah_ambil, "pesanan": pesanan,
         "akan_datang": svc.akan_datang(request.user, toko) if ("gudang_datang" in hak and toko) else [],
@@ -569,6 +600,10 @@ def alasan_selisih(request):
 def _tiket_saya(user, batas):
     from master.layanan import tiket_barang
     semua = list(Tiket.objects.filter(untuk=user).prefetch_related("baris", "usulan")[:batas])
+    grup = {t.grup for t in semua if t.grup}
+    if grup:   # tempat lain dari tugas banyak tempat yang terpotong batas ikut diambil (22 Des 2026)
+        semua += list(Tiket.objects.filter(untuk=user, grup__in=grup).exclude(pk__in=[t.pk for t in semua])
+                      .prefetch_related("baris", "usulan"))
     sekarang = timezone.now()
     for t in semua:
         t.jumlah_usulan = (len(t.usulan.all()) if t.jenis == "barang" else
@@ -580,6 +615,12 @@ def _tiket_saya(user, batas):
         elif t.jenis == "hitung":
             t.lingkup_teks = opname.lingkup_teks(t)
     return semua
+
+
+def _satukan_gudang(daftar):
+    """Tugas banyak tempat jadi satu kartu untuk karyawan (22 Des 2026); lihat layanan.tiket.satukan_baris."""
+    from master.layanan import tiket as svc_tiket
+    return svc_tiket.satukan_baris(daftar)
 
 
 def svc_tiket_jenis(hak):
@@ -621,8 +662,8 @@ def riwayat(request):
     from master.akun.akses import hak_pengguna
     if not hak_pengguna(request.user) & HAK_TUGAS:
         return render(request, "gudang/kosong.html", {"menu": "riwayat"})
-    lain = [t for t in _tiket_saya(request.user, 120)
-            if not t.bisa_diisi and not t.belum_mulai and t.status != "diajukan"][:80]
+    lain = _satukan_gudang([t for t in _tiket_saya(request.user, 120)
+                            if not t.bisa_diisi and not t.belum_mulai and t.status != "diajukan"])[:80]
     return render(request, "gudang/riwayat.html", {"menu": "riwayat", "lain": lain})
 
 

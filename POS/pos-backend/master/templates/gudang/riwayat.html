@@ -4,9 +4,21 @@
 {% if lain %}
 <div class="daftar">
   {% for t in lain %}
-  <a class="brs" href="{% if t.jenis == 'barang' %}{% url 'gudang:tiket_barang' t.id %}{% elif t.jenis == 'hitung' %}{% url 'gudang:tiket_hitung' t.id %}{% else %}{% url 'gudang:tiket_isi' t.id %}{% endif %}" style="color:inherit"><div class="nama"><b class="potong2">#{{ t.id }} · {{ t.tujuan }}</b>
+  {% if t.anggota %}
+  {% comment %}Tugas banyak tempat (22 Des 2026): satu baris tugas, di bawahnya tiap tempat.{% endcomment %}
+  <div class="brs"><div class="nama"><b class="potong2">#{{ t.nomor }} · {{ t.judul_grup }}</b>
+    <span class="redup kecil">{{ t.batas_grup|date:"d M Y" }} · {{ t.anggota|length }} tempat · {{ t.jumlah_grup }} dihitung</span></div>
+    {% if t.status_sama %}{% include "gudang/_label_riwayat.html" %}{% endif %}</div>
+  {% for a in t.anggota %}
+  <a class="brs" href="{% url 'gudang:tiket_hitung' a.id %}" style="color:inherit;padding-left:28px"><div class="nama"><span class="potong2">↳ {{ a.tempat }}</span>
+    <span class="redup kecil">{{ a.jumlah_usulan }} dihitung{% if a.catatan_putusan %} · {{ a.catatan_putusan }}{% endif %}</span></div>
+    {% if not t.status_sama %}{% include "gudang/_label_riwayat.html" with t=a %}{% endif %}</a>
+  {% endfor %}
+  {% else %}
+  <a class="brs" href="{% if t.jenis == 'barang' %}{% url 'gudang:tiket_barang' t.id %}{% elif t.jenis == 'hitung' %}{% url 'gudang:tiket_hitung' t.id %}{% else %}{% url 'gudang:tiket_isi' t.id %}{% endif %}" style="color:inherit"><div class="nama"><b class="potong2">#{{ t.nomor }} · {{ t.tujuan }}</b>
     <span class="redup kecil">{{ t.batas|date:"d M Y" }} · {{ t.jumlah_usulan }} {% if t.jenis == 'hitung' %}dihitung{% else %}usulan{% endif %}{% if t.catatan_putusan %} · {{ t.catatan_putusan }}{% endif %}</span></div>
-    <span class="label {% if t.status == 'selesai' %}baik{% elif t.status == 'ditolak' or t.status == 'batal' %}bahaya{% else %}awas{% endif %}">{% if t.status == 'terbuka' and t.lewat_batas %}Lewat batas{% else %}{{ t.get_status_display }}{% endif %}</span></a>
+    {% include "gudang/_label_riwayat.html" %}</a>
+  {% endif %}
   {% endfor %}
 </div>
 {% else %}

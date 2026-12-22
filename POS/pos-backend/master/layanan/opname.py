@@ -435,7 +435,8 @@ def ganti_lokasi(pengguna, op, lokasi, *, hak, baris_ids=None):
         t2 = Tiket.objects.create(
             jenis=t.jenis, izin=list(t.izin or []), saring=s, untuk=t.untuk,
             tujuan=f"{t.tujuan} (dipisah dari tugas #{t.id})"[:300], lingkup=t.lingkup, dibuka_oleh=t.dibuka_oleh,
-            mulai=t.mulai, batas=t.batas, status=t.status, catatan_admin=t.catatan_admin, dikirim_waktu=t.dikirim_waktu)
+            mulai=t.mulai, batas=t.batas, status=t.status, catatan_admin=t.catatan_admin, dikirim_waktu=t.dikirim_waktu,
+            grup=t.grup)   # bagian dari tugas banyak tempat: tetap satu tugas (22 Des 2026)
         op2 = Opname.objects.create(
             status=op.status, toko=op.toko, lokasi=lokasi, tiket=t2, dibuat_oleh=op.dibuat_oleh,
             diajukan_waktu=op.diajukan_waktu, catatan=op.catatan, dihitung_oleh=op.dihitung_oleh)

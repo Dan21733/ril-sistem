@@ -67,8 +67,9 @@ def detail(request, opname_id):
     from master.layanan import rak as svc_rak
     from master.models import Lokasi
     boleh_atur = op.status in ("draf", "diajukan") and op.tiket_id and not op.tiket.sesi_id
+    from master.layanan import tiket as svc_tiket
     return render(request, "master/opname_detail.html", {
-        "boleh_atur": boleh_atur,
+        "boleh_atur": boleh_atur, "saudara": svc_tiket.saudara(op.tiket) if op.tiket_id else [],
         "lokasi_lain": Lokasi.objects.filter(aktif=True).exclude(pk=op.lokasi_id) if boleh_atur else [],
         "rak_atur": sorted(rak_lokasi(op.lokasi), key=svc_rak.urut) if boleh_atur and op.lokasi_id else [],
         "menu": "opname", "op": op, "baris": baris, "jumlah_beda": len(beda),
@@ -136,7 +137,9 @@ def sesi_detail(request, sesi_id):
             elif aksi == "tugas_ulang":
                 untuk = get_user_model().objects.filter(pk=p.get("untuk") or 0, is_active=True).first()
                 tugas = svc_sesi.tugas_ulang(request.user, sesi, p.getlist("pilih"), untuk=untuk, hak=hak)
-                messages.success(request, f"{len(tugas)} tugas hitung ulang dibuka untuk {untuk.first_name or untuk.username}.")
+                nama = untuk.first_name or untuk.username
+                messages.success(request, f"Tugas hitung ulang #{tugas[0].id} dibuka untuk {nama}: {len(tugas)} tempat."
+                                 if len(tugas) > 1 else f"Tugas hitung ulang #{tugas[0].id} dibuka untuk {nama}.")
             elif aksi in ("nonaktif", "batal_nonaktif"):
                 n = svc_sesi.tandai_nonaktif(request.user, sesi, p.getlist("pilih"), aksi == "nonaktif", hak=hak)
                 messages.success(request, f"{n} barang " + ("akan dinonaktifkan saat ACC." if aksi == "nonaktif" else "tidak jadi dinonaktifkan."))
@@ -172,7 +175,12 @@ def sesi_detail(request, sesi_id):
     for t in tugas:
         t.lingkup_teks, t.lokasi = lingkup_teks(t), lokasi_tugas(t)
         t.pic_sendiri = bool(svc_tiket.peringatan_pic(t))
-    konteks = {"menu": "opname", "sesi": sesi, "tugas": tugas, "tab": request.GET.get("tab", "")}
+    # Tugas banyak tempat tampil satu baris (22 Des 2026); rincian tiap tempat (dan aksinya) di bawahnya.
+    baris = svc_tiket.satukan_baris(tugas, jumlah="n")
+    for t in baris:
+        t.pic_grup = any(a.pic_sendiri for a in getattr(t, "anggota", [t]))
+        t.berjalan = any(a.bisa_diisi for a in getattr(t, "anggota", [t]))
+    konteks = {"menu": "opname", "sesi": sesi, "tugas": tugas, "tugas_baris": baris, "tab": request.GET.get("tab", "")}
     if sesi.status == "buka":
         r = svc_sesi.rekap(sesi)
         tab = konteks["tab"]
@@ -209,7 +217,7 @@ def sesi_detail(request, sesi_id):
             h = hak_pengguna(u)
             if "gudang" in h and "hitung" in svc_tiket.jenis_untuk(h) and not u.is_superuser:
                 admin.append(u)
-        konteks.update(r=r, admin=admin, jalan=sum(1 for t in tugas if t.bisa_diisi))
+        konteks.update(r=r, admin=admin, jalan=sum(1 for t in baris if t.berjalan))   # tugas banyak tempat = satu
     else:
         konteks.update(h=svc_sesi.hasil_ringkas(sesi))
     return render(request, "master/opname_sesi.html", konteks)

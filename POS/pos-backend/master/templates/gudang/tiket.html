@@ -13,14 +13,26 @@
   <b style="font-size:16px">{{ p.nomor }}</b><span>{{ p.ringkas }}</span>
   <span class="ubin-ket">dipesan {{ p.tanggal_pesan|date:"d M" }} · {{ p.n }} barang{% if p.hitung_ulang %} · <b style="color:var(--aksen)">{{ p.hitung_ulang|length }} perlu dihitung ulang</b>{% endif %}</span></a>{% endfor %}
 {% for t in aktif %}
+{% if t.anggota %}
+{% comment %}Satu tugas banyak tempat (22 Des 2026): satu kartu, dikirim sekali untuk semua tempat.{% endcomment %}
+<a class="kartu" href="{% url 'gudang:opname' %}?tugas={{ t.id }}">
+  <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+    <div style="min-width:0"><b class="potong2" style="font-size:16px">#{{ t.nomor }} · {{ t.judul_grup }}</b>
+      <div class="redup kecil potong2" style="margin-top:4px">{{ t.tempat_grup }}{% if t.lingkup_sama %} · {{ t.lingkup_sama }}{% endif %}</div></div>
+    <span class="label awas" style="white-space:nowrap">sisa {% if t.sisa_grup >= 60 %}{% widthratio t.sisa_grup 60 1 %} jam{% else %}{{ t.sisa_grup }} menit{% endif %}</span>
+  </div>
+  <div class="kecil" style="margin-top:8px">Sampai {{ t.batas_grup|date:"l, d M H:i" }} · {{ t.jumlah_grup }} dihitung · <span style="color:var(--aksen)">Kerjakan →</span></div>
+</a>
+{% else %}
 <a class="kartu" href="{% if t.jenis == 'barang' %}{% url 'gudang:tiket_barang' t.id %}{% elif t.jenis == 'hitung' %}{% url 'gudang:opname' %}?tugas={{ t.id }}{% else %}{% url 'gudang:tiket_isi' t.id %}{% endif %}">
   <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
-    <div style="min-width:0"><b class="potong2" style="font-size:16px">#{{ t.id }} · {{ t.tujuan }}</b>
+    <div style="min-width:0"><b class="potong2" style="font-size:16px">#{{ t.nomor }} · {{ t.tujuan }}</b>
       <div class="redup kecil potong2" style="margin-top:4px">{% if t.jenis == 'barang' %}{{ t.izin_teks }} · {{ t.lingkup_teks }}{% elif t.jenis == 'hitung' %}Hitung stok {{ t.lingkup_teks }}{% else %}Pindah stok antar lokasi dan perubahan rak{% if t.lingkup %} · {{ t.lingkup }}{% endif %}{% endif %}</div></div>
     <span class="label awas" style="white-space:nowrap">sisa {% if t.sisa_menit >= 60 %}{% widthratio t.sisa_menit 60 1 %} jam{% else %}{{ t.sisa_menit }} menit{% endif %}</span>
   </div>
   <div class="kecil" style="margin-top:8px">Sampai {{ t.batas|date:"l, d M H:i" }} · {{ t.jumlah_usulan }} {% if t.jenis == 'hitung' %}dihitung{% else %}usulan{% endif %} · <span style="color:var(--aksen)">Kerjakan →</span></div>
 </a>
+{% endif %}
 {% endfor %}
 {% if not jumlah_ambil_tugas and not pesanan and not aktif and not alasan_jumlah %}
 <div class="kartu redup" style="text-align:center;padding:20px 14px;grid-column:1/-1">Belum ada tugas.</div>
@@ -34,8 +46,8 @@
 {% endif %}
 {% if terjadwal %}
 <h3 style="margin:18px 0 8px">Tugas berikutnya</h3>
-<div class="daftar">{% for t in terjadwal %}<div class="brs"><div class="nama"><b>#{{ t.id }} · {{ t.tujuan }}</b>
-  <span class="redup kecil">{% if t.jenis == 'barang' %}{{ t.izin_teks }} · {{ t.lingkup_teks }}{% elif t.jenis == 'hitung' %}Hitung stok {{ t.lingkup_teks }}{% else %}Pindah stok dan rak{% endif %}</span></div>
+<div class="daftar">{% for t in terjadwal %}<div class="brs"><div class="nama"><b>#{{ t.nomor }} · {% if t.anggota %}{{ t.judul_grup }}{% else %}{{ t.tujuan }}{% endif %}</b>
+  <span class="redup kecil">{% if t.anggota %}{{ t.tempat_grup }}{% if t.lingkup_sama %} · {{ t.lingkup_sama }}{% endif %}{% elif t.jenis == 'barang' %}{{ t.izin_teks }} · {{ t.lingkup_teks }}{% elif t.jenis == 'hitung' %}Hitung stok {{ t.lingkup_teks }}{% else %}Pindah stok dan rak{% endif %}</span></div>
   <span class="label">Mulai {{ t.mulai|date:"l, d M H:i" }}</span></div>{% endfor %}</div>
 {% endif %}
 {% if akan_datang %}

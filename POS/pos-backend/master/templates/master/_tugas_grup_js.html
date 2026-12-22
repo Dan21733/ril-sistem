@@ -1,0 +1,10 @@
+<script>
+// Satu tugas banyak tempat (22 Des 2026): ketuk baris tugas untuk melihat / menyembunyikan baris tiap tempat.
+document.querySelectorAll('tr.tg-induk').forEach(tr => tr.addEventListener('click', e => {
+  if (e.target.closest('a, button, form, input, select')) return;
+  const buka = tr.getAttribute('aria-expanded') !== 'true';
+  tr.setAttribute('aria-expanded', String(buka));
+  document.querySelectorAll(`tr.tg-anak[data-induk="${tr.dataset.grup}"]`).forEach(x => { x.hidden = !buka; });
+  const p = tr.querySelector('.tg-panah'); if (p) p.textContent = buka ? '▾ tutup' : '▸ rincian';
+}));
+</script>

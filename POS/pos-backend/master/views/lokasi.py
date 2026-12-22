@@ -312,11 +312,13 @@ def tiket_daftar(request, baru=False):
                         mulai=request.POST.get("mulai") or None, jenis=jenis, izin=request.POST.getlist("izin"),
                         kategori=request.POST.getlist("kategori"), brand=request.POST.getlist("brand"),
                         lokasi=lid, rak=rak_sini, sesi=_sesi_dari(request.POST.get("sesi"), jenis)))
+                # Satu tugas untuk banyak tempat (22 Des 2026): tiap tempat tetap satu tiket, ditandai satu grup.
+                svc_tiket.jadikan_grup(dibuat)
             t = dibuat[0]
             nama = t.untuk.first_name or t.untuk.username
             if len(dibuat) > 1:
-                messages.success(request, f"{len(dibuat)} tugas hitung dibuka untuk {nama}: "
-                                          + ", ".join(nama_lokasi.get(int(x) if x.isdigit() else 0, x) for x in daftar_lokasi) + ".")
+                messages.success(request, f"Tugas hitung #{t.id} dibuka untuk {nama}: {len(dibuat)} tempat ("
+                                          + ", ".join(nama_lokasi.get(int(x) if x.isdigit() else 0, x) for x in daftar_lokasi) + ").")
             else:
                 messages.success(request, f"Tugas #{t.id} dibuka untuk {nama}.")
             for x in dibuat:
@@ -348,13 +350,21 @@ def tiket_daftar(request, baru=False):
             "sesi_buka": _sesi_dari("buka"), "sesi_pilih": request.GET.get("sesi", ""),
         })
     daftar = list(Tiket.objects.select_related("untuk").prefetch_related("baris", "usulan")[:120])
+    # Tempat lain dari tugas banyak tempat yang terpotong batas 120 ikut diambil (22 Des 2026).
+    grup = {t.grup for t in daftar if t.grup}
+    if grup:
+        daftar += list(Tiket.objects.select_related("untuk").prefetch_related("baris", "usulan")
+                       .filter(grup__in=grup).exclude(pk__in=[t.pk for t in daftar]))
     for t in daftar:
         t.jumlah_usulan = (len(t.usulan.all()) if t.jenis == "barang" else t.hitungan.count() if t.sesi_id else
                            (t.opname.baris.count() if t.jenis == "hitung" and hasattr(t, "opname") else len(t.baris.all())))
-    acc = [t for t in daftar if t.status in ("dikirim", "diajukan")]      # termasuk pengajuan karyawan (21 Nov 2026)
-    jalan = [t for t in daftar if t.status == "terbuka" and not t.lewat_batas]
-    lewat = [t for t in daftar if t.status == "terbuka" and t.lewat_batas]
-    selesai = [t for t in daftar if t.status not in ("dikirim", "terbuka", "diajukan")][:40]
+    # Tugas banyak tempat tampil satu baris (22 Des 2026); laporan tiap tempat ada di baris rinciannya.
+    from master.layanan import tiket as svc_tiket
+    daftar = svc_tiket.satukan_baris(daftar)
+    acc = [t for t in daftar if t.keadaan == 0]      # termasuk pengajuan karyawan (21 Nov 2026)
+    jalan = [t for t in daftar if t.keadaan == 1]
+    lewat = [t for t in daftar if t.keadaan == 2]
+    selesai = [t for t in daftar if t.keadaan == 3][:40]
     kelompok = [("Menunggu ACC kamu", acc, "Tidak ada yang menunggu ACC."),
                 ("Sedang dikerjakan", jalan, "Tidak ada tugas yang sedang berjalan.")]
     if lewat:
@@ -461,6 +471,7 @@ def _tiket_hitung_detail(request, t, hak):
     if op is not None and op.status != "draf":
         return redirect("master:opname_detail", opname_id=op.id)
     return render(request, "master/tiket_hitung.html", {
+        "saudara": svc_tiket.saudara(t),
         "batas_awal": (timezone.localtime() + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M"),
         "menu": "tiket", "t": t, "op": op, "jumlah": op.baris.count() if op else 0,
         "lingkup_teks": svc_opname.lingkup_teks(t), "ringkas": _ringkasan_tugas(t),

@@ -1,0 +1,1 @@
+<span class="label {% if t.status == 'selesai' %}baik{% elif t.status == 'ditolak' or t.status == 'batal' %}bahaya{% else %}awas{% endif %}">{% if t.status == 'terbuka' and t.lewat_batas %}Lewat batas{% else %}{{ t.get_status_display }}{% endif %}</span>

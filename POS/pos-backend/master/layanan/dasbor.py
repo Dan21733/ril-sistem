@@ -177,7 +177,8 @@ def lain(request, hak, toko):
         from master.layanan.bukadus import jumlah_menunggu as dus_menunggu
         tambah("Buka dus menunggu ACC", dus_menunggu(), "master:buka_dus")
     if "kelola_lokasi" in hak:
-        tambah("Tugas karyawan menunggu ACC", Tiket.objects.filter(status="dikirim").count(), "master:tiket")
+        from master.layanan.tiket import jumlah_tugas
+        tambah("Tugas karyawan menunggu ACC", jumlah_tugas(Tiket.objects.filter(status="dikirim")), "master:tiket")
     if "kelola_kasir" in hak:
         from master.layanan.nota_tinjau import jumlah_menunggu
         tambah("Nota perlu ACC", jumlah_menunggu(), "master:nota_tinjau")

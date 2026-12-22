@@ -23,7 +23,7 @@ input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;
 {% if r.transaksi_kasir %}<div class="pesan warning">Ada <b>{{ r.transaksi_kasir }}</b> transaksi kasir sejak sesi dibuka. Selisih dihitung terhadap stok saat ACC, jadi barang yang terjual setelah dihitung akan terhitung hilang. Sebaiknya kasir tidak berjualan selama opname.</div>{% endif %}
 
 <div class="kisi" style="margin-bottom:14px">
-  <div class="kartu"><div class="redup kecil">Tugas berjalan</div><div style="font-size:22px;font-weight:600">{{ jalan }} <span class="redup" style="font-size:14px">dari {{ tugas|length }}</span></div></div>
+  <div class="kartu"><div class="redup kecil">Tugas berjalan</div><div style="font-size:22px;font-weight:600">{{ jalan }} <span class="redup" style="font-size:14px">dari {{ tugas_baris|length }}</span></div></div>
   <div class="kartu"><div class="redup kecil">Barang sudah dihitung</div><div style="font-size:22px;font-weight:600">{{ r.jumlah_barang }}</div></div>
   <div class="kartu"><div class="redup kecil">Nilai stok hasil hitung (modal)</div><div style="font-size:22px;font-weight:600">{{ r.nilai|rupiah }}</div>{% if r.tanpa_modal %}<div class="kecil" style="color:var(--bahaya)">{{ r.tanpa_modal|length }} barang belum punya modal</div>{% endif %}</div>
   <div class="kartu"><div class="redup kecil">Nilai selisih</div><div style="font-size:22px;font-weight:600;color:{% if r.nilai_selisih < 0 %}var(--bahaya){% endif %}">{% if r.nilai_selisih < 0 %}-{% endif %}{{ r.nilai_selisih|cut:"-"|rupiah }}</div></div>
@@ -46,11 +46,16 @@ input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;
 <p><a class="tombol utama" href="{% url 'master:tiket_baru' %}?sesi={{ sesi.id }}">+ Tugas hitung untuk sesi ini</a> <span class="redup kecil">Satu tugas per orang/tablet: lokasi + kategori atau rak (boleh semua barang). Mereka tidak melihat stok sistem.</span></p>
 <div class="gulir"><table>
   <tr><th>Tugas</th><th>Untuk</th><th>Lokasi · lingkup</th><th class="angka">Hitungan</th><th>Status</th><th></th></tr>
-  {% for t in tugas %}<tr><td><b>#{{ t.id }}</b> {{ t.tujuan }}</td><td>{{ t.untuk.first_name|default:t.untuk.username }}{% if t.pic_sendiri %} <span class="label bahaya" title="Menghitung lokasi yang ia pegang sendiri">PIC lokasi ini</span>{% endif %}</td><td>{{ t.lingkup_teks }}</td><td class="angka">{{ t.n }}</td>
-    <td>{% if t.bisa_diisi %}<span class="label awas">dihitung · s/d {{ t.batas|date:"H:i" }}</span>{% elif t.status == 'terbuka' %}<span class="label">lewat batas</span>{% else %}<span class="label {% if t.status == 'dikirim' %}baik{% elif t.status == 'batal' %}bahaya{% endif %}">{{ t.get_status_display }}</span>{% endif %}</td>
-    <td style="white-space:nowrap">{% if t.status == 'dikirim' or t.status == 'terbuka' %}
-      <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="aksi" value="kembalikan"><input type="hidden" name="tiket" value="{{ t.id }}"><button class="tombol kecil" type="submit">Buka lagi 4 jam</button></form>
-      <form method="post" style="display:inline" data-tanya="Batalkan tugas #{{ t.id }}? Hitungannya tidak dipakai.">{% csrf_token %}<input type="hidden" name="aksi" value="batal_tugas"><input type="hidden" name="tiket" value="{{ t.id }}"><button class="tombol kecil bahaya" type="submit">Batalkan</button></form>{% endif %}</td></tr>
+  {% for t in tugas_baris %}{% if t.anggota %}
+  {% comment %}Satu tugas banyak tempat (22 Des 2026): satu baris; ketuk untuk tiap tempat, hitungan, dan aksinya.{% endcomment %}
+  <tr class="tg-induk" data-grup="{{ t.id }}" style="cursor:pointer" aria-expanded="false"><td><b>#{{ t.id }}</b> {{ t.judul_grup }}</td><td>{{ t.untuk.first_name|default:t.untuk.username }}{% if t.pic_grup %} <span class="label bahaya" title="Menghitung lokasi yang ia pegang sendiri">PIC lokasi ini</span>{% endif %}</td>
+    <td>{{ t.tempat_grup }} <span class="tg-panah">▸ rincian</span></td><td class="angka">{{ t.jumlah_grup }}</td>
+    <td>{% include "master/_label_sesi_tugas.html" with t=t.wakil %}{% if t.jumlah_wakil < t.anggota|length %} <span class="kecil redup">{{ t.jumlah_wakil }} dari {{ t.anggota|length }} tempat</span>{% endif %}</td><td></td></tr>
+  {% for a in t.anggota %}<tr class="tg-anak" data-induk="{{ t.id }}" hidden><td class="kecil">↳ #{{ a.id }} <b>{{ a.tempat }}</b></td><td>{% if a.pic_sendiri %}<span class="label bahaya" title="Menghitung lokasi yang ia pegang sendiri">PIC lokasi ini</span>{% endif %}</td><td>{{ a.lingkup_teks }}</td><td class="angka">{{ a.n }}</td>
+    <td>{% include "master/_label_sesi_tugas.html" with t=a %}</td><td style="white-space:nowrap">{% include "master/_aksi_sesi_tugas.html" with t=a %}</td></tr>{% endfor %}
+  {% else %}<tr><td><b>#{{ t.id }}</b> {{ t.tujuan }}</td><td>{{ t.untuk.first_name|default:t.untuk.username }}{% if t.pic_sendiri %} <span class="label bahaya" title="Menghitung lokasi yang ia pegang sendiri">PIC lokasi ini</span>{% endif %}</td><td>{{ t.lingkup_teks }}</td><td class="angka">{{ t.n }}</td>
+    <td>{% include "master/_label_sesi_tugas.html" %}</td>
+    <td style="white-space:nowrap">{% include "master/_aksi_sesi_tugas.html" %}</td></tr>{% endif %}
   {% empty %}<tr><td colspan="6" class="redup" style="padding:24px;text-align:center">Belum ada tugas. Buka satu tugas untuk tiap orang yang menghitung.</td></tr>{% endfor %}
 </table></div>
 
@@ -260,7 +265,11 @@ document.querySelectorAll('form').forEach(f => f.addEventListener('submit', e =>
 {% else %}<div class="pesan info">Sesi ini dibatalkan. Stok tidak berubah.</div>{% endif %}
 <h3>Tugas</h3>
 <div class="gulir"><table><tr><th>Tugas</th><th>Untuk</th><th>Lingkup</th><th class="angka">Hitungan</th><th>Status</th></tr>
-{% for t in tugas %}<tr><td>#{{ t.id }} {{ t.tujuan }}</td><td>{{ t.untuk.first_name|default:t.untuk.username }}</td><td>{{ t.lingkup_teks }}</td><td class="angka">{{ t.n }}</td><td>{{ t.get_status_display }}</td></tr>{% endfor %}
+{% for t in tugas_baris %}{% if t.anggota %}<tr class="tg-induk" data-grup="{{ t.id }}" style="cursor:pointer" aria-expanded="false"><td>#{{ t.id }} {{ t.judul_grup }}</td><td>{{ t.untuk.first_name|default:t.untuk.username }}</td><td>{{ t.anggota|length }} tempat <span class="tg-panah">▸ rincian</span></td><td class="angka">{{ t.jumlah_grup }}</td><td>{% if t.status_sama %}{{ t.get_status_display }}{% endif %}</td></tr>
+{% for a in t.anggota %}<tr class="tg-anak" data-induk="{{ t.id }}" hidden><td class="kecil">↳ #{{ a.id }} {{ a.tempat }}</td><td></td><td>{{ a.lingkup_teks }}</td><td class="angka">{{ a.n }}</td><td>{{ a.get_status_display }}</td></tr>{% endfor %}
+{% else %}<tr><td>#{{ t.id }} {{ t.tujuan }}</td><td>{{ t.untuk.first_name|default:t.untuk.username }}</td><td>{{ t.lingkup_teks }}</td><td class="angka">{{ t.n }}</td><td>{{ t.get_status_display }}</td></tr>{% endif %}{% endfor %}
 </table></div>
 {% endif %}
+<style>.tg-anak td{background:var(--latar-2,#f6f5f2)}.tg-anak td:first-child{padding-left:22px}.tg-panah{color:var(--aksen);white-space:nowrap}</style>
+{% include "master/_tugas_grup_js.html" %}
 {% endblock %}

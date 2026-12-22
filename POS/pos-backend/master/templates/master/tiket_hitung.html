@@ -3,6 +3,7 @@
 {% block isi %}
 <p class="kecil"><a href="{% url 'master:tiket' %}">Tugas karyawan</a> /</p>
 <h2>Tugas #{{ t.id }} · hitung stok</h2>
+{% include "master/_saudara_tugas.html" %}
 {% include "master/_tiket_pengajuan.html" %}
 {% include "master/_ringkasan_tugas.html" %}
 {% if t.status == 'terbuka' %}

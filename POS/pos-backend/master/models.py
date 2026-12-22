@@ -1202,6 +1202,9 @@ class Tiket(models.Model):
     catatan_putusan = models.CharField(max_length=300, blank=True, default="")
     # Tugas hitung yang menjadi bagian sesi opname besar (mis. Opname Desember 2026).
     sesi = models.ForeignKey("SesiOpname", null=True, blank=True, on_delete=models.PROTECT, related_name="tugas")
+    # Satu tugas untuk banyak tempat (22 Des 2026): tiap tempat tetap satu Tiket (laporan per lokasi tetap ada),
+    # semuanya bertanda grup = id Tiket pertama. Karyawan dan pemilik melihatnya sebagai satu tugas; dikirim sekaligus.
+    grup = models.PositiveIntegerField(null=True, blank=True, db_index=True)
 
     class Meta:
         db_table = "master_tiket"

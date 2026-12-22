@@ -3,7 +3,9 @@
 {% block isi %}
 {% comment %}
 Opname satu halaman (21 Des 2026). Semua tugas hitung karyawan di satu halaman: pindah gudang/tugas lewat pilihan
-di atas, tanpa pindah halaman. Data (barang, tugas, rak, hitungan) diambil dari opname_data lalu disimpan di tablet
+di atas, tanpa pindah halaman. Satu tugas bisa untuk banyak tempat (22 Des 2026): tiap tempat tetap satu tiket di
+server (laporan per lokasi), di sini tampil sebagai satu tugas (nomor = grup) dan dikirim sekali untuk semua tempat.
+Data (barang, tugas, rak, hitungan) diambil dari opname_data lalu disimpan di tablet
 (IndexedDB "gudang-opname"); antrean hitungan di localStorage dengan kunci yang sama seperti halaman hitung per tugas
 (sesi-hitung-<id>), jadi antrean lama ikut terbawa. Halaman ini disimpan service worker (/gudang/sw.js) supaya bisa
 dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke sini (hitungan buta).
@@ -13,6 +15,8 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
 .op [hidden],.op-toast[hidden],.op-rakbaru [hidden]{display:none!important}
 .op-tugas{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 10px;margin:0 -2px}
 .op-tugas::-webkit-scrollbar{display:none}
+.op-nomor{flex:0 0 auto;align-self:center;font-size:12px;font-weight:600;color:var(--redup);padding:0 0 0 10px;margin-left:2px;border-left:1px solid var(--garis-kuat);white-space:nowrap}
+.op-nomor:first-child{padding-left:2px;margin-left:0;border-left:0}
 .op-chip{flex:0 0 auto;position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:140px;max-width:260px;padding:10px 26px 9px 14px;border-radius:12px;border:1px solid var(--garis-kuat);background:var(--kartu);color:var(--teks);font:inherit;text-align:left;cursor:pointer}
 .op-chip b{font-size:15px;line-height:1.25;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .op-chip small{font-size:12px;color:var(--redup);white-space:nowrap}
@@ -222,6 +226,9 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
   };
   const fmt = iso => { try { return new Date(iso).toLocaleString('id-ID', {weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'}); } catch (e) { return iso; } };
   const bisaDiisi = d => { const k = Date.now(); return (!d.mulai || Date.parse(d.mulai) <= k) && Date.parse(d.batas) > k; };
+  // Satu tugas banyak tempat: nomor yang dilihat karyawan sama untuk semua tempatnya (data lama tanpa grup = id).
+  const nomor = d => d.grup || d.id;
+  const anggotaGrup = d => tugas.filter(x => nomor(x) === nomor(d));
 
   let barang = [], perId = new Map(), versi = '';
   let tugas = [];                 // urutan tampil (dari server / simpanan)
@@ -282,8 +289,10 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     return {total: daftar.length, selesai: daftar.filter(r => keadaanSelesai(s, r.kode)).length};
   }
   function namaTugas(d){
-    const dasar = x => x.lokasi ? x.lokasi.nama : (x.judul || 'Tugas #' + x.id);
-    return tugas.filter(x => dasar(x) === dasar(d)).length > 1 ? dasar(d) + ' #' + d.id : dasar(d);
+    const dasar = x => x.lokasi ? x.lokasi.nama : (x.judul || 'Tugas #' + nomor(x));
+    const sama = tugas.filter(x => dasar(x) === dasar(d));
+    if (sama.length < 2) return dasar(d);
+    return dasar(d) + ' #' + (sama.filter(x => nomor(x) === nomor(d)).length > 1 ? d.id : nomor(d));
   }
   const pendek = k => (k && rakSel.querySelector(`option[value="${CSS.escape(k)}"]`)?.dataset.pendek) || k;
   const namaRak = k => k ? (rakSel.querySelector(`option[value="${CSS.escape(k)}"]`)?.dataset.label || 'Rak ' + k) : 'Tanpa rak';
@@ -311,23 +320,32 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
   function gambarTugas(){
     const w = $('op-tugas');
     w.hidden = !tugas.length;
-    w.replaceChildren(...tugas.map(d => {
-      const s = T.get(d.id), b = document.createElement('button');
-      b.type = 'button'; b.className = 'op-chip' + (bisaDiisi(d) ? '' : ' tutup');
-      b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(!!aktif && aktif.id === d.id));
-      const nm = document.createElement('b'); nm.textContent = namaTugas(d);
-      const k = kemajuan(s), ket = document.createElement('small');
-      ket.textContent = [jumlahBarang(s) + ' barang', d.sesi && k.total ? k.selesai + '/' + k.total + ' rak' : '',
-        bisaDiisi(d) ? '' : (Date.parse(d.batas) <= Date.now() ? 'lewat batas' : 'belum mulai')].filter(Boolean).join(' · ');
-      b.append(nm, ket);
-      const salah = Object.keys(s.gagal).length || s.pesan, n = jumlahAntri(s);
-      if (salah || n) {
-        const t = document.createElement('span'); t.className = 'titik' + (salah ? ' gagal' : '');
-        t.title = salah ? 'Ada yang ditolak server' : n + ' menunggu terkirim'; b.append(t);
+    const banyakTugas = new Set(tugas.map(nomor)).size > 1, isi = [];
+    tugas.forEach((d, i) => {
+      if (banyakTugas && (!i || nomor(tugas[i - 1]) !== nomor(d))) {
+        const l = document.createElement('span'); l.className = 'op-nomor'; l.setAttribute('role', 'presentation');
+        l.textContent = 'Tugas #' + nomor(d); isi.push(l);
       }
-      b.addEventListener('click', () => pilihTugas(d.id));
-      return b;
-    }));
+      isi.push(chipTugas(d));
+    });
+    w.replaceChildren(...isi);
+  }
+  function chipTugas(d){
+    const s = T.get(d.id), b = document.createElement('button');
+    b.type = 'button'; b.className = 'op-chip' + (bisaDiisi(d) ? '' : ' tutup');
+    b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(!!aktif && aktif.id === d.id));
+    const nm = document.createElement('b'); nm.textContent = namaTugas(d);
+    const k = kemajuan(s), ket = document.createElement('small');
+    ket.textContent = [jumlahBarang(s) + ' barang', d.sesi && k.total ? k.selesai + '/' + k.total + ' rak' : '',
+      bisaDiisi(d) ? '' : (Date.parse(d.batas) <= Date.now() ? 'lewat batas' : 'belum mulai')].filter(Boolean).join(' · ');
+    b.append(nm, ket);
+    const salah = Object.keys(s.gagal).length || s.pesan, n = jumlahAntri(s);
+    if (salah || n) {
+      const t = document.createElement('span'); t.className = 'titik' + (salah ? ' gagal' : '');
+      t.title = salah ? 'Ada yang ditolak server' : n + ' menunggu terkirim'; b.append(t);
+    }
+    b.addEventListener('click', () => pilihTugas(d.id));
+    return b;
   }
   function geserChip(){
     const w = $('op-tugas'), c = w.querySelector('[aria-selected="true"]');
@@ -339,7 +357,8 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     const d = aktif.d, h = $('op-judul');
     $('op-kepala').hidden = false;
     h.textContent = namaTugas(d) + ' ';
-    const kecil = document.createElement('small'); kecil.textContent = '#' + d.id; h.append(kecil);
+    const n = anggotaGrup(d).length;
+    const kecil = document.createElement('small'); kecil.textContent = '#' + nomor(d) + (n > 1 ? ` · ${n} tempat` : ''); h.append(kecil);
     let lingkup = d.lingkup_teks || '';
     if (d.lokasi && lingkup.startsWith('di ' + d.lokasi.nama)) lingkup = lingkup.slice(('di ' + d.lokasi.nama).length).replace(/^ · /, '');
     $('op-sub').textContent = [d.sesi_nama, lingkup, 'sampai ' + fmt(d.batas)].filter(Boolean).join(' · ')
@@ -363,6 +382,9 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     el.hidden = !teks; el.textContent = teks;
   }
   function gambarAkhir(){
+    const grup = anggotaGrup(aktif.d).map(d => T.get(d.id)).filter(Boolean);
+    if (grup.length > 1) return gambarAkhirGrup(grup);
+    $('serahkan').textContent = 'Kirim ke pemilik';
     const s = aktif, n = jumlahAntri(s), k = kemajuan(s), nb = jumlahBarang(s);
     $('akhir-judul').textContent = 'Selesai menghitung di ' + namaTugas(s.d) + '?';
     $('akhir-ket').textContent = n ? `Masih ada ${n} hitungan menunggu terkirim. Cari sinyal dulu.`
@@ -370,6 +392,20 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
       : [nb + ' barang dihitung', s.d.sesi && k.total ? `${k.selesai} dari ${k.total} rak ditandai selesai` : ''].filter(Boolean).join(' · ')
         + '. Setelah dikirim tidak bisa diubah lagi.';
     $('serahkan').classList.toggle('tunggu', n > 0 || !nb);
+  }
+  // Tugas banyak tempat: ringkasan tiap tempat, satu tombol kirim untuk semuanya.
+  function gambarAkhirGrup(grup){
+    const n = grup.reduce((j, x) => j + jumlahAntri(x), 0), belum = grup.filter(x => !jumlahBarang(x));
+    $('akhir-judul').textContent = `Selesai menghitung ${grup.length} tempat?`;
+    const ringkas = grup.map(x => {
+      const nb = jumlahBarang(x), k = kemajuan(x);
+      return namaTugas(x.d) + ' ' + (nb ? nb + ' barang' + (x.d.sesi && k.total ? `, ${k.selesai}/${k.total} rak` : '') : 'belum ada');
+    }).join(' · ');
+    $('akhir-ket').textContent = ringkas + '. ' + (n ? `Masih ada ${n} hitungan menunggu terkirim. Cari sinyal dulu.`
+      : belum.length ? 'Semua tempat dikirim sekaligus setelah semuanya dihitung.'
+      : 'Semua tempat dikirim sekaligus; setelah dikirim tidak bisa diubah lagi.');
+    $('serahkan').textContent = 'Kirim semua tempat';
+    $('serahkan').classList.toggle('tunggu', n > 0 || belum.length > 0);
   }
   function kosong(judul, teks, tombol){
     aktif = null;
@@ -791,6 +827,10 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     ganti = data.ganti || {};
     if (data.denah) { denah = data.denah; if (window.pilihRak) pilihRak.gantiDenah(denah); }
     tugas = Array.isArray(data.tugas) ? data.tugas : [];
+    // Tempat satu tugas berdampingan; urutan tugas = kemunculan pertamanya (server: batas terdekat dulu).
+    const awalG = new Map();
+    tugas.forEach((d, i) => { if (!awalG.has(nomor(d))) awalG.set(nomor(d), i); });
+    tugas = tugas.map((d, i) => [d, i]).sort((a, b) => (awalG.get(nomor(a[0])) - awalG.get(nomor(b[0]))) || (a[1] - b[1])).map(x => x[0]);
     const ada = new Set(tugas.map(d => d.id));
     [...T.keys()].forEach(id => { if (!ada.has(id)) T.delete(id); });
     tugas.forEach(keadaan);
@@ -916,22 +956,41 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
   async function serahkan(){
     const s = aktif;
     if (!s) return;
-    if (jumlahAntri(s)) { toast('Masih ada hitungan yang belum terkirim. Cari sinyal dulu.', true); return; }
-    if (!jumlahBarang(s)) { toast('Belum ada barang yang dihitung di ' + namaTugas(s.d) + '.', true); return; }
-    const oleh = await window.tanya(`Kirim hitungan ${namaTugas(s.d)} (#${s.d.id}) ke pemilik?\nSetelah dikirim tidak bisa diubah lagi.`,
+    const grup = anggotaGrup(s.d).map(d => T.get(d.id)).filter(Boolean), banyak = grup.length > 1;
+    const buka = x => x && x !== s ? {teks: 'Buka ' + namaTugas(x.d), jalan: () => pilihTugas(x.d.id)} : null;
+    if (grup.some(x => jumlahAntri(x))) { toast('Masih ada hitungan yang belum terkirim. Cari sinyal dulu.', true); return; }
+    const belum = grup.filter(x => !jumlahBarang(x));
+    if (belum.length) {
+      toast('Belum ada barang yang dihitung di ' + belum.map(x => namaTugas(x.d)).join(', ') + '.', true, buka(belum[0])); return;
+    }
+    const tutup = grup.filter(x => !bisaDiisi(x.d));
+    if (tutup.length) {
+      toast(tutup.map(x => namaTugas(x.d)).join(', ') + ' sudah lewat batas waktu. Minta pemilik membuka lagi, lalu kirim.', true); return;
+    }
+    const nama = banyak ? `${grup.length} tempat (${grup.map(x => namaTugas(x.d)).join(', ')})` : namaTugas(s.d);
+    const oleh = await window.tanya(`Kirim hitungan ${nama} ke pemilik?${banyak ? '\nSemua tempat dikirim sekaligus.' : ''}\nSetelah dikirim tidak bisa diubah lagi.`,
       {ya: 'Kirim', isian: 'Dihitung oleh (mis. Andi, Budi)', nilai: NAMA});
     if (oleh === false) return;
     if (!String(oleh).trim()) { toast('Isi siapa yang menghitung.', true); return; }
     const tb = $('serahkan'); tb.disabled = true;
+    const isi = banyak ? {grup: nomor(s.d), ids: grup.map(x => x.id), dihitung_oleh: String(oleh).trim()}
+      : {id: s.d.id, dihitung_oleh: String(oleh).trim()};
     try {
       const r = await fetch(ALAMAT.serahkan, {method: 'POST', redirect: 'manual', credentials: 'same-origin',
-        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf}, body: JSON.stringify({id: s.d.id, dihitung_oleh: String(oleh).trim()})});
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf}, body: JSON.stringify(isi)});
       if (r.type === 'opaqueredirect' || r.status === 302) { sesiHabis(); return; }
       if (r.status === 403) { await tokenBaru(); toast('Tekan Kirim sekali lagi.', true); return; }
       const d = await r.json().catch(() => ({}));
-      if (!r.ok) { toast(d.pesan || 'Gagal mengirim ke pemilik.', true); return; }
-      [s.kunci, s.kunci + '-rak', s.kunci + '-selesai'].forEach(k => lokal.hapus(k));
-      tugas = tugas.filter(x => x.id !== s.id); T.delete(s.id); aktif = null;
+      if (!r.ok) {
+        const salah = (d.tempat || []).map(id => T.get(id)).find(Boolean);
+        toast(d.pesan || 'Gagal mengirim ke pemilik.', true, buka(salah));
+        if (d.perbarui) perbarui(true);
+        return;
+      }
+      // Semua tempat tugas ini keluar dari tablet (yang tidak ikut terkirim memang sudah tidak terbuka di server).
+      const pergi = new Set([...(d.terkirim || []), ...grup.map(x => x.id)]);
+      pergi.forEach(id => { const x = T.get(id); if (x) [x.kunci, x.kunci + '-rak', x.kunci + '-selesai'].forEach(k => lokal.hapus(k)); T.delete(id); });
+      tugas = tugas.filter(x => !pergi.has(x.id)); aktif = null;
       simpanPotret(true);
       toast(d.pesan || 'Terkirim ke pemilik.');
       if (tugas.length) pilihAwal();

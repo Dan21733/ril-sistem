@@ -583,15 +583,22 @@ JENIS_TUGAS = [("barang", "Data barang", "Harga jual, floor, alias, aktif/nonakt
 
 @perlu_hp("kelola_lokasi")
 def tugas(request):
+    from master.layanan import tiket as svc_tiket
     semua = list(Tiket.objects.select_related("untuk").prefetch_related("baris", "usulan").order_by("-id")[:80])
+    grup = {t.grup for t in semua if t.grup}
+    if grup:   # tempat lain dari tugas banyak tempat yang terpotong batas ikut diambil (22 Des 2026)
+        semua += list(Tiket.objects.select_related("untuk").prefetch_related("baris", "usulan")
+                      .filter(grup__in=grup).exclude(pk__in=[t.pk for t in semua]))
     for t in semua:
         t.jumlah = (len(t.usulan.all()) if t.jenis == "barang" else len(t.baris.all()) if t.jenis == "lokasi" else None)
+    # Tugas banyak tempat satu baris; tiap tempat ada di halaman detailnya.
+    baris = svc_tiket.satukan_baris(semua, jumlah="jumlah")
     return _tampil(request, "hp/tugas.html", {
         "tab": "tugas",
-        "kelompok": [("Menunggu ACC kamu", [t for t in semua if t.status == "dikirim"]),
-                     ("Sedang dikerjakan", [t for t in semua if t.status == "terbuka" and not t.lewat_batas]),
-                     ("Lewat batas", [t for t in semua if t.status == "terbuka" and t.lewat_batas]),
-                     ("Selesai", [t for t in semua if t.status in ("selesai", "ditolak", "batal")][:20])],
+        "kelompok": [("Menunggu ACC kamu", [t for t in baris if t.keadaan == 0 and t.status != "diajukan"]),
+                     ("Sedang dikerjakan", [t for t in baris if t.keadaan == 1]),
+                     ("Lewat batas", [t for t in baris if t.keadaan == 2]),
+                     ("Selesai", [t for t in baris if t.keadaan == 3][:20])],
     })
 
 
@@ -671,6 +678,7 @@ def tugas_detail(request, tiket_id):
             return _jawab(False, str(e), 400)
     from datetime import timedelta
     isi = {"tab": "tugas", "t": t, "ringkas": _ringkasan_tugas(t), "lihat_modal": "lihat_modal" in hak, "baris": [],
+           "saudara": svc_tiket.saudara(t),
            "batas_awal": (timezone.localtime() + timedelta(hours=4)).strftime("%Y-%m-%dT%H:00")}
     if t.jenis == "barang":
         isi["baris"] = svc_barang.rincian(t, lihat_modal="lihat_modal" in hak)

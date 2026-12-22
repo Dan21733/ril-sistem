@@ -252,8 +252,9 @@ def konteks(request):
     def _tugas_acc():
         if "kelola_lokasi" not in hak_pengguna(user):
             return 0
+        from master.layanan.tiket import jumlah_tugas
         from master.models import Tiket
-        return Tiket.objects.filter(status="dikirim").count()
+        return jumlah_tugas(Tiket.objects.filter(status="dikirim"))   # tugas banyak tempat dihitung satu (22 Des 2026)
 
     def _tema():
         if not getattr(user, "is_authenticated", False):

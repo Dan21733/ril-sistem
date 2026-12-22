@@ -1,0 +1,3 @@
+{% if t.status == 'dikirim' or t.status == 'terbuka' %}
+      <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="aksi" value="kembalikan"><input type="hidden" name="tiket" value="{{ t.id }}"><button class="tombol kecil" type="submit">Buka lagi 4 jam</button></form>
+      <form method="post" style="display:inline" data-tanya="Batalkan {% if t.tempat %}{{ t.tempat }} di tugas #{{ t.grup }}{% else %}tugas #{{ t.id }}{% endif %}? Hitungannya tidak dipakai.">{% csrf_token %}<input type="hidden" name="aksi" value="batal_tugas"><input type="hidden" name="tiket" value="{{ t.id }}"><button class="tombol kecil bahaya" type="submit">Batalkan</button></form>{% endif %}

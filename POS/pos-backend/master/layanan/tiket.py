@@ -525,3 +525,140 @@ def kirim(pengguna, t, catatan=""):
     t.catatan_admin = rapikan_teks(catatan)[:500]
     t.save()
     layanan.catat(pengguna, objek="tiket", kolom="status", baru=f"Tiket #{t.id} dikirim: {t.baris.count()} usulan")
+
+
+# ---------------------------------------------------------------------------
+# Satu tugas untuk banyak tempat (22 Des 2026)
+# ---------------------------------------------------------------------------
+
+
+def kunci_grup(t):
+    """Semua tempat satu tugas berkunci sama: id tiket pertamanya. Tugas satu tempat: id-nya sendiri."""
+    return t.grup or t.pk
+
+
+def satukan(daftar):
+    """Kelompokkan tiket satu grup (urutan kemunculan pertama dipertahankan): [[Tiket, ...], ...]."""
+    per, urut = {}, []
+    for t in daftar:
+        k = kunci_grup(t)
+        if k not in per:
+            per[k] = []
+            urut.append(k)
+        per[k].append(t)
+    return [sorted(per[k], key=lambda x: x.pk) for k in urut]
+
+
+def judul_grup(anggota):
+    """Judul satu tugas banyak tempat: judul bersama kalau semua sama, kalau tidak "Hitung stok di N tempat"."""
+    judul = {t.tujuan for t in anggota}
+    return judul.pop() if len(judul) == 1 else f"Hitung stok di {len(anggota)} tempat"
+
+
+def peta_tempat(daftar):
+    """{id lokasi: nama} untuk semua tiket di daftar, satu query (dipakai nama_tempat di daftar panjang)."""
+    from master.models import Lokasi
+    ids = {(t.saring or {}).get("lokasi") for t in daftar} - {None, ""}
+    return dict(Lokasi.objects.filter(pk__in=[i for i in ids if str(i).isdigit()]).values_list("pk", "nama"))
+
+
+def nama_tempat(t, peta=None):
+    """Nama lokasi tugas hitung (untuk daftar tempat satu tugas); judul tugas kalau tanpa lokasi."""
+    lid = (t.saring or {}).get("lokasi")
+    if peta is None:
+        peta = peta_tempat([t])
+    return peta.get(int(lid)) if str(lid).isdigit() and int(lid) in peta else t.tujuan
+
+
+def jadikan_grup(daftar):
+    """Tiket yang dibuka sekaligus untuk banyak tempat jadi satu tugas: grup = id tiket pertama."""
+    daftar = [t for t in daftar if t is not None]
+    if len(daftar) > 1:
+        g = min(t.pk for t in daftar)
+        Tiket.objects.filter(pk__in=[t.pk for t in daftar]).update(grup=g)
+        for t in daftar:
+            t.grup = g
+    return daftar
+
+
+def anggota_grup(t):
+    """Semua tempat satu tugas (urut id), termasuk t sendiri; tugas satu tempat = [t]."""
+    if not t.grup:
+        return [t]
+    return list(Tiket.objects.filter(grup=t.grup).select_related("untuk").order_by("id"))
+
+
+def saudara(t):
+    """Semua tempat satu tugas untuk navigasi antar laporan per lokasi: Tiket + `tempat`, `ini` (tiket yang
+    sedang dibuka), `op` (laporan opname yang sudah dikirim, kalau ada), `status_singkat`. Tugas satu tempat = []."""
+    anggota = anggota_grup(t)
+    if len(anggota) < 2:
+        return []
+    from master.models import Opname
+    ops = {o.tiket_id: o for o in Opname.objects.filter(tiket__in=anggota).exclude(status="draf")}
+    peta = peta_tempat(anggota)
+    for a in anggota:
+        a.tempat, a.ini, a.op = nama_tempat(a, peta), a.pk == t.pk, ops.get(a.pk)
+        if a.op is not None:
+            a.status_singkat = {"diajukan": "menunggu ACC", "disetujui": "sudah ACC", "ditolak": "ditolak"}.get(
+                a.op.status, a.op.get_status_display())
+        elif a.status == "terbuka":
+            a.status_singkat = "lewat batas" if a.lewat_batas else ("terjadwal" if a.belum_mulai else "masih dihitung")
+        else:
+            a.status_singkat = a.get_status_display().lower()
+    return anggota
+
+
+def keadaan(t):
+    """Untuk daftar tugas: 0 menunggu ACC/pengajuan, 1 dikerjakan/terjadwal, 2 lewat batas, 3 selesai/ditolak/batal."""
+    if t.status in ("dikirim", "diajukan"):
+        return 0
+    if t.status == "terbuka":
+        return 2 if t.lewat_batas else 1
+    return 3
+
+
+def satukan_baris(daftar, jumlah="jumlah_usulan"):
+    """Daftar tugas dengan tugas banyak tempat jadi satu baris (22 Des 2026). Tiket pertama mewakili:
+    `nomor` = nomor tugas (sama untuk semua tempatnya), `keadaan` = yang paling perlu perhatian di antara
+    tempatnya. Kalau lebih dari satu tempat: `anggota` (tiap tempat dengan `tempat` = nama lokasi), `judul_grup`,
+    `jumlah_grup` (jumlah atribut `jumlah`), `wakil` (tempat pertama dalam keadaan itu, labelnya dipakai baris
+    grup) dan `jumlah_wakil`, `batas_grup`, `sisa_grup` (kalau ada sisa_menit), `lingkup_grup` (kalau ada
+    lingkup_teks), `status_sama`."""
+    hasil, peta = [], None
+    for anggota in satukan(daftar):
+        t = anggota[0]
+        t.nomor = kunci_grup(t)
+        for a in anggota:
+            a.keadaan = keadaan(a)
+        t.keadaan = min(a.keadaan for a in anggota)
+        if len(anggota) > 1:
+            if peta is None:
+                peta = peta_tempat([x for x in daftar if x.grup])
+            for a in anggota:
+                a.tempat = nama_tempat(a, peta)
+            t.anggota, t.judul_grup = anggota, judul_grup(anggota)
+            t.jumlah_grup = sum(getattr(a, jumlah, 0) or 0 for a in anggota)
+            sama = [a for a in anggota if a.keadaan == t.keadaan]
+            t.wakil, t.jumlah_wakil = sama[0], len(sama)
+            t.batas_grup = min(a.batas for a in anggota)
+            if all(hasattr(a, "sisa_menit") for a in anggota):
+                t.sisa_grup = min(a.sisa_menit for a in anggota)
+            t.lingkup_grup = "; ".join((getattr(a, "lingkup_teks", "") or "").removeprefix("di ") or a.tempat
+                                       for a in anggota)
+            t.tempat_grup = ", ".join(a.tempat for a in anggota)
+            # Lingkup yang sama di semua tempat (mis. "semua barang"), tanpa nama lokasinya; beda = kosong.
+            sisa = {(getattr(a, "lingkup_teks", "") or "").partition(" · ")[2] for a in anggota}
+            t.lingkup_sama = sisa.pop() if len(sisa) == 1 else ""
+            t.status_sama = len({("lewat" if a.status == "terbuka" and a.lewat_batas else a.status)
+                                 for a in anggota}) == 1
+        hasil.append(t)
+    return hasil
+
+
+def jumlah_tugas(qs):
+    """Banyaknya tugas (tugas banyak tempat dihitung satu) dari queryset Tiket."""
+    from django.db.models import IntegerField
+    from django.db.models.functions import Coalesce
+    return qs.order_by().annotate(_k=Coalesce("grup", "id", output_field=IntegerField())).values("_k").distinct().count()
+
