@@ -8,6 +8,8 @@ data-tempat = nama lokasi, data-nama = nama rak (keduanya boleh kosong).
 Kode lain yang mengubah isi/nilai select lewat JS memanggil window.pilihRak.segarkan(select).
 Denah (22 Des 2026) bisa ditampilkan/disembunyikan lewat tombol di baris ruangan; pilihan terakhir diingat di
 perangkat itu. Aplikasi gudang (include dengan denah_tutup) awalnya tanpa denah supaya daftar rak langsung terlihat.
+Halaman yang boleh menambah rak memanggil window.pilihRak.aturTambah(select, fn): ruangan tanpa rak jadi bisa dipilih
+dan menampilkan tombol "+ Rak di <ruangan>" yang memanggil fn(nama ruangan).
 {% endcomment %}{% load master_tags %}{% denah_pemilih %}
 <style>
 .pr-tombol{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-height:40px;padding:8px 10px;border:1px solid var(--garis-kuat);border-radius:8px;background:#fff;font:inherit;color:var(--teks);text-align:left;cursor:pointer}
@@ -35,6 +37,11 @@ tr:hover td .pr-tombol.sel,td .pr-tombol.sel:focus{border-color:var(--garis-kuat
 .pr-panel .pr-denah .pr-dk{min-width:0;min-height:0;padding:2px;font-size:12px;font-weight:600;line-height:1.1;overflow:hidden;border-radius:6px;display:flex;align-items:center;justify-content:center;text-align:center}
 .pr-panel .pr-dk.dk-ruang{background:#fff;border:2px solid #6b6256;color:#3d362c}
 .pr-panel .pr-dk.dk-ruang.dk-kosong{background:#f6f4ef;border:2px dashed #b4ab9d;color:#9a9083;font-weight:500;white-space:pre-line}
+.pr-panel .pr-dk.dk-ruang.dk-kosong.aktif{background:var(--aksen);border-color:var(--aksen);color:#fff}
+.pr-panel .pr-ruang button.pr-ruang-kosong{border-style:dashed}
+.pr-tambah{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:10px 2px}
+.pr-tambah span{color:var(--redup)}
+.pr-panel .pr-tambah button{background:var(--aksen);border-color:var(--aksen);color:#fff;font-weight:600;min-height:44px}
 .pr-panel .pr-dk.dk-rak{background:#fdf3d7;border:2px solid #d4a514;color:#6b4f00}
 .pr-panel .pr-dk.dk-area{background:#e6f2ee;border:2px dashed #0f6e56;color:#085041}.pr-panel .pr-dk.dk-sementara{background:#fde8e8;border-color:#c0392b;color:#7a1d14}
 .pr-dk.dk-pintu{border:2px dotted #888;color:#666;background:#fff;font-weight:400}
@@ -86,6 +93,7 @@ tr:hover td .pr-tombol.sel,td .pr-tombol.sel:focus{border-color:var(--garis-kuat
   }
   const alami = (a, b) => String(a).localeCompare(String(b), 'id', {numeric: true, sensitivity: 'base'});
   let panel = null, latar = null, sasaran = null;
+  const TAMBAH = new WeakMap();   // select -> fn(nama ruangan): halaman ini boleh menambah rak (aturTambah)
   // Tampil/sembunyi denah, diingat per perangkat. Gudang: awalnya tersembunyi (lembar bawah tablet sempit).
   const AWAL_TUTUP = {% if denah_tutup %}true{% else %}false{% endif %};
   const KUNCI_DENAH = 'pemilih-denah' + (AWAL_TUTUP ? '-gudang' : '');
@@ -196,13 +204,18 @@ tr:hover td .pr-tombol.sel,td .pr-tombol.sel:focus{border-color:var(--garis-kuat
       const q = cari.value.trim().toLowerCase();
       // Ruangan (14 Nov 2026): lokasi -> ruangan -> rak/area. Tanpa ruangan sama sekali = seperti dulu.
       const diTab = rak.filter(r => r.tempat === tab);
-      const ruangList = [...new Set(diTab.map(r => r.ruang))];
-      const urutRuang = ru => (diTab.find(x => x.ruang === ru) || {}).ruangUrut ?? 9999;
+      const dl = (denahData() || {})[sel.dataset.lokasi || tab];
+      const tambah = TAMBAH.get(sel);
+      const ruangRak = [...new Set(diTab.map(r => r.ruang))];
+      // Ruangan tanpa rak (22 Des 2026, GST-LB): bisa dipilih kalau halaman ini boleh menambah rak, supaya rak
+      // pertamanya dibuat dari sini. Tanpa hak tambah: tidak ada yang bisa dipilih di sana, jadi tidak ditampilkan.
+      const ruangKosong = tambah && dl ? Object.keys(dl.ruang).filter(ru => !ruangRak.includes(ru)) : [];
+      const ruangList = [...ruangRak, ...ruangKosong];
+      const urutRuang = ru => (diTab.find(x => x.ruang === ru) || {}).ruangUrut ?? ((dl && dl.ruang[ru] || {}).urut ?? 9999);
       const pakaiRuang = !q && ruangList.some(Boolean);
       if (pakaiRuang && (ruangPilih === null || !ruangList.includes(ruangPilih))) ruangPilih = ruangList.filter(Boolean)[0] ?? '';
       // Ruangan selalu lewat tombol. Denah (letak ruangan di lokasi + letak rak di ruangan) hanya penunjuk arah,
       // tampil kalau dibuka lewat tombol "Lihat denah" (22 Des 2026: dulu selalu tampil dan memakan layar).
-      const dl = (denahData() || {})[sel.dataset.lokasi || tab];
       const diDenah = ru => !!(dl && ru && dl.ruang[ru] && dl.ruang[ru].w);
       // Semua ruangan yang sudah ditaruh di denah lokasi digambar, sama seperti halaman Rak di master. 22 Des 2026:
       // dulu hanya ruangan yang punya rak, jadi ruangan kosong (GST-LB) hilang dan denah tablet bolong.
@@ -211,9 +224,9 @@ tr:hover td .pr-tombol.sel,td .pr-tombol.sel:focus{border-color:var(--garis-kuat
       const lihat = adaDenah && denahTampil();
       peta.replaceChildren();
       if (lihat && ruangDenah.length) {
-        const punyaRak = new Set(ruangList);
+        const punyaRak = new Set(ruangRak);
         peta.append(gambarDenah(dl.ukuran[0], ruangDenah.map(ru => punyaRak.has(ru) ? {...dl.ruang[ru], nama: ru, ru, kelas: 'dk-ruang'}
-          : {...dl.ruang[ru], nama: ru + '\nbelum ada rak', ru, kelas: 'dk-ruang dk-kosong', klik: false, judul: 'Belum ada rak di ruangan ini'}),
+          : {...dl.ruang[ru], nama: ru + '\nbelum ada rak', ru, kelas: 'dk-ruang dk-kosong', klik: !!tambah, judul: 'Belum ada rak di ruangan ini'}),
           k => { ruangPilih = k.ru; bukaGrid = null; gambar(); }, k => k.ru === ruangPilih, true));
       }
       tabsRuang.hidden = !pakaiRuang;
@@ -221,6 +234,7 @@ tr:hover td .pr-tombol.sel,td .pr-tombol.sel:focus{border-color:var(--garis-kuat
         const b = document.createElement('button'); b.type = 'button';
         b.textContent = ru || 'Tanpa ruangan';
         b.classList.toggle('aktif', ru === ruangPilih);
+        if (ruangKosong.includes(ru)) { b.classList.add('pr-ruang-kosong'); b.title = 'Belum ada rak'; }
         b.addEventListener('click', () => { ruangPilih = ru; bukaGrid = null; gambar(); });
         return b;
       }) : [];
@@ -348,6 +362,15 @@ tr:hover td .pr-tombol.sel,td .pr-tombol.sel:focus{border-color:var(--garis-kuat
         });
         d.append(n, tk); baris.push(d);
       }
+      if (pakaiRuang && tambah && ruangKosong.includes(ruangPilih)) {
+        // Ruangan tanpa rak: langsung buat rak pertamanya (dialog "+ Rak" halaman, ruangan ini sudah terpilih).
+        const d = document.createElement('div'); d.className = 'pr-tambah';
+        const k = document.createElement('span'); k.textContent = 'Belum ada rak di ' + ruangPilih + '.';
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = '+ Rak di ' + ruangPilih;
+        const ru = ruangPilih;
+        b.addEventListener('click', () => { tutup(); tambah(ru); });
+        d.append(k, b); baris.push(d);
+      }
       if (!baris.length) { const k = document.createElement('div'); k.className = 'pr-kosong'; k.textContent = q ? 'Tidak ada rak yang cocok.' : 'Belum ada rak di sini.'; baris.push(k); }
       isi.replaceChildren(...baris);
       posisikan();
@@ -412,7 +435,8 @@ tr:hover td .pr-tombol.sel,td .pr-tombol.sel:focus{border-color:var(--garis-kuat
   const semua = akar => (akar.querySelectorAll ? akar : document).querySelectorAll('select[data-pilih-rak]').forEach(pasang);
   // Denah baru dari server (tombol Perbarui di tablet, 16 Nov 2026).
   const gantiDenah = d => { DENAH = d || {}; };
-  window.pilihRak = {segarkan, pasang, semua, gantiDenah};
+  const aturTambah = (sel, fn) => { if (typeof fn === 'function') TAMBAH.set(sel, fn); else TAMBAH.delete(sel); };
+  window.pilihRak = {segarkan, pasang, semua, gantiDenah, aturTambah};
   const mulai = () => {
     semua(document);
     new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => {

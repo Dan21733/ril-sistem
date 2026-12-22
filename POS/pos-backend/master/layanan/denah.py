@@ -106,5 +106,5 @@ def data_pemilih():
     for r in Ruang.objects.select_related("lokasi"):
         l = hasil.setdefault(r.lokasi.nama, {"ukuran": [LOKASI_KOLOM, LOKASI_BARIS],
                                              "ukuran_ruang": [RUANG_KOLOM, RUANG_BARIS], "ruang": {}})
-        l["ruang"][r.nama] = {"x": r.x, "y": r.y, "w": r.w, "h": r.h, "blok": (r.denah or {}).get("blok", [])}
+        l["ruang"][r.nama] = {"x": r.x, "y": r.y, "w": r.w, "h": r.h, "blok": (r.denah or {}).get("blok", []), "urut": r.urutan}
     return hasil

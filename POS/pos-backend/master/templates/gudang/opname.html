@@ -465,8 +465,13 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     rakSel.value = tadi;
     if (rakSel.value !== tadi) rakSel.value = '';
     tandaiOpsiSelesai();
-    if (window.pilihRak) { pilihRak.pasang(rakSel); pilihRak.segarkan(rakSel); }
-    $('rak-tambah').hidden = !(d.boleh_tambah_rak && d.lokasi);
+    const bolehTambah = !!(d.boleh_tambah_rak && d.lokasi);
+    if (window.pilihRak) {
+      pilihRak.pasang(rakSel); pilihRak.segarkan(rakSel);
+      // Ruangan tanpa rak bisa dipilih di pemilih rak, lalu "+ Rak di <ruangan>" (22 Des 2026).
+      if (pilihRak.aturTambah) pilihRak.aturTambah(rakSel, bolehTambah ? ru => bukaRakBaru(ru) : null);
+    }
+    $('rak-tambah').hidden = !bolehTambah;
   }
   function tandaiRakPerlu(){
     const belum = !rakSel.value;
@@ -758,7 +763,8 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     $('rakbaru-ket').textContent = j === 'rak' ? 'Kode dibuat otomatis. Tingkat 1 = paling bawah, kolom 1 = paling kiri.'
       : 'Untuk barang di lantai (tumpukan semen, keramik). Kode dibuat otomatis.';
   }
-  function bukaRakBaru(){
+  // ruangDiminta: nama ruangan dari pemilih rak ("+ Rak di GST-LB"); dari tombol "+ Rak" isinya event, diabaikan.
+  function bukaRakBaru(ruangDiminta){
     const s = aktif;
     if (!s || !s.d.boleh_tambah_rak) return;
     if (!navigator.onLine) { toast('Tambah rak perlu sinyal. Hitung di rak lain dulu, nanti tambah raknya.', true); return; }
@@ -766,9 +772,10 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     const ru = s.d.ruang || [];
     $('rakbaru-ruang-l').hidden = !ru.length;
     $('rakbaru-ruang').replaceChildren(...ru.map(r => new Option(r.nama, r.id)));
-    // Ruangan rak yang sedang dipilih jadi pilihan awal.
+    // Pilihan awal: ruangan yang diminta, kalau tidak ada: ruangan rak yang sedang dipilih.
     const kini = (s.d.rak || []).find(r => r.kode === rakSel.value);
-    const sama = kini && ru.find(r => r.nama === kini.ruang);
+    const nama = typeof ruangDiminta === 'string' && ruangDiminta ? ruangDiminta : (kini && kini.ruang);
+    const sama = nama && ru.find(r => r.nama === nama);
     if (sama) $('rakbaru-ruang').value = sama.id;
     aturJenisBaru('rak');
     $('op-rakbaru').showModal();

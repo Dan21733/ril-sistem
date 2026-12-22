@@ -137,8 +137,12 @@ class OpnameHalamanTest(Dasar):
         a = self._tugas(self.gudang, self.ga)
         biasa = tiket.buka(self.admin, untuk=self.gudang, tujuan="Cek", jenis="hitung", hak=SEMUA_HAK,
                            batas=timezone.now() + timedelta(hours=2), lokasi=self.ga.id, varian=[self.kecil.id])
-        d = {t["id"]: t for t in self.client.get(reverse("gudang:opname_data")).json()["tugas"]}
+        data = self.client.get(reverse("gudang:opname_data")).json()
+        d = {t["id"]: t for t in data["tugas"]}
         self.assertEqual((d[a.id]["boleh_tambah_rak"], d[a.id]["ruang"]), (True, [{"id": ruang.id, "nama": "Depan"}]))
+        # Ruangan yang belum punya rak tetap ada di data denah (22 Des 2026): pemilih rak menggambarnya dan,
+        # untuk yang boleh menambah rak, menawarkan "+ Rak di Depan".
+        self.assertEqual((data["denah"]["Gudang A"]["ruang"]["Depan"]["blok"], data["denah"]["Gudang A"]["ruang"]["Depan"]["urut"]), ([], 0))
         self.assertEqual((d[biasa.id]["boleh_tambah_rak"], d[biasa.id]["ruang"]), (False, []))
         kirim = lambda **kw: self.client.post(reverse("gudang:opname_rak"), json.dumps(kw), content_type="application/json")
         r = kirim(tugas=a.id, jenis="rak", ruang=ruang.id, baris=3, kolom=1)
