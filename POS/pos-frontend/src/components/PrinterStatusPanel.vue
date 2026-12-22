@@ -48,18 +48,6 @@ defineProps({
     type: String,
     default: '',
   },
-  printerName: {
-    type: String,
-    default: '',
-  },
-  printerAddress: {
-    type: String,
-    default: '',
-  },
-  printerStatusLabel: {
-    type: String,
-    default: 'Belum diketahui',
-  },
   checkedAtLabel: {
     type: String,
     default: 'belum pernah',
@@ -202,44 +190,18 @@ onBeforeUnmount(() => {
 
         <div>
           <p class="panel-title">{{ label }}</p>
-          <p class="panel-sub">
-            Status printer: {{ printerStatusLabel }} · diperiksa {{ checkedAtLabel }}
-          </p>
+          <p class="panel-sub">Diperiksa {{ checkedAtLabel }}</p>
         </div>
       </div>
 
-      <dl class="panel-rows">
-        <div class="panel-row">
-          <dt>Nama printer</dt>
-          <dd>{{ printerName || '-' }}</dd>
-        </div>
-
-        <div class="panel-row">
-          <dt>Alamat printer</dt>
-          <dd class="panel-mono">{{ printerAddress || '-' }}</dd>
-        </div>
-
-        <div class="panel-row">
-          <dt>Terakhir diperiksa</dt>
-          <dd>{{ checkedAtLabel }}</dd>
-        </div>
-      </dl>
-
       <p v-if="detail" class="panel-detail" role="status">{{ detail }}</p>
 
+      <!-- 22 Des 2026 (pemilik): yang penting saja, tanpa nama/alamat printer. -->
       <div class="panel-how">
         <p class="panel-how-title">Cara kerjanya</p>
-        <p v-if="ril" class="panel-how-body">
-          Nota tidak lewat internet. Tablet ini (aplikasi Ril) mengirim nota langsung ke printer
-          lewat Wi-Fi toko. Internet mati tidak menghentikan cetak. Nota yang gagal dicetak tetap
-          sah; yang masih baru (15 menit) dicoba lagi otomatis saat printer hidup, yang lebih lama
-          dicetak ulang dari Riwayat Nota kalau perlu.
-        </p>
-        <p v-else class="panel-how-body">
-          Nota tidak lewat internet. Tablet mengirim data nota ke
-          <strong>penghubung cetak</strong> — program kecil di komputer toko — lalu program itu
-          meneruskannya ke printer lewat kabel LAN. Internet mati tidak menghentikan cetak. Nota
-          yang gagal dicetak tetap sah; yang masih baru (15 menit) dicoba lagi otomatis.
+        <p class="panel-how-body">
+          Kalau printer error, tekan <strong>Periksa lagi</strong>. Kalau tidak error, printer sudah
+          tersambung. Nota yang gagal tercetak tetap sah dan dicoba lagi otomatis.
         </p>
       </div>
 

@@ -130,6 +130,30 @@ class OpnameHalamanTest(Dasar):
         self.assertIn("pesan", h["tugas"][str(a.id)])
         self.assertFalse(HitungTempat.objects.filter(tiket=a).exists())
 
+    def test_tambah_rak_dari_dalam_tugas(self):
+        """22 Des 2026: rak ditambah dari dalam tugas hitung opname, tidak lagi lewat menu Rak di tab atas."""
+        from master.models import Ruang
+        ruang = Ruang.objects.create(lokasi=self.ga, nama="Depan")
+        a = self._tugas(self.gudang, self.ga)
+        biasa = tiket.buka(self.admin, untuk=self.gudang, tujuan="Cek", jenis="hitung", hak=SEMUA_HAK,
+                           batas=timezone.now() + timedelta(hours=2), lokasi=self.ga.id, varian=[self.kecil.id])
+        d = {t["id"]: t for t in self.client.get(reverse("gudang:opname_data")).json()["tugas"]}
+        self.assertEqual((d[a.id]["boleh_tambah_rak"], d[a.id]["ruang"]), (True, [{"id": ruang.id, "nama": "Depan"}]))
+        self.assertEqual((d[biasa.id]["boleh_tambah_rak"], d[biasa.id]["ruang"]), (False, []))
+        kirim = lambda **kw: self.client.post(reverse("gudang:opname_rak"), json.dumps(kw), content_type="application/json")
+        r = kirim(tugas=a.id, jenis="rak", ruang=ruang.id, baris=3, kolom=1)
+        self.assertEqual((r.json()["kode"], r.json()["pendek"]), ("GA-R1", "R1"))
+        baru = [x for x in r.json()["rak"] if x["induk"] == "GA-R1"]
+        self.assertEqual(sorted(x["kode"] for x in baru), ["GA-R1-1", "GA-R1-2", "GA-R1-3"])
+        self.assertTrue(all(x["di_lokasi"] and x["ruang"] == "Depan" for x in baru))
+        self.assertEqual(Rak.objects.get(kode="GA-R1-1").pic, self.gudang)              # dipegang pembuatnya
+        self.assertEqual(kirim(tugas=a.id, jenis="lantai", nama="dekat pintu").json()["kode"], "GA-L1")
+        self.assertEqual(kirim(tugas=a.id, jenis="rak", baris=0).status_code, 409)       # ukuran salah: ditolak
+        self.assertEqual(kirim(tugas=biasa.id, jenis="rak", baris=2).status_code, 409)   # hitung biasa: tidak bisa
+        self.assertEqual(kirim(tugas=self._tugas(self.gudang2, self.ga).id, jenis="rak", baris=2).status_code, 404)
+        # Menu Rak tidak lagi di tab atas aplikasi gudang.
+        self.assertNotContains(self.client.get(reverse("gudang:tiket")), f'href="{reverse("gudang:rak")}"')
+
     @override_settings(OPS_WAJIB_PERANGKAT=True, CACHES=LOKAL)
     def test_sw_tanpa_login_dan_tanpa_gerbang(self):
         self.client.logout()

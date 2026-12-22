@@ -10,7 +10,7 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
 {% endcomment %}
 <style>
 .op{--op-t:50px}
-.op [hidden],.op-toast[hidden]{display:none!important}
+.op [hidden],.op-toast[hidden],.op-rakbaru [hidden]{display:none!important}
 .op-tugas{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 2px 10px;margin:0 -2px}
 .op-tugas::-webkit-scrollbar{display:none}
 .op-chip{flex:0 0 auto;position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:140px;max-width:260px;padding:10px 26px 9px 14px;border-radius:12px;border:1px solid var(--garis-kuat);background:var(--kartu);color:var(--teks);font:inherit;text-align:left;cursor:pointer}
@@ -40,7 +40,7 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
 .op-saring{display:flex;gap:6px;flex-wrap:wrap;padding-left:36px}
 .op-saring .tombol,.op-urut .tombol{min-height:38px;border-radius:999px;padding:6px 14px;font-size:14px}
 .op-saring .tombol.aktif,.op-urut .tombol.aktif{background:var(--aksen);border-color:var(--aksen);color:#fff}
-.op-saring .tombol span{font-weight:650;margin-left:6px}
+.op-saring [data-saring] span{font-weight:650;margin-left:6px}
 .op-selesai{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-2px 0 8px 36px;font-size:14px}
 .op-selesai .tombol{min-height:42px;border-radius:10px}
 .op-selesai .ok{color:var(--baik);font-weight:600}.op-selesai .lain{color:var(--awas);font-weight:600}
@@ -77,6 +77,12 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
 .op-aksi p{margin:0 0 6px;font-weight:600;overflow-wrap:anywhere}
 .op-aksi .tombol{min-height:48px;width:100%}
 .op .tombol:disabled,.op .tombol.tunggu{opacity:.5}
+.op-rakbaru label{display:block;font-size:13px;color:var(--redup);margin:0}
+.op-rakbaru select,.op-rakbaru input{display:block;width:100%;margin-top:4px;font:inherit;font-size:17px;min-height:46px;padding:8px 10px;border:1px solid var(--garis-kuat);border-radius:8px;background:#fff;color:var(--teks);box-sizing:border-box}
+.op-rakbaru .dua{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.op-jenis{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.op-jenis .tombol{min-height:44px}.op-jenis .tombol.aktif{background:var(--sisi);border-color:var(--sisi);color:#fff}
+.op-rakbaru .catatan{font-size:13px;color:var(--redup);font-weight:400;margin:0}
 @media (max-width:520px){.op-lbl{display:none}.op-saring{padding-left:0}.op-selesai{margin-left:0}}
 </style>
 <div class="op" id="op">
@@ -94,7 +100,7 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
       <div class="op-baris">
         <span class="op-no" id="no-rak" aria-hidden="true">1</span>
         <select data-pilih-rak class="sh-rak" id="rak" aria-label="Rak tempat menghitung"><option value="">Tanpa rak / tidak tahu</option></select>
-        <a class="tombol" id="rak-tambah" href="#" hidden title="Raknya belum ada? Buat dulu, kodenya otomatis">+ Rak</a>
+        <button type="button" class="tombol" id="rak-tambah" hidden title="Raknya belum ada? Buat di sini, kodenya otomatis">+ Rak</button>
       </div>
       <div class="op-selesai" id="rak-selesai" hidden></div>
       <div class="op-baris">
@@ -145,12 +151,28 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
   <button class="tombol bahaya" value="hapus">Hapus hitungan ini</button>
   <button class="tombol" value="">Batal</button>
 </form></dialog>
+<dialog class="op-aksi op-rakbaru" id="op-rakbaru"><form method="dialog">
+  <p>Tambah di <span id="rakbaru-tempat"></span></p>
+  <div class="op-jenis" role="group" aria-label="Jenis">
+    <button type="button" class="tombol aktif" data-jenis="rak">Rak</button>
+    <button type="button" class="tombol" data-jenis="lantai">Posisi lantai</button>
+  </div>
+  <label id="rakbaru-ruang-l">Ruangan<select id="rakbaru-ruang"></select></label>
+  <div class="dua" id="rakbaru-ukuran">
+    <label>Tingkat (ke atas)<input type="number" id="rakbaru-baris" min="1" max="20" value="5" inputmode="numeric"></label>
+    <label>Kolom (ke samping)<input type="number" id="rakbaru-kolom" min="1" max="20" value="1" inputmode="numeric"></label>
+  </div>
+  <label id="rakbaru-nama-l" hidden>Nama (boleh kosong)<input type="text" id="rakbaru-nama" maxlength="60" placeholder="mis. dekat pintu, tumpukan keramik"></label>
+  <p class="catatan" id="rakbaru-ket">Kode dibuat otomatis. Tingkat 1 = paling bawah, kolom 1 = paling kiri.</p>
+  <button type="button" class="tombol utama" id="rakbaru-buat">Buat</button>
+  <button class="tombol" value="">Batal</button>
+</form></dialog>
 <form hidden>{% csrf_token %}</form>
 <script>
 (() => {
   'use strict';
   const ALAMAT = {data: '{% url "gudang:opname_data" %}', simpan: '{% url "gudang:opname_simpan" %}',
-    serahkan: '{% url "gudang:opname_serahkan" %}', rak: '{% url "gudang:rak" %}', hal: '{% url "gudang:opname" %}',
+    serahkan: '{% url "gudang:opname_serahkan" %}', rakBaru: '{% url "gudang:opname_rak" %}', hal: '{% url "gudang:opname" %}',
     sw: '{% url "gudang:sw" %}', awal: '{% url "gudang:beranda" %}'};
   const PENGGUNA = '{{ request.user.pk }}', NAMA = '{{ request.user.first_name|default:request.user.username|escapejs }}';
   const SEGAR_MENIT = 10, BATAS_KIRIM = 400;
@@ -408,9 +430,7 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     if (rakSel.value !== tadi) rakSel.value = '';
     tandaiOpsiSelesai();
     if (window.pilihRak) { pilihRak.pasang(rakSel); pilihRak.segarkan(rakSel); }
-    const t = $('rak-tambah');
-    t.hidden = !(d.boleh_tambah_rak && d.lokasi);
-    if (!t.hidden) t.href = ALAMAT.rak + '?lokasi=' + d.lokasi.id + '&kembali=' + encodeURIComponent(ALAMAT.hal + '?tugas=' + d.id);
+    $('rak-tambah').hidden = !(d.boleh_tambah_rak && d.lokasi);
   }
   function tandaiRakPerlu(){
     const belum = !rakSel.value;
@@ -692,6 +712,68 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     });
   }
 
+  // ---------------------------------------------------------------- tambah rak di dalam tugas (22 Des 2026)
+  let jenisBaru = 'rak';
+  function aturJenisBaru(j){
+    jenisBaru = j;
+    document.querySelectorAll('#op-rakbaru [data-jenis]').forEach(b => b.classList.toggle('aktif', b.dataset.jenis === j));
+    $('rakbaru-ukuran').hidden = j !== 'rak';
+    $('rakbaru-nama-l').hidden = j === 'rak';
+    $('rakbaru-ket').textContent = j === 'rak' ? 'Kode dibuat otomatis. Tingkat 1 = paling bawah, kolom 1 = paling kiri.'
+      : 'Untuk barang di lantai (tumpukan semen, keramik). Kode dibuat otomatis.';
+  }
+  function bukaRakBaru(){
+    const s = aktif;
+    if (!s || !s.d.boleh_tambah_rak) return;
+    if (!navigator.onLine) { toast('Tambah rak perlu sinyal. Hitung di rak lain dulu, nanti tambah raknya.', true); return; }
+    $('rakbaru-tempat').textContent = namaTugas(s.d);
+    const ru = s.d.ruang || [];
+    $('rakbaru-ruang-l').hidden = !ru.length;
+    $('rakbaru-ruang').replaceChildren(...ru.map(r => new Option(r.nama, r.id)));
+    // Ruangan rak yang sedang dipilih jadi pilihan awal.
+    const kini = (s.d.rak || []).find(r => r.kode === rakSel.value);
+    const sama = kini && ru.find(r => r.nama === kini.ruang);
+    if (sama) $('rakbaru-ruang').value = sama.id;
+    aturJenisBaru('rak');
+    $('op-rakbaru').showModal();
+  }
+  async function buatRak(){
+    const s = aktif, tb = $('rakbaru-buat');
+    if (!s) return;
+    const isi = {tugas: s.id, jenis: jenisBaru, ruang: $('rakbaru-ruang').value || null,
+      baris: parseInt($('rakbaru-baris').value, 10) || 0, kolom: parseInt($('rakbaru-kolom').value, 10) || 1,
+      nama: $('rakbaru-nama').value.trim()};
+    if (jenisBaru === 'rak' && !(isi.baris >= 1 && isi.baris <= 20 && isi.kolom >= 1 && isi.kolom <= 20)) {
+      toast('Tingkat dan kolom diisi 1 sampai 20.', true); return;
+    }
+    tb.disabled = true;
+    try {
+      const r = await fetch(ALAMAT.rakBaru, {method: 'POST', redirect: 'manual', credentials: 'same-origin',
+        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf}, body: JSON.stringify(isi)});
+      if (r.type === 'opaqueredirect' || r.status === 302) { $('op-rakbaru').close(); sesiHabis(); return; }
+      if (r.status === 403) { await tokenBaru(); toast('Tekan Buat sekali lagi.', true); return; }
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { toast(d.pesan || 'Rak belum bisa dibuat.', true); return; }
+      $('op-rakbaru').close();
+      s.d.rak = d.rak || [];
+      s.rakKenal = new Set(s.d.rak.map(x => x.kode));
+      if (d.denah) { denah = d.denah; if (window.pilihRak) pilihRak.gantiDenah(denah); }
+      const isiRakBaru = s.d.rak.filter(x => x.induk === d.kode);
+      const pertama = isiRakBaru[0] || s.d.rak.find(x => x.kode === d.kode);
+      if (pertama) lokal.tulis(s.kunci + '-rak', pertama.kode);   // rak baru langsung terpilih (tingkat paling bawah)
+      if (s === aktif) { isiRak(); tampil(); }
+      simpanPotret(true);
+      const akhir = isiRakBaru[isiRakBaru.length - 1], lebar = isiRakBaru.some(x => (x.kolom || 1) > 1);
+      toast(isiRakBaru.length > 1
+        ? `Rak ${d.pendek} dibuat. Tempel stiker ${pertama.pendek} (${lebar ? 'bawah kiri' : 'paling bawah'}) sampai ${akhir.pendek} (${lebar ? 'atas kanan' : 'paling atas'}).`
+        : `${jenisBaru === 'rak' ? 'Rak' : 'Posisi lantai'} ${d.pendek} dibuat. Tempel stiker ${pertama ? pertama.pendek : d.pendek}.`);
+    } catch (e) {
+      toast('Perlu sinyal untuk tambah rak. Coba lagi.', true);
+    } finally {
+      tb.disabled = false;
+    }
+  }
+
   // ---------------------------------------------------------------- server
   function simpanPotret(segera){
     clearTimeout(simpanPotret.t);
@@ -905,9 +987,9 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
   $('pindah-pilih').addEventListener('click', pindahBanyak);
   $('segarkan').addEventListener('click', () => perbarui(false));
   $('serahkan').addEventListener('click', serahkan);
-  $('rak-tambah').addEventListener('click', e => {
-    if (!navigator.onLine) { e.preventDefault(); toast('Tambah rak perlu sinyal. Hitung di rak lain dulu, nanti tambah raknya.', true); }
-  });
+  $('rak-tambah').addEventListener('click', bukaRakBaru);
+  document.querySelectorAll('#op-rakbaru [data-jenis]').forEach(b => b.addEventListener('click', () => aturJenisBaru(b.dataset.jenis)));
+  $('rakbaru-buat').addEventListener('click', buatRak);
   window.addEventListener('online', () => { mati = false; tandai(); kirim(); if (Date.now() - terakhirSegar > SEGAR_MENIT * 60000) perbarui(true); });
   window.addEventListener('offline', tandai);
   document.addEventListener('visibilitychange', () => {

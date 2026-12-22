@@ -58,21 +58,20 @@ const SHORT_LABELS = {
  * sering terjadi di toko: colokan/kabel dulu, baru konfigurasi. Dipisah dari
  * komponen supaya teks perbaikan hanya punya satu tempat.
  */
+/*
+ * 22 Des 2026 (pemilik): cukup yang penting untuk orang toko, tanpa alamat/nama printer atau istilah jaringan.
+ */
 const NEXT_STEPS = {
   [PRINTER_HEALTH_STATE.PRINTER_UNREACHABLE]: [
-    'Pastikan printer menyala dan lampu galatnya tidak menyala.',
-    'Periksa kabel LAN printer (atau kabel ke adaptor jaringannya).',
-    'Pastikan IP printer tidak berubah; beri DHCP reservation di router.',
-    'Tekan "Periksa lagi" setelah selesai.',
+    'Pastikan printer menyala dan kabelnya terpasang.',
+    'Tekan "Periksa lagi".',
   ],
   [PRINTER_HEALTH_STATE.BRIDGE_UNREACHABLE]: [
-    'Pastikan penghubung cetak di toko hidup: komputer/mini PC yang menyala selama jam jualan.',
-    'Periksa kabel jaringan komputer itu, terutama kalau baru dinyalakan ulang.',
-    'Kalau belum tahu komputer mana itu, buka panduan printer bagian pemasangan.',
-    'Tekan "Periksa lagi" setelah penghubung cetak hidup lagi.',
+    'Pastikan komputer penghubung cetak di toko menyala.',
+    'Tekan "Periksa lagi".',
   ],
   [PRINTER_HEALTH_STATE.UNKNOWN]: [
-    'Pemeriksaan pertama belum selesai; tekan "Periksa lagi".',
+    'Tekan "Periksa lagi".',
   ],
 }
 
@@ -101,6 +100,7 @@ export function usePrinterStatus({ intervalMs = DEFAULT_INTERVAL_MS } = {}) {
 
   let timer = null
   let inFlight = null
+  let inFlightTeliti = false
   let lastResult = null
   let lastCheckedMs = 0
 
@@ -118,19 +118,24 @@ export function usePrinterStatus({ intervalMs = DEFAULT_INTERVAL_MS } = {}) {
   /*
    * Single-flight + jarak minimum. Pemanggil cukup memanggil ini kapan saja
    * (mount, event `online`, selesai cetak, klik kasir) tanpa mengatur jadwal.
+   * `teliti` (tombol "Periksa lagi", 22 Des 2026): tes sambungan penuh di Ril; kalau sedang ada
+   * pemeriksaan biasa, tes penuh menunggu itu selesai lalu tetap dijalankan.
    */
-  function refresh({ force = false } = {}) {
-    if (inFlight) {
+  function refresh({ force = false, teliti = false } = {}) {
+    if (inFlight && (!teliti || inFlightTeliti)) {
       return inFlight
     }
 
-    if (!force && lastResult && Date.now() - lastCheckedMs < MIN_GAP_BETWEEN_CHECKS_MS) {
+    if (!teliti && !force && lastResult && Date.now() - lastCheckedMs < MIN_GAP_BETWEEN_CHECKS_MS) {
       return Promise.resolve(lastResult)
     }
 
     checking.value = true
 
-    inFlight = checkPrintBridgeHealth()
+    const sebelum = inFlight ? inFlight.catch(() => null) : Promise.resolve()
+    inFlightTeliti = teliti
+    const janji = sebelum
+      .then(() => checkPrintBridgeHealth({ teliti }))
       .then((result) => {
         lastResult = result
         lastCheckedMs = Date.now()
@@ -138,11 +143,16 @@ export function usePrinterStatus({ intervalMs = DEFAULT_INTERVAL_MS } = {}) {
         return apply(result)
       })
       .finally(() => {
-        checking.value = false
-        inFlight = null
+        if (inFlight === janji) {
+          checking.value = false
+          inFlight = null
+          inFlightTeliti = false
+        }
       })
 
-    return inFlight
+    inFlight = janji
+
+    return janji
   }
 
   function startPolling() {
@@ -219,11 +229,11 @@ export function usePrinterStatus({ intervalMs = DEFAULT_INTERVAL_MS } = {}) {
     const suffix = time ? ` Diperiksa pukul ${time}.` : ''
 
     if (state.value === PRINTER_HEALTH_STATE.CONNECTED) {
-      return `Nota akan tercetak: printer ${printerName.value || printerAddress.value || 'tujuan'} (${printerAddress.value || 'alamat belum dilaporkan'}) menjawab dan siap.${suffix} Ketuk untuk membuka detail.`
+      return `Printer siap, nota akan tercetak.${suffix} Ketuk untuk membuka detail.`
     }
 
     if (state.value === PRINTER_HEALTH_STATE.PRINTER_UNREACHABLE) {
-      return `Printer ${printerName.value || printerAddress.value || 'tujuan'} tidak menjawab.${detail.value ? ` ${detail.value}` : ''}${suffix} Nota tetap sah dan akan dicoba cetak lagi otomatis. Ketuk untuk membuka detail.`
+      return `Printer tidak menjawab.${detail.value ? ` ${detail.value}` : ''}${suffix} Nota tetap sah dan akan dicoba cetak lagi otomatis. Ketuk untuk membuka detail.`
     }
 
     if (state.value === PRINTER_HEALTH_STATE.BRIDGE_UNREACHABLE) {

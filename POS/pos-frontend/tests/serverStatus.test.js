@@ -89,3 +89,26 @@ test('bukti segar dari checkout dipakai ulang tanpa request tambahan', async () 
     assert.equal(calls, 1)
   })
 })
+
+test('ketuk pil: angka masalah jaringan dari Ril, atau perkiraan halaman kalau bukan di Ril', async () => {
+  const { kodeJaringan, PESAN_JARINGAN } = await import('../src/composables/useServerStatus.js')
+  const jawab = (hasil) => async () => hasil
+  assert.equal(await kodeJaringan({ tanya: jawab({ kode: 2 }), online: () => true }), 2)
+  assert.equal(await kodeJaringan({ tanya: jawab({ kode: 1 }), online: () => true }), 1)
+  // Bukan di Ril / Ril lama (null) atau Ril bilang aman tapi halaman tidak sampai: internet mati = 1, selain itu 3.
+  assert.equal(await kodeJaringan({ tanya: jawab(null), online: () => false }), 1)
+  assert.equal(await kodeJaringan({ tanya: jawab(null), online: () => true }), 3)
+  assert.equal(await kodeJaringan({ tanya: jawab({ kode: 0 }), online: () => true }), 3)
+  assert.match(PESAN_JARINGAN[1], /^Masalah jaringan \(1\): tidak terhubung ke internet/)
+  assert.match(PESAN_JARINGAN[2], /^Masalah jaringan \(2\): tidak terhubung ke jaringan/)
+  assert.match(PESAN_JARINGAN[3], /^Masalah jaringan \(3\): tidak terhubung ke server/)
+})
+
+test('ketuk pil saat server menjawab: "Terhubung ke server."', async () => {
+  resetServerReachability()
+  await withFetch(async () => answered(), async () => {
+    const pill = useServerStatus()
+    assert.equal(await pill.periksa(), 0)
+    assert.equal(pill.pesan.value, 'Terhubung ke server.')
+  })
+})

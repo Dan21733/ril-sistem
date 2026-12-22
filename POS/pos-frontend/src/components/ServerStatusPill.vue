@@ -12,7 +12,13 @@
  * pembeda utama dan teks boleh hilang di layar sempit.
  */
 
-defineProps({
+import { onBeforeUnmount, ref, watch } from 'vue'
+
+/*
+ * Ketuk = periksa + satu kalimat di bawah pil (22 Des 2026, pemilik): "Masalah jaringan (1/2/3)" supaya
+ * karyawan tidak perlu membaca rincian teknis. Kalimatnya datang dari induk lewat prop `pesan`.
+ */
+const props = defineProps({
   tone: {
     type: String,
     default: 'unknown',
@@ -29,19 +35,79 @@ defineProps({
     type: Boolean,
     default: false,
   },
+  pesan: {
+    type: String,
+    default: '',
+  },
 })
 
 const emit = defineEmits(['refresh'])
+
+const buka = ref(false)
+const root = ref(null)
+let tutupNanti = null
+
+function ketuk() {
+  buka.value = true
+  emit('refresh')
+}
+
+function tutup() {
+  buka.value = false
+}
+
+function diLuar(event) {
+  if (!root.value?.contains(event.target)) {
+    tutup()
+  }
+}
+
+function tombol(event) {
+  if (event.key === 'Escape') {
+    tutup()
+  }
+}
+
+/* Pesan hilang sendiri 10 detik setelah pemeriksaan selesai. */
+watch(() => [buka.value, props.checking, props.pesan], () => {
+  clearTimeout(tutupNanti)
+  if (buka.value && !props.checking && props.pesan) {
+    tutupNanti = setTimeout(tutup, 10000)
+  }
+})
+
+watch(buka, (terbuka) => {
+  if (typeof document === 'undefined') {
+    return
+  }
+  if (terbuka) {
+    document.addEventListener('pointerdown', diLuar, true)
+    document.addEventListener('keydown', tombol)
+  } else {
+    document.removeEventListener('pointerdown', diLuar, true)
+    document.removeEventListener('keydown', tombol)
+  }
+})
+
+onBeforeUnmount(() => {
+  clearTimeout(tutupNanti)
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('pointerdown', diLuar, true)
+    document.removeEventListener('keydown', tombol)
+  }
+})
 </script>
 
 <template>
+  <div ref="root" class="server-status-wrap">
   <button
     type="button"
     class="server-status"
     :class="[`is-${tone}`, { 'is-checking': checking }]"
     :title="title"
     :aria-label="`${label}. ${title}`"
-    @click="emit('refresh')"
+    :aria-expanded="buka"
+    @click="ketuk"
   >
     <!--
       Ikon, bukan titik (permintaan pemilik, 2026-11-06): di tablet tegak teksnya
@@ -58,12 +124,55 @@ const emit = defineEmits(['refresh'])
 
     <span class="server-label">{{ label }}</span>
   </button>
+
+  <p
+    v-if="buka"
+    class="server-pesan"
+    :class="{ 'is-masalah': !checking && pesan && !pesan.startsWith('Terhubung') }"
+    role="status"
+  >
+    {{ checking || !pesan ? 'Memeriksa sambungan…' : pesan }}
+  </p>
+  </div>
 </template>
 
 <style scoped>
 /* ========================================
    PIL STATUS SERVER
 ======================================== */
+
+.server-status-wrap {
+  position: relative;
+}
+
+/* Satu kalimat di bawah pil setelah diketuk (22 Des 2026). */
+.server-pesan {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 40;
+
+  width: max-content;
+  max-width: min(320px, calc(100vw - 24px));
+  margin: 0;
+  padding: 10px 12px;
+
+  border: 1px solid var(--pos-border);
+  border-radius: 8px;
+
+  background: var(--pos-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+
+  color: var(--pos-text);
+
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.server-pesan.is-masalah {
+  border-color: var(--pos-danger);
+}
 
 .server-status {
   display: flex;

@@ -18,7 +18,7 @@ AWALAN = "/gudang/"
 # daftar Tugas, panduan, halaman hitung (opname buta, tanpa angka stok sistem), halaman opname satu halaman,
 # dan menu Rak (21 Des 2026: PIC menambah rak hanya saat stock opname; tanpa angka stok).
 BOLEH_SAAT_DIKUNCI = re.compile(
-    r"^/gudang/(masuk/|keluar/|panduan/|hitung/|tiket/\d+/hitung/|opname/(data/|simpan/|serahkan/)?|rak/)?$")
+    r"^/gudang/(masuk/|keluar/|panduan/|hitung/|tiket/\d+/hitung/|opname/(data/|simpan/|serahkan/|rak/)?|rak/)?$")
 # Service worker: kode statis tanpa data, diambil browser tanpa jaminan membawa cookie perangkat. Dilewatkan
 # supaya tidak tercatat sebagai perangkat baru yang menunggu persetujuan.
 LEWAT = {"/gudang/sw.js"}

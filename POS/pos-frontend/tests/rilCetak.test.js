@@ -38,3 +38,22 @@ test('di dalam Ril: cetak tidak lewat penghubung, status dari Ril', async () => 
   assert.equal((await checkPrintBridgeHealth({ fetchImpl })).state, PRINTER_HEALTH_STATE.PRINTER_UNREACHABLE)
   delete globalThis.RilTablet
 })
+
+test('Periksa lagi di Ril: tes sambungan penuh (ujiPrinterNanti), Ril lama tetap pakai statusNanti', async () => {
+  const { checkPrintBridgeHealth, PRINTER_HEALTH_STATE } = await import('../src/services/printer/printBridge.js')
+  const dipanggil = []
+  globalThis.RilTablet = {
+    bisaCetak: () => true,
+    cetakNanti: () => {},
+    statusNanti: (id) => { dipanggil.push('status'); setTimeout(() => globalThis.__rilJawab(id, { printer_status: 'unreachable' }), 5) },
+    ujiPrinterNanti: (id) => { dipanggil.push('uji'); setTimeout(() => globalThis.__rilJawab(id, { printer_status: 'ok', printer_name: 'Printer struk' }), 5) },
+  }
+  const fetchImpl = () => { throw new Error('tidak boleh lewat fetch') }
+  assert.equal((await checkPrintBridgeHealth({ fetchImpl, teliti: true })).state, PRINTER_HEALTH_STATE.CONNECTED)
+  assert.equal((await checkPrintBridgeHealth({ fetchImpl })).state, PRINTER_HEALTH_STATE.PRINTER_UNREACHABLE)
+  assert.deepEqual(dipanggil, ['uji', 'status'])
+  delete globalThis.RilTablet.ujiPrinterNanti                 // Ril lama
+  await checkPrintBridgeHealth({ fetchImpl, teliti: true })
+  assert.deepEqual(dipanggil, ['uji', 'status', 'status'])
+  delete globalThis.RilTablet
+})

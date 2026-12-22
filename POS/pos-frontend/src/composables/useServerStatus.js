@@ -4,6 +4,7 @@ import {
   probeServerReachability,
   serverReachability,
 } from '../services/api/serverReachability.js'
+import { tanyaRil } from '../services/printer/printBridge.js'
 
 /*
  * Pil status server di header POS (permintaan pemilik, 2026-10-09).
@@ -45,10 +46,38 @@ const LABELS = {
   [SERVER_STATUS.UNKNOWN]: 'Memeriksa…',
 }
 
+/*
+ * Ketuk pil (22 Des 2026, pemilik): satu kalimat dengan angka, bukan rincian teknis. Angka kecil = dekat
+ * (tablet), angka besar = makin jauh: 1 Wi-Fi/internet, 2 jaringan toko (Tailscale), 3 server. Karyawan
+ * cukup menyebut angkanya ke pemilik.
+ */
+export const PESAN_JARINGAN = {
+  0: 'Terhubung ke server.',
+  1: 'Masalah jaringan (1): tidak terhubung ke internet. Cek Wi-Fi tablet.',
+  2: 'Masalah jaringan (2): tidak terhubung ke jaringan. Coba lagi sebentar; kalau tetap, kabari pemilik.',
+  3: 'Masalah jaringan (3): tidak terhubung ke server. Coba lagi sebentar; kalau tetap, kabari pemilik.',
+}
+
+/*
+ * Angka masalah saat server tidak menjawab. Di dalam Ril, Ril yang memeriksa Wi-Fi, Tailscale, dan server
+ * (cekJaringanNanti); di luar Ril (atau Ril lama) halaman hanya tahu internet mati atau tidak.
+ */
+export async function kodeJaringan({ tanya = tanyaRil, online = () => globalThis.navigator?.onLine } = {}) {
+  const hasil = await tanya('cekJaringanNanti', [], 25000)
+  const kode = Number(hasil?.kode)
+
+  if ([1, 2, 3].includes(kode)) {
+    return kode
+  }
+
+  return online() === false ? 1 : 3
+}
+
 export function useServerStatus({ intervalMs = DEFAULT_INTERVAL_MS } = {}) {
   const state = ref(SERVER_STATUS.UNKNOWN)
   const checking = ref(false)
   const checkedAt = ref('')
+  const pesan = ref('')
 
   let timer = null
   let inFlight = null
@@ -196,6 +225,27 @@ export function useServerStatus({ intervalMs = DEFAULT_INTERVAL_MS } = {}) {
     return 'Status server belum diperiksa. Ketuk untuk memeriksa sekarang.'
   })
 
+  /* Ketuk pil: periksa sekarang lalu tulis satu kalimat (lihat PESAN_JARINGAN). */
+  async function periksa() {
+    pesan.value = ''
+    const ok = await refresh({ force: true })
+    let kode = 0
+
+    if (!ok) {
+      checking.value = true
+
+      try {
+        kode = await kodeJaringan()
+      } finally {
+        checking.value = false
+      }
+    }
+
+    pesan.value = PESAN_JARINGAN[kode]
+
+    return kode
+  }
+
   return {
     state,
     tone,
@@ -203,6 +253,8 @@ export function useServerStatus({ intervalMs = DEFAULT_INTERVAL_MS } = {}) {
     title,
     checking,
     checkedAt,
+    pesan,
+    periksa,
     refresh,
     startPolling,
     stopPolling,

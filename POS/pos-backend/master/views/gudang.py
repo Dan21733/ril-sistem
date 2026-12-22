@@ -330,6 +330,7 @@ def opname_data(request):
             "hitungan": svc_sesi.hitungan_tugas(t) if t.sesi_id else opname.hitungan_tablet(t),
             "selesai": svc_sesi.peta_selesai(t),
             "boleh_tambah_rak": bool(t.sesi_id and lokasi is not None and lokasi.pk in pic),
+            "ruang": _ruang_lokasi(lokasi) if (t.sesi_id and lokasi is not None and lokasi.pk in pic) else [],
             "pindah_rak": bool(not t.sesi_id and opname.perbarui_posisi(t)),
         })
     barang = svc_sesi.barang_umum() if tugas else []
@@ -337,6 +338,51 @@ def opname_data(request):
     return JsonResponse({**dasar, "versi": versi, "barang": None if request.GET.get("versi") == versi else barang,
                          "tugas": daftar, "denah": data_pemilih(), "ganti": svc_rak.peta_ganti(),
                          "waktu": timezone.now().isoformat()})
+
+
+def _ruang_lokasi(lokasi):
+    """Ruangan di lokasi, untuk pilihan "+ Rak" di dalam tugas."""
+    from master.models import Ruang
+    return [{"id": r.pk, "nama": r.nama} for r in Ruang.objects.filter(lokasi=lokasi)]
+
+
+@perlu("gudang_hitung")
+def opname_rak(request):
+    """Tambah rak / posisi lantai dari dalam tugas hitung opname (22 Des 2026), tanpa pindah ke menu Rak.
+
+    Hanya tugas sesi opname yang masih bisa diisi, di lokasi tugas itu, dan hanya PIC yang boleh (aturan sama
+    dengan buat_oleh_pic). Kode dibuat otomatis; jawabannya daftar rak tugas terbaru supaya tablet langsung
+    bisa memilih rak barunya.
+    """
+    import json
+
+    from django.http import JsonResponse
+
+    from master.layanan import rak as svc_rak
+    from master.layanan.denah import data_pemilih
+    if request.method != "POST":
+        return JsonResponse({"pesan": "Pakai POST."}, status=405)
+    try:
+        isi = json.loads(request.body or b"{}")
+        tid = int(isi.get("tugas"))
+    except (ValueError, TypeError, AttributeError):
+        return JsonResponse({"pesan": "Isi kiriman tidak terbaca."}, status=400)
+    t = Tiket.objects.select_related("sesi").filter(pk=tid, untuk=request.user, jenis="hitung").first()
+    if t is None:
+        return JsonResponse({"pesan": "Tugas ini tidak ditemukan."}, status=404)
+    lokasi = opname.lokasi_tugas(t)
+    if not t.sesi_id or lokasi is None:
+        return JsonResponse({"pesan": "Rak baru hanya bisa ditambah saat stock opname."}, status=409)
+    if not t.bisa_diisi:
+        return JsonResponse({"pesan": "Tugas ini sudah tidak bisa diisi."}, status=409)
+    angka = lambda n: int(isi.get(n)) if str(isi.get(n) or "").isdigit() else 0
+    try:
+        kode = svc_rak.buat_oleh_pic(request.user, lokasi, jenis=isi.get("jenis"), ruang_id=isi.get("ruang") or None,
+                                     baris=angka("baris"), kolom=angka("kolom") or 1, nama=str(isi.get("nama") or ""))
+    except Tolak as tolak:
+        return JsonResponse({"pesan": str(tolak)}, status=409)
+    rak, _ = _rak_tablet(t, lokasi)
+    return JsonResponse({"kode": kode, "pendek": kode.split("-", 1)[1], "rak": rak, "denah": data_pemilih()})
 
 
 @perlu("gudang_hitung")

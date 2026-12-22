@@ -109,9 +109,6 @@ const {
   shortLabel: printerShortLabel,
   title: printerTitle,
   detail: printerDetail,
-  printerName,
-  printerAddress,
-  printerStatusLabel,
   checkedAtLabel,
   nextSteps: printerNextSteps,
   checking: printerChecking,
@@ -130,6 +127,9 @@ const {
   title: serverTitle,
   checking: serverChecking,
   refresh: refreshServerStatus,
+  /* Ketuk pil (22 Des 2026): pesan singkat "Masalah jaringan (1/2/3)". */
+  pesan: serverPesan,
+  periksa: periksaServer,
 } = useServerStatus()
 
 /* ========================================
@@ -2705,7 +2705,8 @@ onBeforeUnmount(() => {
               :label="serverLabel"
               :title="serverTitle"
               :checking="serverChecking"
-              @refresh="refreshServerStatus({ force: true })"
+              :pesan="serverPesan"
+              @refresh="periksaServer()"
             />
 
             <PrinterStatusPanel
@@ -2714,15 +2715,12 @@ onBeforeUnmount(() => {
               :short-label="printerShortLabel"
               :title="printerTitle"
               :detail="printerDetail"
-              :printer-name="printerName"
-              :printer-address="printerAddress"
-              :printer-status-label="printerStatusLabel"
               :checked-at-label="checkedAtLabel"
               :next-steps="printerNextSteps"
               :checking="printerChecking"
               :antrean="antreanCetak"
               :ril="Boolean(rilTablet())"
-              @refresh="refreshPrinterStatus({ force: true })"
+              @refresh="refreshPrinterStatus({ force: true, teliti: true })"
               @buang="buangAntreanCetak"
             />
 

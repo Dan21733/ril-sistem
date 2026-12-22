@@ -138,6 +138,18 @@ function panggilRil(metode, args, batasMs) {
   })
 }
 
+/*
+ * Panggilan Ril lain dari halaman kasir (22 Des 2026, mis. cek jaringan). null kalau halaman tidak di dalam
+ * Ril atau Ril-nya versi lama yang belum punya metode itu.
+ */
+export function tanyaRil(metode, args = [], batasMs = 30000) {
+  const ril = rilTablet()
+  if (!ril || typeof ril[metode] !== 'function') {
+    return Promise.resolve(null)
+  }
+  return panggilRil(metode, args, batasMs)
+}
+
 function keBase64(bytes) {
   let teks = ''
   for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -176,9 +188,16 @@ export async function checkPrintBridgeHealth({
   timeoutMs = PRINT_HEALTH_TIMEOUT_MS,
   fetchImpl = globalThis.fetch,
   checkedAt = new Date().toISOString(),
+  teliti = false,
 } = {}) {
   if (rilTablet()) {
-    const body = await panggilRil('statusNanti', [], 30000)
+    /*
+     * Tombol "Periksa lagi" (22 Des 2026): tes sambungan printer yang sama dengan menu pemilik Ril (dua jalur,
+     * tunggu lebih lama, lalu cari printer kalau pindah alamat), tanpa membuka menu pemilik. Ril versi lama
+     * belum punya ujiPrinterNanti: pakai pemeriksaan biasa.
+     */
+    const metode = teliti && typeof rilTablet().ujiPrinterNanti === 'function' ? 'ujiPrinterNanti' : 'statusNanti'
+    const body = await panggilRil(metode, [], metode === 'ujiPrinterNanti' ? 60000 : 30000)
     const base = {
       printerStatus: body?.printer_status ?? null,
       printerAddress: body?.printer ?? '',

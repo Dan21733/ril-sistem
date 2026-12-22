@@ -33,5 +33,6 @@ urlpatterns = [
     path("opname/data/", v.opname_data, name="opname_data"),
     path("opname/simpan/", v.opname_simpan, name="opname_simpan"),
     path("opname/serahkan/", v.opname_serahkan, name="opname_serahkan"),
+    path("opname/rak/", v.opname_rak, name="opname_rak"),
     path("sw.js", v.sw, name="sw"),
 ]
