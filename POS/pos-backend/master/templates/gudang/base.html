@@ -103,6 +103,6 @@ document.addEventListener('keydown', e => {
 try { localStorage.setItem('gudang-pengguna', '{% if request.user.is_authenticated %}{{ request.user.pk }}{% endif %}'); } catch (e) {}
 {% endif %}</script>
 {% include "master/_tanya.html" %}
-{% include "master/_pilih_rak.html" %}
+{% include "master/_pilih_rak.html" with denah_tutup=1 %}
 </body>
 </html>

@@ -125,7 +125,7 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     <div class="daftar" id="hasil" hidden></div>
     <p class="redup kecil" id="ket-hasil"></p>
     <div class="op-sudah">
-      <h3>Sudah dihitung · <span id="n-barang">0</span> barang<span id="n-tempat" class="redup kecil"></span></h3>
+      <h3>Sudah dihitung · <span id="n-barang">0</span> barang</h3>
       <div class="op-urut" role="group" aria-label="Urutkan daftar">
         <button type="button" class="tombol" data-urut="rak">Rak</button>
         <button type="button" class="tombol" data-urut="az">A–Z</button>
@@ -218,6 +218,9 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
   const pecah = k => { const i = k.indexOf('|'); return [+k.slice(0, i), k.slice(i + 1)]; };
   const normal = s => (s || '').toLowerCase();
   const namaB = b => b.n + (b.v ? ' / ' + b.v : '');
+  // Merek/kategori yang sudah tertulis di nama barang ("Semen Padang": merek Padang, kategori Semen) tidak diulang.
+  const pecahKata = t => normal(t).split(/[^0-9a-z]+/).filter(Boolean);
+  const bukanDiNama = (b, x) => { if (!x) return false; const n = new Set(pecahKata(namaB(b))); return !pecahKata(x).every(k => n.has(k)); };
   // Jumlah tersimpan (satuan dasar) -> teks per satuan tablet ("12,5" dus).
   const teksJumlah = (jumlah, b) => {
     const k = b && b.k > 1 ? b.k : 1;
@@ -357,10 +360,10 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     const d = aktif.d, h = $('op-judul');
     $('op-kepala').hidden = false;
     h.textContent = namaTugas(d) + ' ';
-    const n = anggotaGrup(d).length;
-    const kecil = document.createElement('small'); kecil.textContent = '#' + nomor(d) + (n > 1 ? ` · ${n} tempat` : ''); h.append(kecil);
+    const kecil = document.createElement('small'); kecil.textContent = '#' + nomor(d); h.append(kecil);
     let lingkup = d.lingkup_teks || '';
     if (d.lokasi && lingkup.startsWith('di ' + d.lokasi.nama)) lingkup = lingkup.slice(('di ' + d.lokasi.nama).length).replace(/^ · /, '');
+    if (lingkup === 'semua barang') lingkup = '';   // yang biasa tidak perlu ditulis; batasan (rak/kategori) tetap
     $('op-sub').textContent = [d.sesi_nama, lingkup, 'sampai ' + fmt(d.batas)].filter(Boolean).join(' · ')
       + (d.pindah_rak ? '. Setelah ACC, posisi rak barang ikut diperbarui sesuai hitungan ini.' : '');
     $('op-catatan').hidden = !d.catatan;
@@ -393,17 +396,14 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
         + '. Setelah dikirim tidak bisa diubah lagi.';
     $('serahkan').classList.toggle('tunggu', n > 0 || !nb);
   }
-  // Tugas banyak tempat: ringkasan tiap tempat, satu tombol kirim untuk semuanya.
+  // Tugas banyak tempat: satu tombol kirim untuk semuanya. Jumlah per tempat sudah ada di kartu atas, jadi di sini
+  // hanya yang menahan kiriman.
   function gambarAkhirGrup(grup){
     const n = grup.reduce((j, x) => j + jumlahAntri(x), 0), belum = grup.filter(x => !jumlahBarang(x));
     $('akhir-judul').textContent = `Selesai menghitung ${grup.length} tempat?`;
-    const ringkas = grup.map(x => {
-      const nb = jumlahBarang(x), k = kemajuan(x);
-      return namaTugas(x.d) + ' ' + (nb ? nb + ' barang' + (x.d.sesi && k.total ? `, ${k.selesai}/${k.total} rak` : '') : 'belum ada');
-    }).join(' · ');
-    $('akhir-ket').textContent = ringkas + '. ' + (n ? `Masih ada ${n} hitungan menunggu terkirim. Cari sinyal dulu.`
-      : belum.length ? 'Semua tempat dikirim sekaligus setelah semuanya dihitung.'
-      : 'Semua tempat dikirim sekaligus; setelah dikirim tidak bisa diubah lagi.');
+    $('akhir-ket').textContent = n ? `Masih ada ${n} hitungan menunggu terkirim. Cari sinyal dulu.`
+      : belum.length ? `Belum ada hitungan di ${belum.map(x => namaTugas(x.d)).join(', ')}. Semua tempat dikirim sekaligus.`
+      : 'Semua tempat dikirim sekaligus; setelah dikirim tidak bisa diubah lagi.';
     $('serahkan').textContent = 'Kirim semua tempat';
     $('serahkan').classList.toggle('tunggu', n > 0 || belum.length > 0);
   }
@@ -525,7 +525,7 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     const nm = document.createElement('div'); nm.className = 'nama';
     const bb = document.createElement('b'); bb.textContent = namaB(b); nm.append(bb);
     const sub = document.createElement('span'); sub.className = 'redup kecil';
-    sub.textContent = [b.b, b.r ? 'biasa di rak ' + pendek(b.r) : '', b.s ? 'per ' + b.s : ''].filter(Boolean).join(' · ');
+    sub.textContent = [bukanDiNama(b, b.b) ? b.b : '', b.r ? 'biasa di rak ' + pendek(b.r) : '', b.s ? 'per ' + b.s : ''].filter(Boolean).join(' · ');
     nm.append(sub);
     if (lain.length) { const l = document.createElement('div'); l.className = 'op-lain'; l.textContent = 'Juga dihitung di ' + lain.join(', '); nm.append(l); }
     const g = s.gagal[kunci(b.i, r)];
@@ -601,7 +601,6 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     w.replaceChildren(...isi); w.hidden = !isi.length;
     tampilSudah.kunci = baris2.map(x => kunci(x.b.i, x.r));
     $('n-barang').textContent = ids.size;
-    $('n-tempat').textContent = semuaN > ids.size ? ` · ${semuaN} tempat` : '';
     $('ket-sudah').hidden = semuaN > 0;
     document.querySelectorAll('[data-urut]').forEach(x => x.classList.toggle('aktif', x.dataset.urut === urut));
     $('mode-pilih').hidden = !semuaN;
@@ -621,7 +620,8 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     const nm = document.createElement('div'); nm.className = 'nama';
     const bb = document.createElement('b'); bb.textContent = namaB(b); nm.append(bb);
     if (urut !== 'rak') { const ch = document.createElement('span'); ch.className = 'chip-rak'; ch.textContent = judulRak(r); nm.append(ch); }
-    const sub = [urut !== 'merek' ? b.b : '', urut !== 'kat' ? b.c : '', b.r && b.r !== r ? 'biasa di rak ' + pendek(b.r) : ''].filter(Boolean).join(' · ');
+    const sub = [urut !== 'merek' && bukanDiNama(b, b.b) ? b.b : '', urut !== 'kat' && bukanDiNama(b, b.c) ? b.c : '',
+      b.r && b.r !== r ? 'biasa di rak ' + pendek(b.r) : ''].filter(Boolean).join(' · ');
     if (sub) { const s2 = document.createElement('div'); s2.className = 'redup kecil'; s2.textContent = sub; nm.append(s2); }
     const g = s.gagal[k];
     if (g) { const x = document.createElement('div'); x.className = 'op-gagal-baris'; x.textContent = g; nm.append(x); }
