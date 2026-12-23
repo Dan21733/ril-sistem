@@ -59,8 +59,7 @@ class SesiOpnameTest(Dasar):
                          [("Kecil", "GA", 10, 0)])
         belum = {(x["v"].item_name, x["v"].variant, x["lokasi"].kode) for x in r["belum"]}
         self.assertIn(("Palu", "Besar", "TOKO"), belum)
-        with self.assertRaises(Tolak):
-            svc.acc(self.admin, self.sesi, hak=SEMUA_HAK)
+        # Yang belum dihitung tidak lagi menahan ACC (23 Des 2026); di sini dicek dulu lalu dianggap 0.
         svc.anggap_nol(self.admin, self.sesi, [f"{x['v'].id}-{x['lokasi'].id}" for x in r["belum"]], hak=SEMUA_HAK)
         svc.acc(self.admin, self.sesi, hak=SEMUA_HAK)
         self.assertEqual(Item.objects.get(item_name="Palu", variant="Kecil").in_stock, 10)

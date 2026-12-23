@@ -91,12 +91,11 @@ class TugasWajibTest(Dasar):
         self.assertEqual((a.status, b.status), ("dikirim", "dilewati"))
         self.assertEqual(self.client.get(reverse("gudang:opname_data")).json()["tugas"], [])
         self.assertContains(self.client.get(reverse("gudang:riwayat")), "Tidak dihitung")
-        # Sesi: lokasi tempat yang dilewati tidak ikut ACC (tidak ada hitungan atau tugas lain di sana).
-        self.sesi.refresh_from_db()
-        self.assertEqual(self.sesi.lokasi_lewati, [self.gb.id])
+        # Sesi: Gudang B tidak dihitung, jadi barangnya tetap di daftar belum dihitung (tidak diubah saat ACC).
         r = svc.rekap(self.sesi)
-        self.assertFalse([x for x in r["belum"] if x["lokasi"].id == self.gb.id])
-        self.assertEqual([x["lokasi"].nama for x in r["per_lokasi"] if x["lewati"]], ["Gudang B"])
+        self.assertTrue([x for x in r["belum"] if x["lokasi"].id == self.gb.id])
+        per = {x["lokasi"].id: (x["dihitung"], x["belum"]) for x in r["per_lokasi"]}
+        self.assertEqual((per[self.ga.id], per[self.gb.id][0]), ((1, 0), 0))
         # Semua kosong: tetap ditolak.
         Tiket.objects.all().delete()
         _, (c, d) = self._buka(wajib=False)
@@ -169,35 +168,49 @@ class TugasWajibTest(Dasar):
         self.assertContains(r, "Batas waktu tugas ini belum lewat")
         self.assertEqual(Tiket.objects.get(pk=a.id).status, "terbuka")
 
-    def test_sesi_acc_dengan_lokasi_dilewati(self):
+    def test_sesi_acc_yang_belum_dihitung_tidak_diubah_dan_perlu_dicek(self):
         from master.layanan import lokasi
+        from master.models import SesiCek
+        from pos.models import Item
         lokasi.pindah(self.admin, self.kecil, dari=self.toko, ke=self.gb, jumlah=5, hak=SEMUA_HAK)
-        _, (a, b) = self._buka()                                           # wajib
+        total_awal = Item.objects.get(item_name="Palu", variant="Kecil").in_stock
+        toko_awal = stok_di(self.kecil, self.toko)
+        _, (a, b) = self._buka()                                           # wajib, Gudang B tidak dihitung
         svc.simpan(self.gudang, a, [{"kunci": "k", "varian": self.kecil.id, "rak": "A3", "jumlah": "4"}])
         self._lewat_batas(a)
         self.client.force_login(self.admin)
         url = reverse("master:opname_sesi", args=[self.sesi.id])
         r = self.client.get(url)
-        self.assertContains(r, "Lewati lokasi ini")
-        with self.assertRaisesMessage(Exception, "belum dihitung"):
-            svc.acc(self.admin, self.sesi, hak=SEMUA_HAK)
-        toko_awal = stok_di(self.kecil, self.toko)
-        for l in (self.gb, self.toko):
-            r = self.client.post(url, {"aksi": "lewati_lokasi", "lokasi": l.id}, follow=True)
-            self.assertContains(r, f"{l.nama} dilewati: stoknya tidak diubah saat ACC.")
-        r = self.client.get(url)
-        self.assertContains(r, "Ikutkan lagi", count=2)
-        self.assertContains(r, "Dilewati, stoknya tidak diubah: ")
+        self.assertNotContains(r, "Lewati lokasi")
+        self.assertContains(r, "belum dihitung, tidak diubah")
         r = self.client.post(url, {"aksi": "acc"}, follow=True)
-        self.assertContains(r, "dilewati (stok tidak diubah)")
+        self.assertContains(r, "belum dihitung tidak diubah dan masuk daftar Perlu dicek")
         self.sesi.refresh_from_db()
         self.assertEqual(self.sesi.status, "disetujui")
+        # Yang dihitung dipakai (Gudang A, total ikut naik); yang tidak dihitung tetap (Gudang B, Toko).
         self.assertEqual((stok_di(self.kecil, self.ga), stok_di(self.kecil, self.gb), stok_di(self.kecil, self.toko)),
                          (4, 5, toko_awal))
+        self.assertEqual(Item.objects.get(item_name="Palu", variant="Kecil").in_stock, total_awal + 4)
         a.refresh_from_db(); b.refresh_from_db()
-        self.assertEqual((a.status, b.status), ("selesai", "dilewati"))
+        self.assertEqual((a.status, b.status), ("selesai", "dilewati"))       # lewat batas tanpa hitungan
+        cek = {(c.varian_id, c.lokasi_id): c for c in SesiCek.objects.filter(sesi=self.sesi)}
+        self.assertEqual((cek[(self.kecil.id, self.gb.id)].sistem, cek[(self.kecil.id, self.toko.id)].sistem), (5, toko_awal))
+        self.assertNotIn((self.kecil.id, self.ga.id), cek)
+        # Daftar perlu dicek jadi tugas hitung biasa, satu tempat per lokasi, satu tugas.
+        r = self.client.get(url)
+        self.assertContains(r, f"Perlu dicek <span")
+        pilih = [cek[(self.kecil.id, self.gb.id)].id, cek[(self.kecil.id, self.toko.id)].id]
+        r = self.client.post(url, {"aksi": "tugas_cek", "pilih": pilih, "untuk": self.gudang.id}, follow=True)
+        self.assertContains(r, "Tugas cek #")
+        baru = list(Tiket.objects.filter(tujuan__startswith="Cek barang").order_by("id"))
+        self.assertEqual(len(baru), 2)
+        self.assertEqual({t.grup for t in baru}, {baru[0].id})
+        self.assertEqual({t.sesi_id for t in baru}, {None})
+        self.assertEqual([t.saring["varian"] for t in baru], [[self.kecil.id], [self.kecil.id]])
+        self.assertEqual(set(SesiCek.objects.filter(pk__in=pilih).values_list("tiket__grup", flat=True)), {baru[0].id})
+        self.assertContains(self.client.get(url), reverse("master:tiket_detail", args=[baru[0].id]))
 
-    def test_sesi_ikutkan_lagi_dan_lepas_tempat(self):
+    def test_sesi_lepas_tempat(self):
         _, (a, b) = self._buka()
         self.client.force_login(self.admin)
         url = reverse("master:opname_sesi", args=[self.sesi.id])
@@ -206,16 +219,9 @@ class TugasWajibTest(Dasar):
         svc.simpan(self.gudang, a, [{"kunci": "k", "varian": self.kecil.id, "rak": "A3", "jumlah": "4"}])
         r = self.client.post(url, {"aksi": "lepas_tempat", "tiket": b.id}, follow=True)
         self.assertContains(r, "Gudang B dilepas dari tugas")
-        self.assertContains(r, "Lokasinya dilewati sesi ini.")
-        self.sesi.refresh_from_db()
-        self.assertEqual(self.sesi.lokasi_lewati, [self.gb.id])
-        self.assertContains(r, "Buka lagi 4 jam", count=2)                   # a terbuka + b yang dilewati
-        # Karyawan kirim tempat lain tanpa menunggu.
-        self.assertTrue(self._kirim(a, [a.id]).json()["ok"])
-        # Tugas baru di lokasi yang dilewati: lokasinya ikut lagi.
-        self._buka(lokasi=[self.gb.id])
-        self.sesi.refresh_from_db()
-        self.assertEqual(self.sesi.lokasi_lewati, [])
+        self.assertEqual(Tiket.objects.get(pk=b.id).status, "dilewati")
+        self.assertContains(r, "Buka lagi 4 jam", count=2)                   # a terbuka + b yang dilepas
+        self.assertTrue(self._kirim(a, [a.id]).json()["ok"])                 # karyawan kirim tempat lain
 
     def test_hp_lepas_dan_teruskan(self):
         _, (a, b) = self._buka(sesi=False)
@@ -242,19 +248,24 @@ class TugasWajibTest(Dasar):
         self.assertIn("2 tempat diteruskan", r.json()["pesan"])
         self.assertEqual(set(Opname.objects.filter(tiket__in=[c, d]).values_list("status", flat=True)), {"diajukan"})
 
-    def test_sesi_tugas_di_lokasi_dilewati_tidak_menahan_acc(self):
-        _, (a, b) = self._buka()
+    def test_acc_rak_di_lokasi_yang_tidak_dihitung_tetap(self):
+        from master.models import VarianInfo, VarianRak
+        Rak.objects.create(kode="T1", nama="Display 1", tempat=self.toko)
+        Rak.objects.create(kode="T2", nama="Display 2", tempat=self.toko)
+        VarianInfo.objects.filter(pk=self.kecil.pk).update(rak_id="T1")
+        VarianRak.objects.create(varian=self.kecil, rak_id="T2")
+        _, (a,) = self._buka(lokasi=[self.ga.id])
         svc.simpan(self.gudang, a, [{"kunci": "k", "varian": self.kecil.id, "rak": "A3", "jumlah": "4"}])
-        self.client.force_login(self.gudang)
-        self.assertTrue(self._kirim(a, [a.id]).status_code == 409)       # b wajib, masih dihitung
-        Tiket.objects.filter(pk=a.id).update(status="dikirim")
-        with self.assertRaisesMessage(Exception, "sedang dihitung"):
-            svc.acc(self.admin, self.sesi, hak=SEMUA_HAK)
-        for l in (self.gb, self.toko):
-            svc.lewati_lokasi(self.admin, self.sesi, l.id, hak=SEMUA_HAK)
-        self.client.force_login(self.admin)
-        r = self.client.get(reverse("master:opname_sesi", args=[self.sesi.id]))
-        self.assertContains(r, 'Tugas berjalan</div><div style="font-size:22px;font-weight:600">0 ')
+        svc.kirim(self.gudang, a)
         svc.acc(self.admin, self.sesi, hak=SEMUA_HAK)
-        self.assertEqual(Tiket.objects.get(pk=b.id).status, "dilewati")
-        self.assertEqual(stok_di(self.kecil, self.ga), 4)
+        self.kecil.refresh_from_db()
+        self.assertEqual(self.kecil.rak_id, "T1")                            # rak display toko tetap rak utama
+        self.assertEqual(sorted(VarianRak.objects.filter(varian=self.kecil).values_list("rak_id", flat=True)), ["A3", "T2"])
+
+    def test_label_grup_tidak_tertukar(self):
+        from master.layanan import tiket as svc_tiket
+        _, (a, b) = self._buka()
+        svc_tiket.lewati(self.admin, a, oleh_pemilik=True, hak=SEMUA_HAK)   # tempat pertama tidak dihitung
+        self._lewat_batas(a)
+        (g,) = svc_tiket.satukan_baris(list(Tiket.objects.filter(grup=a.grup).order_by("id")), jumlah="n")
+        self.assertEqual((g.wakil.id, g.jumlah_wakil), (b.id, 1))           # wakil = yang lewat batas, bukan yang dilewati

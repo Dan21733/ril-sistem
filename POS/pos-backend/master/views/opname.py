@@ -129,13 +129,15 @@ def sesi_detail(request, sesi_id):
                 # Tempat tugas banyak tempat yang belum dihitung dilepas (23 Des 2026): karyawan bisa kirim yang lain.
                 t = get_object_or_404(Tiket, pk=p.get("tiket"), sesi=sesi)
                 svc_tiket.lewati(request.user, t, oleh_pemilik=True, hak=hak)
-                sesi.refresh_from_db(fields=["lokasi_lewati"])
-                messages.success(request, f"{svc_tiket.nama_tempat(t)} dilepas dari tugas #{t.grup or t.id}. "
-                                 + ("Lokasinya dilewati sesi ini." if svc_sesi.lokasi_dilewati(sesi) & {(t.saring or {}).get("lokasi")} else ""))
-            elif aksi in ("lewati_lokasi", "ikutkan_lokasi"):
-                l = svc_sesi.lewati_lokasi(request.user, sesi, p.get("lokasi"), aksi == "lewati_lokasi", hak=hak)
-                messages.success(request, f"{l.nama} dilewati: stoknya tidak diubah saat ACC." if aksi == "lewati_lokasi"
-                                 else f"{l.nama} ikut sesi lagi.")
+                messages.success(request, f"{svc_tiket.nama_tempat(t)} dilepas dari tugas #{t.grup or t.id}; "
+                                          "tempat lain bisa dikirim tanpa menunggunya.")
+            elif aksi == "tugas_cek":
+                # Daftar perlu dicek setelah ACC (23 Des 2026) jadi tugas hitung biasa.
+                untuk = get_user_model().objects.filter(pk=p.get("untuk") or 0, is_active=True).first()
+                tugas = svc_sesi.tugas_cek(request.user, sesi, p.getlist("pilih"), untuk=untuk, hak=hak)
+                nama = untuk.first_name or untuk.username
+                messages.success(request, f"Tugas cek #{tugas[0].id} dibuka untuk {nama}: {len(tugas)} tempat."
+                                 if len(tugas) > 1 else f"Tugas cek #{tugas[0].id} dibuka untuk {nama}.")
             elif aksi == "buka_rak":
                 svc_sesi.buka_rak(request.user, sesi, p.get("rak", ""), hak=hak)
                 messages.info(request, "Rak dibuka lagi; bisa dihitung dan dipindah lagi.")
@@ -171,9 +173,9 @@ def sesi_detail(request, sesi_id):
                 messages.success(request, "Alasan selisih " + ("wajib." if p.get("nyala") == "1" else "tidak wajib."))
             elif aksi == "acc":
                 r = svc_sesi.acc(request.user, sesi, hak=hak)
-                messages.success(request, f"{sesi.nama} di-ACC. " + (
-                    f"Stok lokasi yang dihitung sudah disesuaikan; {', '.join(l.nama for l in r['lewati'])} dilewati "
-                    "(stok tidak diubah)." if r["lewati"] else "Stok semua lokasi sudah disesuaikan."))
+                messages.success(request, f"{sesi.nama} di-ACC. Stok barang yang dihitung sudah disesuaikan." + (
+                    f" {len(r['belum'])} barang yang belum dihitung tidak diubah dan masuk daftar Perlu dicek."
+                    if r["belum"] else ""))
                 for x in r.get("peringatan_harga") or []:
                     messages.warning(request, x)
             elif aksi == "batal":
@@ -190,10 +192,9 @@ def sesi_detail(request, sesi_id):
         t.pic_sendiri = bool(svc_tiket.peringatan_pic(t))
     # Tugas banyak tempat tampil satu baris (22 Des 2026); rincian tiap tempat (dan aksinya) di bawahnya.
     baris = svc_tiket.satukan_baris(tugas, jumlah="n")
-    lewat = svc_sesi.lokasi_dilewati(sesi)          # tugas di lokasi yang dilewati tidak menahan ACC (23 Des 2026)
     for t in baris:
         t.pic_grup = any(a.pic_sendiri for a in getattr(t, "anggota", [t]))
-        t.berjalan = any(a.bisa_diisi and (a.saring or {}).get("lokasi") not in lewat for a in getattr(t, "anggota", [t]))
+        t.berjalan = any(a.bisa_diisi for a in getattr(t, "anggota", [t]))
     konteks = {"menu": "opname", "sesi": sesi, "tugas": tugas, "tugas_baris": baris, "tab": request.GET.get("tab", "")}
     if sesi.status == "buka":
         r = svc_sesi.rekap(sesi)
@@ -226,15 +227,27 @@ def sesi_detail(request, sesi_id):
         elif tab == "selisih" and sesi.alasan_wajib:
             from master.models import AlasanSelisih
             konteks["pilihan_alasan"] = AlasanSelisih.PILIHAN
-        admin = []
-        for u in get_user_model().objects.filter(is_active=True).order_by("first_name", "username"):
-            h = hak_pengguna(u)
-            if "gudang" in h and "hitung" in svc_tiket.jenis_untuk(h) and not u.is_superuser:
-                admin.append(u)
-        konteks.update(r=r, admin=admin, jalan=sum(1 for t in baris if t.berjalan))   # tugas banyak tempat = satu
+        konteks.update(r=r, admin=_penghitung(), jalan=sum(1 for t in baris if t.berjalan))   # tugas banyak tempat = satu
     else:
         konteks.update(h=svc_sesi.hasil_ringkas(sesi))
+        if sesi.status == "disetujui":
+            from master.models import SesiCek
+            cek = list(SesiCek.objects.filter(sesi=sesi).select_related("varian", "lokasi", "tiket"))
+            konteks.update(cek=cek, admin=_penghitung() if cek else [])
     return render(request, "master/opname_sesi.html", konteks)
+
+
+def _penghitung():
+    """Akun yang bisa diberi tugas hitung (pilihan "Hitung ulang oleh" / "Dicek oleh")."""
+    from django.contrib.auth import get_user_model
+
+    from master.layanan import tiket as svc_tiket
+    hasil = []
+    for u in get_user_model().objects.filter(is_active=True).order_by("first_name", "username"):
+        h = hak_pengguna(u)
+        if "gudang" in h and "hitung" in svc_tiket.jenis_untuk(h) and not u.is_superuser:
+            hasil.append(u)
+    return hasil
 
 
 def _sesi_json(request, sesi, hak):

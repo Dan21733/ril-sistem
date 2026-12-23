@@ -1788,9 +1788,6 @@ class SesiOpname(models.Model):
     nonaktifkan = models.JSONField(default=list, blank=True)
     # Setiap baris selisih wajib diberi alasan sebelum ACC. Mati untuk opname pemutihan (Des 2026).
     alasan_wajib = models.BooleanField(default=False)
-    # Lokasi yang tidak ikut sesi ini (23 Des 2026): tidak masuk "belum dihitung", hitungannya diabaikan, dan
-    # stoknya tidak diubah saat ACC. Dipilih pemilik, atau otomatis dari tempat tidak wajib yang dilewati karyawan.
-    lokasi_lewati = models.JSONField(default=list, blank=True)
 
     class Meta:
         db_table = "master_sesi_opname"
@@ -1829,6 +1826,20 @@ class SesiHasil(models.Model):
 
     class Meta:
         db_table = "master_sesi_hasil"
+        ordering = ["id"]
+
+
+class SesiCek(models.Model):
+    """Perlu dicek (23 Des 2026): barang yang stoknya tercatat di satu lokasi tapi tidak dihitung saat sesi di-ACC.
+    Stoknya tidak diubah; daftar ini untuk dicek apa barangnya benar ada, dan bisa dijadikan tugas hitung."""
+    sesi = models.ForeignKey(SesiOpname, on_delete=models.CASCADE, related_name="perlu_dicek")
+    varian = models.ForeignKey(VarianInfo, on_delete=models.PROTECT, related_name="+")
+    lokasi = models.ForeignKey(Lokasi, on_delete=models.PROTECT, related_name="+")
+    sistem = models.IntegerField()
+    tiket = models.ForeignKey(Tiket, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+
+    class Meta:
+        db_table = "master_sesi_cek"
         ordering = ["id"]
 
 

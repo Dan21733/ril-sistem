@@ -125,10 +125,6 @@ def buka(pengguna, *, untuk, tujuan, batas, lingkup="", hak, jenis="lokasi", izi
     t = Tiket.objects.create(untuk=untuk, tujuan=tujuan, lingkup=rapikan_teks(lingkup)[:300],
                              dibuka_oleh=pengguna.username, batas=batas, jenis=jenis, izin=izin_bersih, saring=saring,
                              sesi=sesi, mulai=mulai, wajib=bool(wajib))
-    if sesi is not None:
-        # Lokasi yang tadinya dilewati sesi ikut lagi karena sekarang ada tugas hitung di sana (23 Des 2026).
-        from master.layanan import sesi_opname as svc_sesi
-        svc_sesi.ikutkan_lagi(pengguna, sesi, saring.get("lokasi"))
     waktu = (f"mulai {timezone.localtime(mulai):%d-%m %H:%M} " if mulai else "") + f"sampai {timezone.localtime(batas):%d-%m %H:%M}"
     layanan.catat(pengguna, aksi="tambah", objek="tiket", kolom="tiket",
                   baru=f"Tiket #{t.id} untuk {untuk.username} {waktu}: {tujuan}")
@@ -648,8 +644,7 @@ def jumlah_hitungan(daftar):
 def lewati(pengguna, t, *, oleh_pemilik=False, hak=()):
     """Tempat tugas banyak tempat yang ditutup tanpa hitungan (23 Des 2026): tidak ada yang dicatat untuk tempat itu
     dan stoknya tidak berubah. Karyawan: saat kirim tugas yang tidak wajib. Pemilik: melepas tempat yang belum
-    dihitung supaya karyawan bisa kirim tempat lain, wajib atau tidak. Di sesi opname lokasinya ikut dilewati saat
-    ACC, asal tidak ada hitungan atau tugas lain di lokasi itu."""
+    dihitung supaya karyawan bisa kirim tempat lain, wajib atau tidak."""
     if oleh_pemilik and HAK_BUKA not in hak and "opname" not in hak:
         raise Tolak("Akun ini tidak boleh melepas tempat dari tugas.")
     if t.jenis != "hitung" or t.status != "terbuka":
@@ -662,9 +657,6 @@ def lewati(pengguna, t, *, oleh_pemilik=False, hak=()):
     layanan.catat(pengguna, objek="tiket", kolom="status", lama="Terbuka", baru="Tidak dihitung",
                   catatan=f"Tugas hitung #{kunci_grup(t)}: {nama_tempat(t)} "
                           + ("dilepas pemilik" if oleh_pemilik else "tidak dihitung saat dikirim (tidak wajib)"))
-    if t.sesi_id:
-        from master.layanan import sesi_opname as svc_sesi
-        svc_sesi.lewati_otomatis(pengguna, t)
 
 
 def keadaan_grup(anggota):
@@ -691,9 +683,10 @@ def satukan_baris(daftar, jumlah="jumlah_usulan"):
     for anggota in satukan(daftar):
         t = anggota[0]
         t.nomor = kunci_grup(t)
-        for a in anggota:
-            a.keadaan = keadaan(a)
-        t.keadaan = min(a.keadaan for a in anggota)
+        sendiri = [keadaan(a) for a in anggota]
+        for a, k in zip(anggota, sendiri):
+            a.keadaan = k
+        t.keadaan = min(sendiri)
         if len(anggota) > 1:
             if peta is None:
                 peta = peta_tempat([x for x in daftar if x.grup])
@@ -701,7 +694,7 @@ def satukan_baris(daftar, jumlah="jumlah_usulan"):
                 a.tempat = nama_tempat(a, peta)
             t.anggota, t.judul_grup = anggota, judul_grup(anggota)
             t.jumlah_grup = sum(getattr(a, jumlah, 0) or 0 for a in anggota)
-            sama = [a for a in anggota if a.keadaan == t.keadaan]
+            sama = [a for a, k in zip(anggota, sendiri) if k == t.keadaan]
             t.wakil, t.jumlah_wakil = sama[0], len(sama)
             t.batas_grup = min(a.batas for a in anggota)
             if all(hasattr(a, "sisa_menit") for a in anggota):
