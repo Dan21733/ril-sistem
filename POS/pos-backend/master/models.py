@@ -1788,6 +1788,9 @@ class SesiOpname(models.Model):
     nonaktifkan = models.JSONField(default=list, blank=True)
     # Setiap baris selisih wajib diberi alasan sebelum ACC. Mati untuk opname pemutihan (Des 2026).
     alasan_wajib = models.BooleanField(default=False)
+    # Lanjutan (23 Des 2026): barang yang stoknya diperbarui (hitungan di-ACC di sesi lain / tugas hitung) sejak
+    # tanggal ini di lokasi itu dianggap sudah dihitung: tidak masuk Belum dihitung dan Perlu dicek. Kosong = semua.
+    dihitung_sejak = models.DateField(null=True, blank=True)
 
     class Meta:
         db_table = "master_sesi_opname"

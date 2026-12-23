@@ -269,3 +269,86 @@ class TugasWajibTest(Dasar):
         self._lewat_batas(a)
         (g,) = svc_tiket.satukan_baris(list(Tiket.objects.filter(grup=a.grup).order_by("id")), jumlah="n")
         self.assertEqual((g.wakil.id, g.jumlah_wakil), (b.id, 1))           # wakil = yang lewat batas, bukan yang dilewati
+
+    # ------------------------------------------------------------------
+    # Lanjutan & terakhir diperbarui (23 Des 2026)
+    # ------------------------------------------------------------------
+
+    def _sesi_satu_acc(self):
+        """Sesi pertama: Gudang A dihitung (Palu Kecil 4) lalu di-ACC."""
+        _, (a,) = self._buka(lokasi=[self.ga.id])
+        svc.simpan(self.gudang, a, [{"kunci": "k", "varian": self.kecil.id, "rak": "A3", "jumlah": "4"}])
+        svc.kirim(self.gudang, a)
+        svc.acc(self.admin, self.sesi, hak=SEMUA_HAK)
+
+    def _sesi_dua(self, sejak=True):
+        from master.models import SesiOpname
+        hari_ini = timezone.localdate()
+        self.client.force_login(self.admin)
+        self.client.post(reverse("master:opname_sesi_buka"), {"nama": "Lanjutan",
+                                                               "dihitung_sejak": f"{hari_ini:%Y-%m-%d}" if sejak else ""})
+        self.sesi = SesiOpname.objects.get(status="buka")
+        return self.sesi
+
+    def test_lanjutan_sudah_dihitung_tidak_masuk_belum_dan_perlu_dicek(self):
+        from master.models import SesiCek
+        self._sesi_satu_acc()
+        hari_ini = timezone.localdate()
+        self.client.force_login(self.admin)
+        r = self.client.get(reverse("master:opname"))
+        self.assertContains(r, f'name="dihitung_sejak" value="{hari_ini:%Y-%m-%d}"')      # saran: sesi yang baru di-ACC
+        s2 = self._sesi_dua()
+        self.assertEqual(s2.dihitung_sejak, hari_ini)
+        kunci = (self.kecil.id, self.ga.id)
+        r2 = svc.rekap(s2)
+        self.assertNotIn(kunci, {(b["v"].id, b["lokasi"].id) for b in r2["belum"]})
+        sudah = {(b["v"].id, b["lokasi"].id): b for b in r2["sudah"]}
+        self.assertEqual((sudah[kunci]["terakhir"]["sumber"], sudah[kunci]["terakhir"]["jumlah"]), ("Opname Desember", 4))
+        url = reverse("master:opname_sesi", args=[s2.id])
+        r = self.client.get(url)
+        self.assertContains(r, "Sudah dihitung sebelumnya")
+        self.assertContains(r, "1 sudah dihitung sebelumnya")
+        # Dikosongkan: semua dihitung dari awal; barang itu kembali ke Belum dihitung, tanggal terakhirnya tampil.
+        self.client.post(url, {"aksi": "dihitung_sejak", "tanggal": ""})
+        s2.refresh_from_db()
+        self.assertIsNone(s2.dihitung_sejak)
+        self.assertIn(kunci, {(b["v"].id, b["lokasi"].id) for b in svc.rekap(s2)["belum"]})
+        self.assertContains(self.client.get(url + "?tab=belum"), "· Opname Desember")
+        self.client.post(url, {"aksi": "dihitung_sejak", "tanggal": f"{hari_ini:%Y-%m-%d}"})
+        # ACC sesi lanjutan (Gudang B dihitung): yang sudah dihitung sebelumnya tidak masuk Perlu dicek.
+        _, semua = self._buka(lokasi=[self.gb.id])
+        b = [t for t in semua if t.sesi_id == s2.id][0]
+        svc.simpan(self.gudang, b, [{"kunci": "k", "varian": self.kecil.id, "rak": "B1", "jumlah": "2"}])
+        svc.kirim(self.gudang, b)
+        s2.refresh_from_db()
+        svc.acc(self.admin, s2, hak=SEMUA_HAK)
+        cek = set(SesiCek.objects.filter(sesi=s2).values_list("varian_id", "lokasi_id"))
+        self.assertNotIn(kunci, cek)
+        self.assertIn((self.kecil.id, self.toko.id), cek)
+        self.assertEqual((stok_di(self.kecil, self.ga), stok_di(self.kecil, self.gb)), (4, 2))
+        r = self.client.get(url)
+        self.assertContains(r, "Terakhir diperbarui")
+
+    def test_lanjutan_dihitung_lagi_ditandai_menggantikan(self):
+        self._sesi_satu_acc()
+        s2 = self._sesi_dua()
+        _, semua = self._buka(lokasi=[self.ga.id])
+        b = [t for t in semua if t.sesi_id == s2.id][0]
+        svc.simpan(self.gudang, b, [{"kunci": "k", "varian": self.kecil.id, "rak": "A3", "jumlah": "3"}])
+        r2 = svc.rekap(s2)
+        self.assertEqual([(x["v"].id, x["lokasi"].id) for x in r2["lagi"]], [(self.kecil.id, self.ga.id)])
+        url = reverse("master:opname_sesi", args=[s2.id])
+        self.assertContains(self.client.get(url), "1 dihitung lagi, menggantikan hitungan sebelumnya")
+        self.assertContains(self.client.get(url + "?tab=semua"), "hitungan sesi ini menggantikan, bukan menambah")
+
+    def test_terakhir_diperbarui_dari_tugas_hitung_biasa(self):
+        from master.layanan import opname as svc_op
+        _, (t,) = self._buka(sesi=False, lokasi=[self.gb.id])
+        self._hitung_biasa(t, "B1", "6")
+        self.client.force_login(self.gudang)
+        r = self.client.post(self.url_kirim, json.dumps({"dihitung_oleh": "Andi", "id": t.id}), content_type="application/json")
+        self.assertTrue(r.json()["ok"], r.json())
+        op = Opname.objects.get(tiket=t)
+        svc_op.acc(self.admin, op, [x.id for x in op.baris.all()], hak=SEMUA_HAK)
+        x = svc.riwayat_hitung({self.kecil.id})[(self.kecil.id, self.gb.id)]
+        self.assertEqual((x["sumber"], x["jumlah"]), (f"Stok opname #{op.id}", 6))

@@ -16,7 +16,7 @@ Alur (target Opname Desember 2026, toko tutup):
    barang yang ditandai dinonaktifkan, hasil disimpan untuk nilai stok.
 """
 from collections import Counter, defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from django.db import transaction
 from django.db.models import Q
@@ -37,7 +37,7 @@ def sesi_buka():
     return SesiOpname.objects.filter(status="buka").first()
 
 
-def buka(pengguna, nama, *, hak, alasan_wajib=False):
+def buka(pengguna, nama, *, hak, alasan_wajib=False, dihitung_sejak=None):
     if "opname" not in hak:
         raise Tolak("Akun ini tidak boleh membuka opname.")
     nama = rapikan_teks(nama)[:100]
@@ -45,9 +45,75 @@ def buka(pengguna, nama, *, hak, alasan_wajib=False):
         raise Tolak("Isi nama sesi, mis. 'Opname Desember 2026'.")
     if sesi_buka() is not None:
         raise Tolak("Masih ada sesi opname yang berjalan. Selesaikan atau batalkan dulu.")
-    s = SesiOpname.objects.create(nama=nama, dibuka_oleh=pengguna.username, alasan_wajib=bool(alasan_wajib))
+    s = SesiOpname.objects.create(nama=nama, dibuka_oleh=pengguna.username, alasan_wajib=bool(alasan_wajib),
+                                  dihitung_sejak=_tanggal(dihitung_sejak))
     layanan.catat(pengguna, aksi="tambah", objek="opname", kolom="sesi", baru=f"Sesi opname #{s.id} dibuka: {nama}")
     return s
+
+
+# ---------------------------------------------------------------------------
+# Lanjutan dan "terakhir diperbarui" (23 Des 2026)
+# ---------------------------------------------------------------------------
+
+
+def _tanggal(teks):
+    if teks in (None, ""):
+        return None
+    if hasattr(teks, "year"):
+        return teks
+    try:
+        return datetime.strptime(str(teks).strip()[:10], "%Y-%m-%d").date()
+    except ValueError:
+        raise Tolak("Tanggal tidak terbaca.")
+
+
+def saran_dihitung_sejak():
+    """Isian awal "lanjutan" saat membuka sesi: tanggal sesi terakhir dibuka, kalau sesi itu di-ACC dalam 7 hari
+    terakhir (biasanya opname yang dilanjutkan). Selain itu kosong = semua dihitung dari awal."""
+    akhir = SesiOpname.objects.filter(status="disetujui").order_by("-diputus_waktu").first()
+    if akhir is None or not akhir.diputus_waktu or akhir.diputus_waktu < timezone.now() - timedelta(days=7):
+        return None
+    return timezone.localtime(akhir.dibuka_waktu).date()
+
+
+def atur_dihitung_sejak(pengguna, sesi, teks, *, hak):
+    if "opname" not in hak:
+        raise Tolak("Akun ini tidak boleh memutuskan opname.")
+    if sesi.status != "buka":
+        raise Tolak("Sesi ini sudah ditutup.")
+    sesi.dihitung_sejak = _tanggal(teks)
+    sesi.save(update_fields=["dihitung_sejak"])
+    layanan.catat(pengguna, objek="opname", kolom="sesi", baru=str(sesi.dihitung_sejak or "-"),
+                  catatan=f"Sesi #{sesi.id} {sesi.nama}: dianggap sudah dihitung kalau diperbarui sejak "
+                          f"{sesi.dihitung_sejak or '(kosong)'}")
+    return sesi.dihitung_sejak
+
+
+def riwayat_hitung(varian_ids, kecuali_sesi=None):
+    """Stok terakhir diperbarui lewat hitungan, per barang per lokasi: {(varian, lokasi): {"waktu", "sumber",
+    "jumlah"}}. Dari sesi opname yang sudah di-ACC (waktu ACC) dan baris tugas hitung biasa yang diterapkan."""
+    from master.layanan.lokasi import lokasi_toko
+    from master.models import OpnameBaris
+    ids = list(varian_ids)
+    hasil = {}
+    if not ids:
+        return hasil
+
+    def catat(k, waktu, sumber, jumlah):
+        if waktu and (k not in hasil or waktu > hasil[k]["waktu"]):
+            hasil[k] = {"waktu": waktu, "sumber": sumber, "jumlah": jumlah}
+
+    qs = SesiHasil.objects.filter(varian_id__in=ids, sesi__status="disetujui")
+    if kecuali_sesi:
+        qs = qs.exclude(sesi_id=kecuali_sesi)
+    for vid, lid, waktu, nama, n in qs.values_list("varian_id", "lokasi_id", "sesi__diputus_waktu", "sesi__nama", "hitung"):
+        catat((vid, lid), waktu, nama, n)
+    toko = lokasi_toko().id
+    for vid, lid, waktu, oid, n in OpnameBaris.objects.filter(
+            varian_id__in=ids, diterapkan=True, opname__status="disetujui").values_list(
+            "varian_id", "opname__lokasi_id", "opname__diputus_waktu", "opname_id", "hitung"):
+        catat((vid, lid or toko), waktu, f"Stok opname #{oid}", n)
+    return hasil
 
 
 def batal(pengguna, sesi, *, hak):
@@ -343,11 +409,23 @@ def rekap(sesi):
                for k in sorted(konflik_kunci, key=lambda k: (k[0], k[1], k[2] or ""))]
     from pos.models import Transactions
     beda = [b for b in baris if b["selisih"]]
+    # Terakhir diperbarui (23 Des 2026). Lanjutan: yang diperbarui sejak tanggal sesi dianggap sudah dihitung, dan
+    # yang dihitung lagi di sesi ini ditandai (hitungan sesi ini menggantikan, bukan menambah).
+    riwayat = riwayat_hitung({b["v"].id for b in baris} | {b["v"].id for b in belum}, kecuali_sesi=sesi.id)
+    batas = (timezone.make_aware(datetime.combine(sesi.dihitung_sejak, datetime.min.time()))
+             if sesi.dihitung_sejak else None)
+    for b in baris + belum:
+        b["terakhir"] = riwayat.get((b["v"].id, b["lokasi"].id))
+        b["lanjutan"] = bool(batas and b["terakhir"] and b["terakhir"]["waktu"] >= batas)
+    sudah = [b for b in belum if b["lanjutan"]]
+    belum = [b for b in belum if not b["lanjutan"]]
     # Ringkasan per lokasi di bagian Selesaikan (23 Des 2026): yang belum dihitung tidak diubah saat ACC.
     n_dihitung, n_belum = Counter(b["lokasi"].id for b in baris), Counter(b["lokasi"].id for b in belum)
-    per_lokasi = [{"lokasi": l, "dihitung": n_dihitung[l.id], "belum": n_belum[l.id]} for l in semua_lokasi]
+    n_sudah, n_lagi = Counter(b["lokasi"].id for b in sudah), Counter(b["lokasi"].id for b in baris if b["lanjutan"])
+    per_lokasi = [{"lokasi": l, "dihitung": n_dihitung[l.id], "belum": n_belum[l.id], "sudah": n_sudah[l.id],
+                   "lagi": n_lagi[l.id]} for l in semua_lokasi]
     return {
-        "per_lokasi": per_lokasi,
+        "per_lokasi": per_lokasi, "sudah": sudah, "lagi": [b for b in baris if b["lanjutan"]],
         "baris": baris, "beda": beda, "konflik": konflik, "belum": belum,
         "tak_ditemukan": tak_ditemukan,
         "nilai": sum(b["nilai"] or 0 for b in baris),

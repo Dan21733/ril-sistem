@@ -10,6 +10,7 @@
   <form method="post" action="{% url 'master:opname_sesi_buka' %}" class="baris" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">{% csrf_token %}
     <input type="text" name="nama" placeholder="Nama sesi, mis. Opname Desember 2026" style="max-width:340px" required>
     <label class="kecil" style="display:flex;gap:6px;align-items:center"><input type="checkbox" name="alasan_wajib" value="1"> Alasan selisih wajib</label>
+    <label class="kecil" style="display:flex;gap:6px;align-items:center" title="Barang yang stoknya diperbarui (hitungan di-ACC) sejak tanggal ini dianggap sudah dihitung. Kosongkan untuk menghitung semua dari awal.">Lanjutan: sudah dihitung sejak <input type="date" name="dihitung_sejak" value="{{ saran_sejak|date:'Y-m-d' }}" style="width:auto"></label>
     <button class="tombol" type="submit">Buka sesi</button>
   </form>
 </div>

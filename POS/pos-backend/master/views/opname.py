@@ -16,11 +16,12 @@ def daftar(request):
     saring = request.GET.get("status", "")
     if saring in dict(Opname.STATUS):
         qs = qs.filter(status=saring)
+    from master.layanan import sesi_opname as svc_sesi
     from master.models import SesiOpname
     return render(request, "master/opname.html", {
         "menu": "opname", "daftar": qs[:100], "saring": saring, "status": [s for s in Opname.STATUS if s[0] != "draf"],
         "sedang": Opname.objects.filter(status="draf").annotate(n=Count("baris")).filter(n__gt=0),
-        "sesi": SesiOpname.objects.all()[:10],
+        "sesi": SesiOpname.objects.all()[:10], "saran_sejak": svc_sesi.saran_dihitung_sejak(),
     })
 
 
@@ -91,7 +92,8 @@ def sesi_buka(request):
     if request.method == "POST":
         try:
             s = svc_sesi.buka(request.user, request.POST.get("nama"), hak=hak_pengguna(request.user),
-                              alasan_wajib=request.POST.get("alasan_wajib") == "1")
+                              alasan_wajib=request.POST.get("alasan_wajib") == "1",
+                              dihitung_sejak=request.POST.get("dihitung_sejak"))
             messages.success(request, f"Sesi {s.nama} dibuka. Sekarang buka tugas hitung untuk tiap orang.")
             return redirect("master:opname_sesi", sesi_id=s.id)
         except Tolak as tolak:
@@ -131,6 +133,10 @@ def sesi_detail(request, sesi_id):
                 svc_tiket.lewati(request.user, t, oleh_pemilik=True, hak=hak)
                 messages.success(request, f"{svc_tiket.nama_tempat(t)} dilepas dari tugas #{t.grup or t.id}; "
                                           "tempat lain bisa dikirim tanpa menunggunya.")
+            elif aksi == "dihitung_sejak":
+                d = svc_sesi.atur_dihitung_sejak(request.user, sesi, p.get("tanggal"), hak=hak)
+                messages.success(request, f"Barang yang stoknya diperbarui sejak {d:%d-%m-%Y} dianggap sudah dihitung."
+                                 if d else "Semua barang dihitung dari awal di sesi ini.")
             elif aksi == "tugas_cek":
                 # Daftar perlu dicek setelah ACC (23 Des 2026) jadi tugas hitung biasa.
                 untuk = get_user_model().objects.filter(pk=p.get("untuk") or 0, is_active=True).first()
@@ -233,6 +239,9 @@ def sesi_detail(request, sesi_id):
         if sesi.status == "disetujui":
             from master.models import SesiCek
             cek = list(SesiCek.objects.filter(sesi=sesi).select_related("varian", "lokasi", "tiket"))
+            riwayat = svc_sesi.riwayat_hitung({c.varian_id for c in cek}, kecuali_sesi=sesi.id)
+            for c in cek:
+                c.terakhir = riwayat.get((c.varian_id, c.lokasi_id))
             konteks.update(cek=cek, admin=_penghitung() if cek else [])
     return render(request, "master/opname_sesi.html", konteks)
 

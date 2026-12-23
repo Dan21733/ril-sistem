@@ -8,6 +8,7 @@
 .tab-hal a.aktif{color:var(--aksen);border-bottom-color:var(--aksen)}
 .tab-hal .n{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:#ece9e2;font-size:12px;margin-left:4px;text-align:center}
 .tab-hal .n.awas{background:var(--bahaya);color:#fff}
+.ss-sejak{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px}
 .ss-lokasi{display:flex;flex-direction:column;gap:6px;margin:0 0 12px}.ss-lokasi>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .tempat{font-size:12px;color:var(--redup)}
 input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;font-size:15px}
@@ -35,6 +36,7 @@ input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;
   <a href="?tab=rak" class="{% if tab == 'rak' %}aktif{% endif %}">Rak selesai<span class="n">{{ rak_selesai_n }}</span></a>
   <a href="?tab=konflik" class="{% if tab == 'konflik' %}aktif{% endif %}">Dihitung dua kali<span class="n {% if r.konflik %}awas{% endif %}">{{ r.konflik|length }}</span></a>
   <a href="?tab=belum" class="{% if tab == 'belum' %}aktif{% endif %}">Belum dihitung<span class="n">{{ r.belum|length }}</span></a>
+  {% if r.sudah %}<a href="?tab=sudah" class="{% if tab == 'sudah' %}aktif{% endif %}">Sudah dihitung sebelumnya<span class="n">{{ r.sudah|length }}</span></a>{% endif %}
   <a href="?tab=tak" class="{% if tab == 'tak' %}aktif{% endif %}">Tidak ditemukan, stok 0<span class="n">{{ r.tak_ditemukan|length }}</span></a>
   <a href="?tab=selisih" class="{% if tab == 'selisih' %}aktif{% endif %}">Selisih<span class="n">{{ r.beda|length }}</span></a>
   <a href="?tab=semua" class="{% if tab == 'semua' %}aktif{% endif %}">Semua hitungan<span class="n">{{ r.baris|length }}</span></a>
@@ -64,7 +66,10 @@ input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;
 <div class="kartu">
   <p style="margin:0 0 8px">ACC bisa setelah: tidak ada tugas yang masih dihitung, tab <b>Dihitung dua kali</b> dan <b>Hitung ulang</b> kosong{% if sesi.alasan_wajib %}, dan semua selisih punya alasan{% endif %}. Barang yang belum dihitung tidak diubah; setelah ACC masuk daftar <b>Perlu dicek</b>.</p>
   {% comment %}Ringkasan per lokasi (23 Des 2026): yang dihitung dipakai, yang belum dihitung tidak diubah.{% endcomment %}
-  <div class="ss-lokasi">{% for x in r.per_lokasi %}{% if x.dihitung or x.belum %}<div><b>{{ x.lokasi.nama }}</b> <span class="kecil">{{ x.dihitung }} barang dihitung{% if x.belum %} · <span class="redup">{{ x.belum }} belum dihitung, tidak diubah</span>{% endif %}</span></div>{% endif %}{% endfor %}</div>
+  <form method="post" class="ss-sejak">{% csrf_token %}<input type="hidden" name="aksi" value="dihitung_sejak">
+    <span class="kecil">Dianggap sudah dihitung kalau stoknya diperbarui sejak</span> <input type="date" name="tanggal" value="{{ sesi.dihitung_sejak|date:'Y-m-d' }}" style="width:auto"> <button class="tombol kecil" type="submit">Simpan</button> <span class="kecil redup">kosong = semua dihitung dari awal</span>
+  </form>
+  <div class="ss-lokasi">{% for x in r.per_lokasi %}{% if x.dihitung or x.belum or x.sudah %}<div><b>{{ x.lokasi.nama }}</b> <span class="kecil">{{ x.dihitung }} barang dihitung{% if x.sudah %} · {{ x.sudah }} sudah dihitung sebelumnya{% endif %}{% if x.belum %} · <span class="redup">{{ x.belum }} belum dihitung, tidak diubah</span>{% endif %}{% if x.lagi %} · <span style="color:var(--bahaya)">{{ x.lagi }} dihitung lagi, menggantikan hitungan sebelumnya</span>{% endif %}</span></div>{% endif %}{% endfor %}</div>
   {% if r.menunggu_ulang %}<p class="kecil" style="margin:0 0 8px;color:var(--bahaya)">{{ r.menunggu_ulang|length }} baris menunggu hitung ulang.</p>{% endif %}
   {% if r.alasan_kurang %}<p class="kecil" style="margin:0 0 8px;color:var(--bahaya)">{{ r.alasan_kurang|length }} baris selisih belum punya alasan (tab Selisih).</p>{% endif %}
   <p class="kecil redup" style="margin:0 0 10px">Saat ACC: hitungan dijumlah per barang per lokasi (hasil hitung ulang menggantikan hitungan karyawan), stok tiap lokasi disesuaikan sekali, rak barang diisi dari tempat hitungan (rak utama + rak tambahan), barang yang ditandai dinonaktifkan ({{ r.nonaktifkan|length }}), dan draf harga &amp; modal diterapkan ({{ jumlah_draf }}).</p>
@@ -103,9 +108,9 @@ input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;
 <p class="sub">Stok sistem barang ini ada di lokasi tersebut, tapi belum ada yang menghitungnya di sana. Bisa kelewat, bisa memang sudah habis. Tidak menahan ACC: stoknya tidak diubah, dan setelah ACC daftar ini tersimpan sebagai <b>Perlu dicek</b>. Sebelum ACC bisa dibuat tugas hitung ulang; yang sudah dicek dan memang tidak ada bisa dianggap 0.</p>
 <form method="post" id="f-belum">{% csrf_token %}<input type="hidden" name="tab" value="belum">
 <div class="gulir"><table>
-  <tr><th><input type="checkbox" data-semua="f-belum" title="Centang semua"></th><th>Barang</th><th>Lokasi</th><th>Rak utama</th><th class="angka">Stok sistem</th><th>Catatan</th></tr>
+  <tr><th><input type="checkbox" data-semua="f-belum" title="Centang semua"></th><th>Barang</th><th>Lokasi</th><th>Rak utama</th><th class="angka">Stok sistem</th><th>Terakhir diperbarui</th><th>Catatan</th></tr>
   {% for b in r.belum %}<tr><td><input type="checkbox" name="pilih" value="{{ b.v.id }}-{{ b.lokasi.id }}"></td><td>{{ b.v.item_name }} <span class="redup">{{ b.v.variant|varian }}</span></td><td>{{ b.lokasi.nama }}</td><td>{{ b.v.rak_id|default:"-" }}</td>
-    <td class="angka">{{ b.sistem|qty:b.v }}</td><td class="kecil redup">{% if b.dihitung_lain %}dihitung di lokasi lain{% endif %}</td></tr>
+    <td class="angka">{{ b.sistem|qty:b.v }}</td><td class="kecil">{% include "master/_terakhir_hitung.html" with x=b.terakhir %}</td><td class="kecil redup">{% if b.dihitung_lain %}dihitung di lokasi lain{% endif %}</td></tr>
   {% empty %}<tr><td colspan="6" class="redup" style="padding:24px;text-align:center">Tidak ada. Semua barang yang tercatat punya stok sudah dihitung.</td></tr>{% endfor %}
 </table></div>
 {% if r.belum %}<div class="kartu baris" style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
@@ -114,6 +119,13 @@ input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;
   <button class="tombol" type="submit" name="aksi" value="anggap_nol" data-tanya-tombol="Catat barang yang dicentang sebagai 0 di lokasi itu?">Sudah dicek: anggap 0</button>
 </div>{% endif %}
 </form>
+
+{% elif tab == 'sudah' %}
+<p class="sub">Stok sistem ada di lokasi itu dan tidak dihitung di sesi ini, tapi sudah diperbarui sejak {{ sesi.dihitung_sejak|date:"d M Y" }} (sesi atau tugas hitung yang sudah di-ACC). Dianggap sudah dihitung: tidak diubah dan tidak masuk Perlu dicek.</p>
+<div class="gulir"><table>
+  <tr><th>Barang</th><th>Lokasi</th><th class="angka">Stok sistem</th><th>Terakhir diperbarui</th></tr>
+  {% for b in r.sudah %}<tr><td>{{ b.v.item_name }} <span class="redup">{{ b.v.variant|varian }}</span></td><td>{{ b.lokasi.nama }}</td><td class="angka">{{ b.sistem|qty:b.v }}</td><td class="kecil">{% include "master/_terakhir_hitung.html" with x=b.terakhir %}</td></tr>{% endfor %}
+</table></div>
 
 {% elif tab == 'tak' %}
 <p class="sub">Barang aktif yang tidak dihitung di mana pun dan stok sistemnya memang 0. Tidak menghalangi ACC. Centang yang mau dinonaktifkan sekalian saat ACC.</p>
@@ -210,7 +222,7 @@ input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;
 <p class="sub">{% if tab == 'selisih' %}Barang yang hitungannya berbeda dari stok sistem sekarang.{% else %}Semua hitungan, dijumlah per barang per lokasi.{% endif %} "Tempat" = rincian per rak.</p>
 <div class="gulir"><table>
   <tr><th>Barang</th><th>Lokasi</th><th>Tempat</th><th class="angka">Sistem</th><th class="angka">Hitungan</th><th class="angka">Selisih</th><th class="angka">Nilai selisih</th>{% if pilihan_alasan %}<th>Alasan</th>{% endif %}</tr>
-  {% for b in r.baris %}{% if tab != 'selisih' or b.selisih %}<tr><td>{{ b.v.item_name }} <span class="redup">{{ b.v.variant|varian }}</span>{% if not b.v.aktif %} <span class="label">nonaktif</span>{% endif %}</td><td>{{ b.lokasi.nama }}</td>
+  {% for b in r.baris %}{% if tab != 'selisih' or b.selisih %}<tr><td>{{ b.v.item_name }} <span class="redup">{{ b.v.variant|varian }}</span>{% if not b.v.aktif %} <span class="label">nonaktif</span>{% endif %}{% if b.lanjutan %}<div class="kecil" style="color:var(--bahaya)">Sudah diperbarui {{ b.terakhir.waktu|date:"d M" }} ({{ b.terakhir.sumber }}: {{ b.terakhir.jumlah }}); hitungan sesi ini menggantikan, bukan menambah</div>{% endif %}</td><td>{{ b.lokasi.nama }}</td>
     <td class="tempat">{% for h in b.tempat %}{{ h.rak_id|default:"tanpa rak" }}: {{ h.jumlah|qty:b.v }}{% if not h.tiket_id %} (pemilik){% endif %}{% if not forloop.last %} · {% endif %}{% endfor %}</td>
     <td class="angka redup">{{ b.sistem|qty:b.v }}</td><td class="angka"><b>{{ b.hitung|qty:b.v }}</b></td>
     <td class="angka" style="color:{% if b.selisih < 0 %}var(--bahaya){% elif b.selisih > 0 %}var(--baik){% endif %}">{% if b.selisih > 0 %}+{% endif %}{{ b.selisih|qty:b.v }}</td>
@@ -271,8 +283,8 @@ document.querySelectorAll('form').forEach(f => f.addEventListener('submit', e =>
 <p class="sub">Stoknya tercatat di lokasi itu tapi tidak dihitung saat ACC, jadi tidak diubah. Cek apa barangnya benar ada: centang, lalu jadikan tugas hitung. Hasilnya masuk Stok opname per lokasi.</p>
 <form method="post" id="f-cek">{% csrf_token %}
 <div class="gulir" style="max-height:60vh"><table>
-  <tr><th><input type="checkbox" data-semua="f-cek" title="Centang semua"></th><th>Barang</th><th>Lokasi</th><th class="angka">Stok sistem saat ACC</th><th>Tugas</th></tr>
-  {% for c in cek %}<tr><td>{% if not c.tiket_id %}<input type="checkbox" name="pilih" value="{{ c.id }}">{% endif %}</td><td>{{ c.varian.item_name }} <span class="redup">{{ c.varian.variant|varian }}</span></td><td>{{ c.lokasi.nama }}</td><td class="angka">{{ c.sistem|qty:c.varian }}</td>
+  <tr><th><input type="checkbox" data-semua="f-cek" title="Centang semua"></th><th>Barang</th><th>Lokasi</th><th class="angka">Stok sistem saat ACC</th><th>Terakhir diperbarui</th><th>Tugas</th></tr>
+  {% for c in cek %}<tr><td>{% if not c.tiket_id %}<input type="checkbox" name="pilih" value="{{ c.id }}">{% endif %}</td><td>{{ c.varian.item_name }} <span class="redup">{{ c.varian.variant|varian }}</span></td><td>{{ c.lokasi.nama }}</td><td class="angka">{{ c.sistem|qty:c.varian }}</td><td class="kecil">{% include "master/_terakhir_hitung.html" with x=c.terakhir %}</td>
     <td>{% if c.tiket_id %}<a href="{% url 'master:tiket_detail' c.tiket_id %}">#{{ c.tiket.grup|default:c.tiket_id }}</a> <span class="redup kecil">{% if c.tiket.status == 'terbuka' and c.tiket.lewat_batas %}lewat batas{% else %}{{ c.tiket.get_status_display|lower }}{% endif %}</span>{% endif %}</td></tr>{% endfor %}
 </table></div>
 <div class="kartu baris" style="margin-top:12px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
