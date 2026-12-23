@@ -43,12 +43,16 @@ def daftar(user):
 
     if "acc_piutang" in hak:
         from master.models import Piutang
-        for p in Piutang.objects.filter(batal=False, acc_status="menunggu").select_related("toko")[:30]:
+        for p in Piutang.objects.filter(batal=False, acc_status="menunggu").select_related("toko", "pelanggan")[:30]:
             hasil.append({
                 "kunci": f"piutang:{p.id}", "jenis": "piutang", "id": p.id, "toko": p.toko,
-                "label": "Invoice (ngutang)" if p.jenis_acc == "invoice" else "Titip barang",
+                "label": {"invoice": "Invoice (ngutang)", "sop": "Melanggar SOP"}.get(p.jenis_acc, "Titip barang")
+                         + (" · pelanggan baru" if p.jenis_acc == "invoice" and p.pelanggan_id
+                            and not p.pelanggan.boleh_tempo else ""),
                 "judul": f"{p.nama} · {p.nomor}", "sub": f"dibayar {rp(p.dibayar)} · sisa {rp(p.sisa)}",
-                "arti": "Terima: pelanggan boleh membawa barang dulu dan membayar sisanya nanti.",
+                "arti": "Terima: pelanggan boleh membawa barang dulu dan membayar sisanya nanti."
+                        + (f" {p.nama} jadi pelanggan tempo." if p.jenis_acc == "invoice" and p.pelanggan_id
+                           and not p.pelanggan.boleh_tempo else ""),
                 "nilai": p.total, "waktu": timezone.make_aware(datetime.datetime.combine(p.tanggal, datetime.time.min)),
                 "putus": True, "url": reverse("hp:piutang_detail", args=[p.id]),
             })

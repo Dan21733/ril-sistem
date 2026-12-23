@@ -423,6 +423,11 @@ class NotaPiutang(models.Model):
     pelanggan_id = models.IntegerField(null=True, blank=True)
     stok_ditunda = models.BooleanField(default=False)
     masuk = models.DateTimeField(default=timezone.now)
+    # Hutang / tempo (23 Des 2026): dipilih kasir lewat tombol Hutang, bukan DP/COD. Diantar + hutang = invoice,
+    # bukan COD. `pelanggan_baru`: orang baru didaftarkan kasir (nama + No. HP nota); master membuat pelanggannya
+    # dan menjadikannya pelanggan tempo kalau invoice di-ACC.
+    hutang = models.BooleanField(default=False)
+    pelanggan_baru = models.BooleanField(default=False)
 
     class Meta:
         db_table = "nota_piutang"

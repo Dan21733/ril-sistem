@@ -13,7 +13,7 @@
 {% if p.aturan_lama and not p.batal %}<div class="pesan warning">Nota masa uji dengan aturan lama (sebelum 12 Nov 2026). Batalkan nota ini lalu input ulang sesuai aturan baru.</div>{% endif %}
 {% if p.acc_status == 'ditolak' and not p.batal %}<div class="pesan error">Ditolak pemilik: kasir wajib membatalkan (void) nota ini.</div>{% endif %}
 {% if p.acc_status == 'menunggu' %}
-<div class="pesan warning">{{ p.get_jenis_acc_display }} menunggu ACC pemilik.{% if p.jenis_acc == 'sop' and p.acc_catatan %} <b>{{ p.acc_catatan }}</b> Kalau ditolak, kasir wajib membatalkan nota ini.{% endif %}
+<div class="pesan warning">{{ p.get_jenis_acc_display }} menunggu ACC pemilik.{% if p.jenis_acc == 'sop' and p.acc_catatan %} <b>{{ p.acc_catatan }}</b> Kalau ditolak, kasir wajib membatalkan nota ini.{% elif p.acc_catatan %} <b>{{ p.acc_catatan }}</b>{% endif %}
   {% if boleh_acc %}<form method="post" class="baris" style="margin-top:10px;align-items:end">{% csrf_token %}
     <div style="flex:1;min-width:200px"><label>Catatan (wajib kalau menolak)</label><input type="text" name="catatan"></div>
     <button class="tombol utama" name="aksi" value="setuju">Setujui</button>

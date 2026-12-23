@@ -365,6 +365,9 @@ def persist_transaction(transaction_data, worker_id, device_code=None, lewati_ha
                 jatuh_tempo=piutang.get("jatuh_tempo"),
                 pelanggan_id=piutang.get("pelanggan_id"),
                 stok_ditunda=pesan,
+                hutang=bool(piutang.get("hutang")),
+                pelanggan_baru=bool(piutang.get("hutang") and piutang.get("pelanggan_baru")
+                                    and not piutang.get("pelanggan_id")),
             )
 
         return TransactionSyncStatus.NEW, created_transaction

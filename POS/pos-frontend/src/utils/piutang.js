@@ -127,7 +127,9 @@ export function dueDateFrom(hari, dari = new Date()) {
  * Data `piutang` untuk payload nota, atau null untuk nota biasa (lunas dan
  * barang dibawa/diantar sekarang).
  */
-export function buildPiutangPayload({ total, dpMode, dp, statusBarang, delivery, pelangganId, jatuhTempo }) {
+export function buildPiutangPayload({
+  total, dpMode, dp, statusBarang, delivery, pelangganId, jatuhTempo, hutang = false, pelangganBaru = false,
+}) {
   const dibayar = dpMode ? Math.max(0, Math.min(Number(dp || 0), Number(total))) : Number(total)
   const status = statusBarang === 'ambil' || statusBarang === 'pesan'
     ? statusBarang
@@ -137,13 +139,62 @@ export function buildPiutangPayload({ total, dpMode, dp, statusBarang, delivery,
     return null
   }
 
+  const baru = Boolean(hutang && pelangganBaru)
+  const idPelanggan = !baru && pelangganId && pelangganId !== 'baru' ? Number(pelangganId) : null
+
   return {
     dibayar,
     status_barang: status,
-    /* COD tidak punya jatuh tempo: sisanya ditagih hari itu juga saat diantar. */
-    jatuh_tempo: dibayar < Number(total) && jatuhTempo && status !== 'antar' ? jatuhTempo : null,
-    pelanggan_id: pelangganId ? Number(pelangganId) : null,
+    /* COD tidak punya jatuh tempo: sisanya ditagih hari itu juga saat diantar. Hutang diantar tetap bertempo. */
+    jatuh_tempo: dibayar < Number(total) && jatuhTempo && (status !== 'antar' || hutang) ? jatuhTempo : null,
+    pelanggan_id: idPelanggan,
+    /* Hutang / tempo (23 Des 2026): invoice, juga kalau diantar; orang baru = nama + No. HP nota. */
+    ...(hutang ? { hutang: true, pelanggan_baru: baru } : {}),
   }
+}
+
+/*
+ * Pilihan cara bayar per jenis nota (23 Des 2026): Hutang / tempo terpisah dari DP.
+ * dibawa: lunas atau hutang · diantar: lunas, COD, atau hutang · pesan: lunas, DP, atau hutang ·
+ * titip di toko: lunas saja.
+ */
+export function pilihanBayar(status) {
+  if (status === 'ambil') {
+    return ['lunas']
+  }
+  if (status === 'antar' || status === 'pesan') {
+    return ['lunas', 'dp', 'hutang']
+  }
+  return ['lunas', 'hutang']
+}
+
+/*
+ * Aturan tombol Hutang / tempo. Hasil '' kalau boleh. Dibayar sekarang boleh kosong (= 0).
+ * Pelanggan: pelanggan tempo dari daftar, atau orang baru (nama + No. HP nota) yang jadi pelanggan
+ * tempo setelah ACC pemilik. No. HP orang baru yang sudah ada di daftar: pilih dari daftar.
+ */
+export function masalahHutang({ dp, total, pelangganTempo, pelangganBaru, nama, telepon, pelanggan = [] }) {
+  if (Number(dp || 0) >= Number(total)) {
+    return 'Jumlahnya sama dengan total: pilih Lunas.'
+  }
+  if (pelangganBaru) {
+    if (!String(nama || '').trim()) {
+      return 'Orang baru: isi nama pembeli.'
+    }
+    const baku = teleponBaku(telepon)
+    if (!baku) {
+      return 'Orang baru: isi No. HP pembeli.'
+    }
+    const ada = (Array.isArray(pelanggan) ? pelanggan : []).find((c) => teleponBaku(c.telepon) === baku)
+    if (ada) {
+      return `No. HP ini sudah terdaftar sebagai pelanggan tempo ${ada.nama}: pilih dari daftar.`
+    }
+    return ''
+  }
+  if (!pelangganTempo) {
+    return 'Pilih pelanggan tempo, atau Orang baru.'
+  }
+  return ''
 }
 
 /* Nomor HP untuk dicocokkan dengan daftar hitam: angka saja, awalan 62 jadi 0 (sama dengan master). */
@@ -230,6 +281,8 @@ export default {
   minimalDp,
   dueDateFrom,
   buildPiutangPayload,
+  pilihanBayar,
+  masalahHutang,
   teleponBaku,
   statusNota,
   masalahBayar,

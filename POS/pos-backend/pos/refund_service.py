@@ -261,7 +261,7 @@ def _retur_cod(sale, event_type):
         return False
     from .models import NotaPiutang
     n = NotaPiutang.objects.filter(sync_id=sale.sync_id).first()
-    return bool(n and n.status_barang == "antar" and n.dibayar < int(sale.total_amount or 0))
+    return bool(n and n.status_barang == "antar" and not n.hutang and n.dibayar < int(sale.total_amount or 0))
 
 
 def persist_refund(validated_data, worker_id, device_code):

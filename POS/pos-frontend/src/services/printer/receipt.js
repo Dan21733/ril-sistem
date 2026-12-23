@@ -74,7 +74,7 @@ export const SYARAT_COD = 'Pembayaran penuh saat barang diterima. Bila tidak dib
 /* Nota COD: diantar dan belum lunas (sisa ditagih sopir di tempat). */
 export function sisaCod(sale) {
   const p = sale && sale.piutang
-  if (!p || p.status_barang !== 'antar') {
+  if (!p || p.status_barang !== 'antar' || p.hutang) {
     return 0
   }
   return Math.max(0, Number(sale.total_amount || 0) - Number(p.dibayar || 0))
@@ -505,7 +505,7 @@ export function buildReceiptLines(sale, store = {}) {
   const actionBanner = ACTION_BANNERS[sale.refund_status]
     || (sisaCod(sale) > 0 ? ['*** COD - BAYAR DI TEMPAT ***'] : null)
     || (sale.piutang && Number(sale.piutang.dibayar || 0) < Number(sale.total_amount || 0)
-      ? ['*** NOTA DP - BELUM LUNAS ***'] : null)
+      ? [sale.piutang.hutang ? '*** NOTA TEMPO - BELUM LUNAS ***' : '*** NOTA DP - BELUM LUNAS ***'] : null)
 
   if (actionBanner) {
     for (const text of actionBanner) {
@@ -599,9 +599,11 @@ export function buildReceiptLines(sale, store = {}) {
    */
   const piutang = sale.piutang || null
   const dibayar = piutang ? Number(piutang.dibayar || 0) : total
+  /* Hutang / tempo tanpa uang masuk (23 Des 2026): baris bayar/kembali tidak dicetak. */
+  const tanpaBayar = Boolean(piutang && piutang.hutang && dibayar <= 0)
 
-  if (piutang && dibayar < total) {
-    pushMoney(lines, `DP ${paymentLabel}`.trim(), dibayar)
+  if (piutang && dibayar < total && !tanpaBayar) {
+    pushMoney(lines, `${piutang.hutang ? 'Dibayar' : 'DP'} ${paymentLabel}`.trim(), dibayar)
   }
 
   /*
@@ -631,7 +633,7 @@ export function buildReceiptLines(sale, store = {}) {
     if (paymentAmount - dibayar > 0) {
       pushMoney(lines, 'Kembali', paymentAmount - dibayar)
     }
-  } else {
+  } else if (!tanpaBayar) {
     if (!piutang || dibayar >= total || sale.payment_method === 'cash') {
       pushMoney(lines, `Bayar ${paymentLabel}`.trim(), paymentAmount)
     }
@@ -644,7 +646,7 @@ export function buildReceiptLines(sale, store = {}) {
   if (piutang) {
     pushLine(lines, RULE_DASH)
 
-    if (dibayar < total && piutang.status_barang === 'antar') {
+    if (dibayar < total && piutang.status_barang === 'antar' && !piutang.hutang) {
       pushLine(lines, `${pad('TAGIH DI TEMPAT', COLUMNS - MONEY_WIDTH)}${alignRight(rupiah(total - dibayar), MONEY_WIDTH)}`, { bold: true })
       for (const line of wrapText(SYARAT_COD, COLUMNS)) {
         pushLine(lines, line)

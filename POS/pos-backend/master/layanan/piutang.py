@@ -127,6 +127,34 @@ def cari_pelanggan(nama="", telepon="", pelanggan_id=None):
 # Daftar hitam COD
 # ---------------------------------------------------------------------------
 
+PELANGGAN_BARU = "Pelanggan baru dari kasir: jadi pelanggan tempo kalau disetujui."
+
+
+def pelanggan_dari_kasir(nama, telepon, *, kasir="", nomor=""):
+    """Orang baru yang didaftarkan kasir lewat tombol Hutang (23 Des 2026): pakai pelanggan dengan No. HP sama
+    (dibandingkan dalam bentuk baku), atau dibuat baru tanpa izin tempo sampai invoicenya di-ACC."""
+    baku = telepon_baku(telepon)
+    if not baku:
+        return None
+    for p in Pelanggan.objects.filter(aktif=True).exclude(telepon="").order_by("-boleh_tempo", "id"):
+        if telepon_baku(p.telepon) == baku:
+            return p
+    return Pelanggan.objects.create(
+        nama=(rapikan_teks(nama) or baku)[:150], telepon=rapikan_teks(telepon)[:30], boleh_tempo=False,
+        catatan=f"Didaftarkan kasir {kasir} lewat nota {nomor}; jadi pelanggan tempo setelah invoice di-ACC."[:300])
+
+
+def jadikan_tempo(pengguna, pelanggan):
+    """Invoice orang baru di-ACC: pelanggannya boleh tempo (batas piutang diatur pemilik di Pelanggan tempo)."""
+    if pelanggan is None or pelanggan.boleh_tempo:
+        return False
+    Pelanggan.objects.filter(pk=pelanggan.pk).update(boleh_tempo=True)
+    pelanggan.boleh_tempo = True
+    layanan.catat(pengguna, objek="pelanggan", kolom="boleh_tempo", lama="tidak", baru="ya",
+                  catatan=f"{pelanggan.nama} jadi pelanggan tempo (invoice dari kasir di-ACC)")
+    return True
+
+
 def telepon_baku(telepon):
     """Nomor HP untuk dicocokkan: hanya angka, awalan 62 jadi 0. Kosong kalau terlalu pendek."""
     angka = "".join(c for c in str(telepon or "") if c.isdigit())
@@ -171,9 +199,10 @@ def buka_daftar_hitam(pengguna, d):
 # Aturan SOP per jenis nota (dipakai nota tulis tangan master dan impor nota kasir)
 # ---------------------------------------------------------------------------
 
-def _cek_tempo(pelanggan, kurang):
-    """'' kalau boleh invoice, atau alasan kenapa tidak."""
-    if not (pelanggan and pelanggan.boleh_tempo):
+def _cek_tempo(pelanggan, kurang, baru=False):
+    """'' kalau boleh invoice, atau alasan kenapa tidak. `baru`: orang baru yang didaftarkan kasir lewat tombol
+    Hutang (23 Des 2026), boleh walau belum pelanggan tempo; jadi pelanggan tempo kalau invoicenya di-ACC."""
+    if not pelanggan or not (pelanggan.boleh_tempo or baru):
         return "bukan pelanggan tempo"
     if pelanggan.batas_piutang is not None and sisa_berjalan(pelanggan) + kurang > pelanggan.batas_piutang:
         return (f"melewati batas piutang {pelanggan.nama} ({rp(pelanggan.batas_piutang)}; "
@@ -181,10 +210,11 @@ def _cek_tempo(pelanggan, kurang):
     return ""
 
 
-def nilai_sop(*, status, dibayar, total, minimal, pelanggan, nama, telepon):
+def nilai_sop(*, status, dibayar, total, minimal, pelanggan, nama, telepon, hutang=False, baru=False):
     """Jenis nota, ACC yang dibutuhkan, dan pelanggaran SOP (teks; kosong = sesuai SOP).
 
-    Dipanggil hanya untuk nota yang memang diproses (belum lunas, atau barang belum dibawa).
+    Dipanggil hanya untuk nota yang memang diproses (belum lunas, atau barang belum dibawa). `hutang`: kasir
+    memilih Hutang / tempo (23 Des 2026), jadi diantar = invoice, bukan COD. `baru`: orang baru dari kasir.
     """
     lunas = dibayar >= total
     kurang = max(0, total - dibayar)
@@ -195,20 +225,20 @@ def nilai_sop(*, status, dibayar, total, minimal, pelanggan, nama, telepon):
             langgar = f"Titipan wajib lunas (kurang {rp(kurang)})."
     elif status == "pesan":
         jenis = "pesanan"
-        if not lunas and dibayar < minimal:
-            alasan = _cek_tempo(pelanggan, kurang)
+        if not lunas and (dibayar < minimal or hutang):
+            alasan = _cek_tempo(pelanggan, kurang, baru)
             if alasan:
                 langgar = f"DP pesanan minimal {rp(minimal)} ({alasan})."
             else:
                 jenis, acc = "invoice", "invoice"
-    elif status == "antar":
+    elif status == "antar" and not (hutang and not lunas):
         jenis = "cod"
         if not rapikan_teks(nama) or not telepon_baku(telepon):
             langgar = "COD wajib ada nama dan No. HP pembeli."
         elif di_daftar_hitam(telepon):
             langgar = "No. HP ini ada di daftar hitam COD (pernah menolak bayar saat barang diantar)."
     else:
-        alasan = _cek_tempo(pelanggan, kurang)
+        alasan = _cek_tempo(pelanggan, kurang, baru)
         if alasan:
             jenis, langgar = "invoice", f"Barang dibawa wajib lunas; kurang {rp(kurang)} hanya untuk invoice ({alasan})."
         else:
@@ -364,6 +394,8 @@ def acc(pengguna, p, *, setuju, catatan=""):
         p.acc_status = "disetujui" if setuju else "ditolak"
         p.acc_oleh, p.acc_waktu, p.acc_catatan = getattr(pengguna, "username", ""), timezone.now(), rapikan_teks(catatan)[:300]
         p.save(update_fields=["acc_status", "acc_oleh", "acc_waktu", "acc_catatan"])
+        if setuju and p.jenis_acc == "invoice":
+            jadikan_tempo(pengguna, p.pelanggan)       # orang baru dari kasir jadi pelanggan tempo (23 Des 2026)
         layanan.catat(pengguna, objek="piutang", kolom="acc", baru=f"{p.nomor} {p.get_jenis_acc_display()}: "
                       f"{p.get_acc_status_display()}", catatan=p.acc_catatan)
     return p
@@ -544,14 +576,21 @@ def _impor_satu(n):
     total = int(t.total_amount)
     dibayar = min(int(n.dibayar), total)
     minimal = minimal_dp(baris)
+    hutang, baru = bool(getattr(n, "hutang", False)), bool(getattr(n, "pelanggan_baru", False))
     pelanggan = Pelanggan.objects.filter(pk=n.pelanggan_id).first() if n.pelanggan_id else None
     if pelanggan is None and t.phone_no:
         pelanggan = cari_pelanggan("", t.phone_no)
+    if baru and dibayar < total:
+        # Hutang untuk orang baru (23 Des 2026): pelanggan dicari dari No. HP, kalau belum ada dibuat (belum tempo).
+        pelanggan = pelanggan or pelanggan_dari_kasir(t.cust_name, t.phone_no, kasir=_nama_kasir(n.worker_id),
+                                                       nomor=t.transaction_id or "")
     nama = (t.cust_name or (pelanggan.nama if pelanggan else "") or "")[:150]
     telepon = (t.phone_no or (pelanggan.telepon if pelanggan else ""))[:30]
     sop = nilai_sop(status=n.status_barang, dibayar=dibayar, total=total, minimal=minimal, pelanggan=pelanggan,
-                    nama=nama, telepon=telepon)
+                    nama=nama, telepon=telepon, hutang=hutang, baru=baru)
     jenis_acc, catatan = sop["jenis_acc"], sop["langgar"]
+    if jenis_acc == "invoice" and pelanggan is not None and not pelanggan.boleh_tempo:
+        catatan = PELANGGAN_BARU
     tanggal = timezone.localdate(t.transaction_time)
     jatuh_tempo = None
     if dibayar < total:
@@ -572,6 +611,8 @@ def _impor_satu(n):
     setuju = NotaPersetujuan.objects.filter(sync_id=n.sync_id).values_list("approver_worker_id", flat=True).first()
     if jenis_acc and setuju and setuju in aturan_kasir.super_kasir():
         r["acc_status"], r["acc_oleh"] = "disetujui", _nama_kasir(setuju)
+        if jenis_acc == "invoice":
+            jadikan_tempo(pengguna, pelanggan)
     p = buat(pengguna, r, toko=toko, nomor=t.transaction_id or f"kasir {str(n.sync_id)[:8]}", tanggal=tanggal,
              total=total, cara=n.cara if n.cara in CARA_BAYAR else "lainnya", sumber="kasir", kasir_sync_id=n.sync_id)
     if catatan:

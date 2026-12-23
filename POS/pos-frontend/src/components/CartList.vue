@@ -14,7 +14,7 @@ import { shouldCloseCheckoutModal } from '../utils/checkoutModal'
 import { PRICE_RANGE_PROBLEM, cartItemPriceProblem } from '../utils/priceRange'
 import { catat } from '../services/catatan'
 import { QUICK_DISCOUNTS, discountedPrice, parsePercent, percentOff } from '../utils/discount'
-import { STATUS_BARANG, buildPiutangPayload, dpRules, dueDateFrom, masalahBayar, metodeBayarRapi, minimalDp, perluTempo, statusNota } from '../utils/piutang'
+import { STATUS_BARANG, buildPiutangPayload, dpRules, dueDateFrom, masalahBayar, masalahHutang, metodeBayarRapi, minimalDp, perluTempo, pilihanBayar, statusNota } from '../utils/piutang'
 import { groupByOwner } from '../utils/pecahNota'
 import vModalFocus from '../directives/modalFocus'
 import { akhiranSatuan, angkaJumlah, bacaJumlah, hargaPerSatuan, hargaTersimpan, jualPerRupiah, langkahJumlah, pakaiSatuan, teksJumlah, totalPas } from '../utils/satuan'
@@ -190,6 +190,8 @@ const LABEL_METODE = { cash: 'Cash', edc: 'EDC', bank_transfer: 'Bank Transfer',
  * perangkat setiap kali modal dibuka, jadi tetap jalan offline.
  */
 const dpMode = ref(false)
+/* Hutang / tempo (23 Des 2026): tombol sendiri, terpisah dari DP. dpMode ikut menyala (bayar kurang dari total). */
+const hutangMode = ref(false)
 const dpAmount = ref('')
 const statusBarang = ref('sekarang')
 const pelangganTempoId = ref('')
@@ -209,12 +211,14 @@ const mixedOwnerNames = computed(() => ownerGroups.value
 watch(isMixedCart, (mixed) => {
   if (mixed) {
     dpMode.value = false
+    hutangMode.value = false
     statusBarang.value = 'sekarang'
   }
 })
 
 function resetDp() {
   dpMode.value = false
+  hutangMode.value = false
   dpAmount.value = ''
   statusBarang.value = 'sekarang'
   pelangganTempoId.value = ''
@@ -399,7 +403,9 @@ const needsFloorApproval = computed(() => props.cartItems.some(
 
 /* Tempo/DP kurang (21 Des 2026): PIN super admin di sini langsung menyetujui piutangnya,
    tanpa menunggu ACC di master. Boleh kosong: piutang tetap menunggu ACC pemilik. */
-const perluPenyetuju = computed(() => needsFloorApproval.value || dpBelowMinimal.value)
+/* Hutang / tempo (23 Des 2026) juga invoice: super admin boleh menyetujui di tablet, kosong = tunggu ACC pemilik. */
+const perluPenyetuju = computed(() => needsFloorApproval.value || dpBelowMinimal.value
+  || (hutangMode.value && dpSisa.value > 0))
 
 const floorApprovalReady = computed(() => !needsFloorApproval.value
   || isRetry.value || approverPin.value.length === 6 || mintaAcc.value)
@@ -476,37 +482,83 @@ const dpSisa = computed(() => Math.max(0, finalTotal.value - amountDue.value))
  * dan tidak di daftar hitam, titip di toko = lunas, pesanan = DP minimal.
  */
 const statusEfektif = computed(() => statusNota(statusBarang.value, deliveryMethod.value === 'delivery'))
-const isCod = computed(() => dpMode.value && statusEfektif.value === 'antar')
+const isCod = computed(() => dpMode.value && !hutangMode.value && statusEfektif.value === 'antar')
+const pilihanBayarNota = computed(() => pilihanBayar(statusEfektif.value))
+const pelangganBaru = computed(() => hutangMode.value && pelangganTempoId.value === 'baru')
+/* Hutang tanpa uang masuk: metode pembayaran tidak perlu dipilih. */
+const tanpaBayar = computed(() => hutangMode.value && amountDue.value === 0)
 
 /* Pilihan pelanggan tempo (invoice, ACC pemilik) muncul hanya kalau aturannya membutuhkan. */
-const dpBelowMinimal = computed(() => perluTempo({
+const dpBelowMinimal = computed(() => !hutangMode.value && perluTempo({
   status: statusEfektif.value, dpMode: dpMode.value, dp: dpAmount.value, minimal: dpMinimal.value,
 }))
 
-const dpProblem = computed(() => masalahBayar({
-  status: statusEfektif.value,
-  dpMode: dpMode.value,
-  dp: dpAmount.value,
-  total: finalTotal.value,
-  minimal: dpMinimal.value,
-  pelangganTempo: pelangganTempoId.value,
-  telepon: customerPhone.value,
-  daftarHitam: aturanDp.value.daftar_hitam || [],
-}))
+const dpProblem = computed(() => {
+  if (dpMode.value && hutangMode.value) {
+    return masalahHutang({
+      dp: dpAmount.value,
+      total: finalTotal.value,
+      pelangganTempo: pelangganTempoId.value,
+      pelangganBaru: pelangganBaru.value,
+      nama: customerName.value,
+      telepon: customerPhone.value,
+      pelanggan: aturanDp.value.pelanggan,
+    })
+  }
+  return masalahBayar({
+    status: statusEfektif.value,
+    dpMode: dpMode.value,
+    dp: dpAmount.value,
+    total: finalTotal.value,
+    minimal: dpMinimal.value,
+    pelangganTempo: pelangganTempoId.value,
+    telepon: customerPhone.value,
+    daftarHitam: aturanDp.value.daftar_hitam || [],
+  })
+})
 
 /* Titip di toko wajib lunas: pilihan bayar sebagian ditutup. */
 watch(statusBarang, (status) => {
   if (status === 'ambil' && dpMode.value) {
     dpMode.value = false
+    hutangMode.value = false
+  }
+})
+
+watch(tanpaBayar, (kosong) => {
+  if (isEditingLocked.value) {
+    return
+  }
+  if (kosong) {
+    paymentMethod.value = 'cash'
+    cashReceived.value = '0'
+  } else if (paymentMethod.value === 'cash' && cashReceived.value === '0') {
+    /* Isian otomatis untuk Rp 0 tadi dilepas: ada uang dibayar, kasir memilih metode sendiri seperti biasa. */
+    paymentMethod.value = ''
+    cashReceived.value = ''
   }
 })
 
 /* Jenis nota berubah saat bayar sebagian aktif: isi ulang dengan bawaan jenis barunya
-   (COD 0, lainnya DP minimal), supaya angka DP lama tidak terbawa ke COD. */
+   (COD 0, lainnya DP minimal), supaya angka DP lama tidak terbawa ke COD. Pilihan yang tidak
+   tersedia untuk jenis barunya (mis. DP saat jadi dibawa) kembali ke Lunas. Hutang tetap. */
 watch(statusEfektif, (status, sebelum) => {
-  if (dpMode.value && status !== sebelum && !isEditingLocked.value) {
-    dpAmount.value = status === 'antar' ? '0' : String(dpMinimal.value)
+  if (!dpMode.value || status === sebelum || isEditingLocked.value) {
+    return
   }
+  const pilihan = pilihanBayar(status)
+  if (hutangMode.value) {
+    if (!pilihan.includes('hutang')) {
+      dpMode.value = false
+      hutangMode.value = false
+    }
+    return
+  }
+  if (!pilihan.includes('dp')) {
+    dpMode.value = false
+    return
+  }
+  dpAmount.value = status === 'antar' ? '0' : String(dpMinimal.value)
 })
 
 const piutangPayload = computed(() => buildPiutangPayload({
@@ -517,20 +569,29 @@ const piutangPayload = computed(() => buildPiutangPayload({
   delivery: deliveryMethod.value === 'delivery',
   pelangganId: pelangganTempoId.value,
   jatuhTempo: jatuhTempo.value,
+  hutang: hutangMode.value,
+  pelangganBaru: pelangganBaru.value,
 }))
 
-function setDpMode(value) {
+/* Cara bayar: 'lunas', 'dp' (DP pesanan / COD), atau 'hutang' (Hutang / tempo, 23 Des 2026). */
+function setBayar(mode) {
   if (isEditingLocked.value) {
     return
   }
-  if (value && statusBarang.value === 'ambil') {
+  if (mode !== 'lunas' && statusBarang.value === 'ambil') {
     return
   }
-  dpMode.value = value
-  if (value && !jatuhTempo.value) {
+  const sebelum = hutangMode.value ? 'hutang' : dpMode.value ? 'dp' : 'lunas'
+  dpMode.value = mode !== 'lunas'
+  hutangMode.value = mode === 'hutang'
+  if (dpMode.value && !jatuhTempo.value) {
     jatuhTempo.value = dueDateFrom(aturanDp.value.jatuh_tempo_hari)
   }
-  if (value && dpAmount.value === '') {
+  if (mode === 'hutang' && sebelum !== 'hutang') {
+    /* Hutang: dibayar sekarang kosong = 0. */
+    dpAmount.value = ''
+  }
+  if (mode === 'dp' && (sebelum !== 'dp' || dpAmount.value === '')) {
     /* COD: bawaan 0 (semua ditagih di tempat); pesanan: DP minimal. */
     dpAmount.value = statusEfektif.value === 'antar' ? '0' : String(dpMinimal.value)
   }
@@ -780,9 +841,10 @@ watch(() => props.pendingReceipt, (sale) => {
   resolvedCashierName.value = sale.cashier_name || ''
   const piutang = sale.piutang || null
   dpMode.value = Boolean(piutang && Number(piutang.dibayar) < Number(sale.total_amount))
+  hutangMode.value = dpMode.value && Boolean(piutang?.hutang)
   dpAmount.value = piutang ? String(piutang.dibayar) : ''
   statusBarang.value = piutang && ['ambil', 'pesan'].includes(piutang.status_barang) ? piutang.status_barang : 'sekarang'
-  pelangganTempoId.value = piutang?.pelanggan_id ? String(piutang.pelanggan_id) : ''
+  pelangganTempoId.value = piutang?.pelanggan_baru ? 'baru' : piutang?.pelanggan_id ? String(piutang.pelanggan_id) : ''
   jatuhTempo.value = piutang?.jatuh_tempo || ''
 }, { immediate: true })
 
@@ -1810,14 +1872,14 @@ async function completeTransaction() {
                   </div>
 
                   <div class="field-block">
-                    <label for="customer-phone"> No. HP {{ isCod ? '(wajib untuk COD)' : '(opsional)' }} </label>
+                    <label for="customer-phone"> No. HP {{ isCod ? '(wajib untuk COD)' : pelangganBaru ? '(wajib untuk orang baru)' : '(opsional)' }} </label>
 
                     <input
                       id="customer-phone"
                       v-model.trim="customerPhone"
                       type="tel"
                       autocomplete="off"
-                      :placeholder="isCod ? 'Wajib untuk COD' : 'Opsional'"
+                      :placeholder="isCod ? 'Wajib untuk COD' : pelangganBaru ? 'Wajib untuk orang baru' : 'Opsional'"
                       maxlength="20"
                       :disabled="isEditingLocked"
                     />
@@ -1829,11 +1891,13 @@ async function completeTransaction() {
                 <div class="checkout-pane">
                   <p class="pane-title">Pembayaran</p>
 
-                  <div class="dp-chips dp-mode" role="radiogroup" aria-label="Lunas atau DP">
+                  <div class="dp-chips dp-mode" role="radiogroup" aria-label="Cara bayar">
                     <button type="button" class="dp-chip" :class="{ selected: !dpMode }" role="radio"
-                      :aria-checked="!dpMode" :disabled="isEditingLocked" @click="setDpMode(false)">Lunas</button>
-                    <button type="button" class="dp-chip" :class="{ selected: dpMode }" role="radio"
-                      :aria-checked="dpMode" :disabled="isEditingLocked || isMixedCart || statusBarang === 'ambil'" @click="setDpMode(true)">{{ statusEfektif === 'antar' ? 'COD / bayar di tempat' : 'DP / bayar sebagian' }}</button>
+                      :aria-checked="!dpMode" :disabled="isEditingLocked" @click="setBayar('lunas')">Lunas</button>
+                    <button v-if="pilihanBayarNota.includes('dp')" type="button" class="dp-chip" :class="{ selected: dpMode && !hutangMode }" role="radio"
+                      :aria-checked="dpMode && !hutangMode" :disabled="isEditingLocked || isMixedCart" @click="setBayar('dp')">{{ statusEfektif === 'antar' ? 'COD / bayar di tempat' : 'DP' }}</button>
+                    <button v-if="pilihanBayarNota.includes('hutang')" type="button" class="dp-chip" :class="{ selected: hutangMode }" role="radio"
+                      :aria-checked="hutangMode" :disabled="isEditingLocked || isMixedCart" @click="setBayar('hutang')">Hutang / tempo</button>
                   </div>
 
                   <p v-if="isMixedCart" class="dp-hint mixed-note">
@@ -1841,7 +1905,47 @@ async function completeTransaction() {
                     {{ ownerGroups.length }} nota. Harus lunas dan barang dibawa/diantar sekarang.
                   </p>
 
-                  <div v-if="dpMode" class="dp-block">
+                  <!-- Hutang / tempo (23 Des 2026): pelanggan tempo atau orang baru, dibayar sekarang boleh kosong. -->
+                  <div v-if="hutangMode" class="dp-block">
+                    <div class="field-block">
+                      <label for="hutang-pelanggan"> Pelanggan </label>
+                      <select id="hutang-pelanggan" :value="pelangganTempoId" :disabled="isEditingLocked" @change="pickPelangganTempo">
+                        <option value="">Pilih pelanggan tempo…</option>
+                        <option v-for="c in aturanDp.pelanggan" :key="c.id" :value="String(c.id)">
+                          {{ c.nama }}{{ c.telepon ? ` · ${c.telepon}` : '' }}
+                        </option>
+                        <option value="baru">+ Orang baru</option>
+                      </select>
+                      <p v-if="pelangganBaru" class="dp-hint">Nama dan No. HP pembeli wajib diisi. Jadi pelanggan tempo setelah ACC pemilik.</p>
+                    </div>
+
+                    <div class="field-block">
+                      <label for="hutang-bayar"> Dibayar sekarang (kosong = 0) </label>
+                      <input
+                        id="hutang-bayar"
+                        :value="dpAmount ? `Rp ${formatRupiahInput(dpAmount)}` : ''"
+                        type="text"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
+                        autocomplete="off"
+                        placeholder="Rp 0"
+                        :disabled="isEditingLocked"
+                        @keydown="preventNonNumericInput"
+                        @input="updateDpAmount"
+                      />
+                      <p class="dp-hint">Sisa hutang <strong>{{ formatPrice(dpSisa) }}</strong> · nota menunggu ACC pemilik.</p>
+                    </div>
+
+                    <div class="field-block">
+                      <label for="hutang-tempo"> Jatuh tempo </label>
+                      <input id="hutang-tempo" v-model="jatuhTempo" type="date" :disabled="isEditingLocked" />
+                    </div>
+
+                    <!-- Belum memilih pelanggan bukan kesalahan: cukup tombol lanjut yang belum aktif, seperti isian wajib lain. -->
+                    <p v-if="dpProblem && pelangganTempoId" class="checkout-inline-message" role="alert">{{ dpProblem }}</p>
+                  </div>
+
+                  <div v-if="dpMode && !hutangMode" class="dp-block">
                     <div class="field-block">
                       <label for="dp-amount"> {{ statusEfektif === 'antar' ? 'Dibayar di toko (boleh 0)' : 'DP dibayar sekarang' }} </label>
                       <input
@@ -1884,6 +1988,8 @@ async function completeTransaction() {
                     <p v-if="dpProblem" class="checkout-inline-message" role="alert">{{ dpProblem }}</p>
                   </div>
 
+                  <p v-if="tanpaBayar" class="dp-hint">Belum ada uang yang dibayar, jadi metode pembayaran tidak perlu dipilih.</p>
+                  <template v-if="!tanpaBayar">
                   <p class="pane-title">Metode pembayaran</p>
 
                   <div class="payment-options">
@@ -2053,6 +2159,8 @@ async function completeTransaction() {
                     </div>
                   </div>
 
+                  </template>
+
                   <div class="payment-total">
                     <span> {{ dpMode ? 'Dibayar sekarang' : 'Total Pembayaran' }} </span>
 
@@ -2119,7 +2227,7 @@ async function completeTransaction() {
                     <span>Metode bayar</span>
                     <strong>
                       {{
-                        LABEL_METODE[paymentMethod] || '-'
+                        tanpaBayar ? 'Belum bayar' : LABEL_METODE[paymentMethod] || '-'
                       }}
                     </strong>
                   </div>
@@ -2141,11 +2249,11 @@ async function completeTransaction() {
 
                   <template v-if="dpMode">
                     <div class="summary-row">
-                      <span>{{ isCod ? 'Dibayar di toko' : 'DP dibayar' }}</span>
+                      <span>{{ isCod ? 'Dibayar di toko' : hutangMode ? 'Dibayar sekarang' : 'DP dibayar' }}</span>
                       <strong>{{ formatPrice(amountDue) }}</strong>
                     </div>
                     <div class="summary-row">
-                      <span>{{ isCod ? 'Tagih di tempat' : 'Sisa tagihan' }}</span>
+                      <span>{{ isCod ? 'Tagih di tempat' : hutangMode ? 'Sisa hutang' : 'Sisa tagihan' }}</span>
                       <strong>{{ formatPrice(dpSisa) }}</strong>
                     </div>
                   </template>
@@ -2203,7 +2311,7 @@ async function completeTransaction() {
                   </div>
 
                   <div v-if="perluPenyetuju && !isRetry" class="floor-approval" role="group" aria-labelledby="floor-approval-title">
-                    <p id="floor-approval-title" class="floor-approval-title">{{ needsFloorApproval ? 'Ada harga di bawah batas floor' : 'Tempo / DP kurang: boleh disetujui super admin di sini (kosong = tunggu ACC pemilik)' }}</p>
+                    <p id="floor-approval-title" class="floor-approval-title">{{ needsFloorApproval ? 'Ada harga di bawah batas floor' : hutangMode ? 'Hutang / tempo: boleh disetujui super admin di sini (kosong = tunggu ACC pemilik)' : 'Tempo / DP kurang: boleh disetujui super admin di sini (kosong = tunggu ACC pemilik)' }}</p>
                     <label for="approver-pin">PIN penyetuju</label>
                     <input
                       id="approver-pin"

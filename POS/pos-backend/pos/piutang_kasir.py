@@ -117,10 +117,13 @@ def _kolom():
     return KOLOM_DASAR + (KOLOM_BARU if _ada("master_piutang", "jenis") else "")
 
 
-def jenis_dari(status_barang, dibayar, total):
-    """Jenis nota diproses untuk nota yang belum diimpor master (aturan sama dengan master)."""
+def jenis_dari(status_barang, dibayar, total, hutang=False):
+    """Jenis nota diproses untuk nota yang belum diimpor master (aturan sama dengan master). Hutang / tempo
+    (23 Des 2026) = invoice, juga kalau diantar."""
     if status_barang == "ambil":
         return "titipan"
+    if hutang and dibayar < total:
+        return "invoice"
     if status_barang == "pesan":
         return "pesanan"
     if status_barang == "antar" and dibayar < total:
@@ -178,6 +181,7 @@ def _belum_diimpor():
             "nomor": n.transaction_id or "nota kasir", "tanggal": timezone.localdate(t.transaction_time),
             "nama": t.cust_name or "", "telepon": t.phone_no or "", "total": t.total_amount,
             "dibayar": n.dibayar, "jatuh_tempo": n.jatuh_tempo, "status_barang": n.status_barang,
+            "jenis": jenis_dari(n.status_barang, n.dibayar, t.total_amount, n.hutang),
             "barang_selesai": None, "jenis_acc": "", "acc_status": "", "baru": True,
         }))
     return hasil

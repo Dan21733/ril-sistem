@@ -206,6 +206,9 @@ class PiutangNotaSerializer(serializers.Serializer):
     status_barang = serializers.ChoiceField(choices=STATUS_BARANG)
     jatuh_tempo = serializers.DateField(required=False, allow_null=True)
     pelanggan_id = serializers.IntegerField(required=False, allow_null=True, min_value=1)
+    # Hutang / tempo (23 Des 2026): orang baru = nama + No. HP nota, dijadikan pelanggan tempo di master saat ACC.
+    hutang = serializers.BooleanField(required=False, default=False)
+    pelanggan_baru = serializers.BooleanField(required=False, default=False)
 
 
 class TransactionCreateSerializer(serializers.Serializer):
@@ -367,6 +370,10 @@ class TransactionCreateSerializer(serializers.Serializer):
             elif not attrs.get("cust_name"):
                 raise serializers.ValidationError({
                     "cust_name": "Nota DP / barang belum dibawa wajib ada nama pembeli."
+                })
+            elif piutang.get("hutang") and piutang.get("pelanggan_baru") and not attrs.get("phone_no"):
+                raise serializers.ValidationError({
+                    "phone_no": "Hutang untuk orang baru wajib ada No. HP pembeli."
                 })
         harus_dibayar = piutang["dibayar"] if piutang is not None else calculated_total_amount
 
