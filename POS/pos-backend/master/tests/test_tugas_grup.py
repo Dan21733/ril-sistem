@@ -81,7 +81,7 @@ class TugasGrupTest(Dasar):
         r = self._kirim(grup=a.id, ids=[a.id, b.id])
         self.assertEqual(r.status_code, 409)
         self.assertIn("Belum ada yang terkirim", r.json()["pesan"])
-        self.assertIn("belum ada barang yang dihitung", r.json()["pesan"])
+        self.assertIn("wajib dihitung", r.json()["pesan"])            # bawaan wajib (23 Des 2026)
         self.assertEqual(r.json()["tempat"], [b.id])
         self.assertEqual(set(Tiket.objects.filter(pk__in=[a.id, b.id]).values_list("status", flat=True)), {"terbuka"})
         svc.simpan(self.gudang, b, [{"kunci": "k", "varian": self.kecil.id, "rak": "P1", "jumlah": "2"}])

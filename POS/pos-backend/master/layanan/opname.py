@@ -436,7 +436,7 @@ def ganti_lokasi(pengguna, op, lokasi, *, hak, baris_ids=None):
             jenis=t.jenis, izin=list(t.izin or []), saring=s, untuk=t.untuk,
             tujuan=f"{t.tujuan} (dipisah dari tugas #{t.id})"[:300], lingkup=t.lingkup, dibuka_oleh=t.dibuka_oleh,
             mulai=t.mulai, batas=t.batas, status=t.status, catatan_admin=t.catatan_admin, dikirim_waktu=t.dikirim_waktu,
-            grup=t.grup)   # bagian dari tugas banyak tempat: tetap satu tugas (22 Des 2026)
+            grup=t.grup, wajib=t.wajib)   # bagian dari tugas banyak tempat: tetap satu tugas (22 Des 2026)
         op2 = Opname.objects.create(
             status=op.status, toko=op.toko, lokasi=lokasi, tiket=t2, dibuat_oleh=op.dibuat_oleh,
             diajukan_waktu=op.diajukan_waktu, catatan=op.catatan, dihitung_oleh=op.dihitung_oleh)
@@ -478,7 +478,7 @@ def atur_rak(pengguna, op, baris_ids, kode_rak, *, hak):
 def _tutup_tiket(op, status, pengguna, alasan=""):
     """Tugas hitung ikut selesai/ditolak bersama opnamenya."""
     t = op.tiket
-    if t is None or t.status in ("selesai", "ditolak", "batal"):
+    if t is None or t.status in ("selesai", "ditolak", "batal", "dilewati"):
         return
     t.status = status
     t.diputus_oleh, t.diputus_waktu = pengguna.username, timezone.now()
@@ -578,6 +578,38 @@ def teruskan_tugas(pengguna, t, *, hak):
         t.dikirim_waktu = timezone.now()
         t.save()
     return op
+
+
+def putuskan_grup(pengguna, t, ambil, *, hak):
+    """Pemilik, tugas banyak tempat yang lewat batas (23 Des 2026): tempat yang dicentang dan punya hitungan
+    diteruskan ke Stok opname; sisanya ditutup (tanpa hitungan = tidak dihitung, ada hitungan tapi tidak dicentang =
+    batal, hitungannya tidak dipakai). Wajib atau tidak, pemilik yang memilih. -> (opname diteruskan, tiket ditutup)."""
+    from master.layanan import tiket as svc_tiket
+    if "opname" not in hak:
+        raise Tolak("Akun ini tidak boleh memutuskan opname.")
+    anggota = [a for a in svc_tiket.anggota_grup(t) if a.status == "terbuka" and a.jenis == "hitung" and not a.sesi_id]
+    if not anggota:
+        raise Tolak("Tidak ada tempat yang masih terbuka di tugas ini.")
+    if not all(a.lewat_batas for a in anggota):
+        raise Tolak("Batas waktu tugas ini belum lewat. Lepas tempat yang belum dihitung supaya karyawan bisa kirim.")
+    ambil = {int(x) for x in ambil if str(x).isdigit()}
+    diteruskan, ditutup = [], []
+    with transaction.atomic():
+        for a in anggota:
+            if not svc_tiket.ada_hitungan(a):
+                svc_tiket.lewati(pengguna, a, oleh_pemilik=True, hak=hak)
+                ditutup.append(a)
+            elif a.pk in ambil:
+                diteruskan.append(teruskan_tugas(pengguna, a, hak=hak))
+            else:
+                a.status = "batal"
+                a.diputus_oleh, a.diputus_waktu = pengguna.username, timezone.now()
+                a.save(update_fields=["status", "diputus_oleh", "diputus_waktu"])
+                layanan.catat(pengguna, objek="tiket", kolom="status", lama="Terbuka", baru="Dibatalkan",
+                              catatan=f"Tugas hitung #{svc_tiket.kunci_grup(a)}: {svc_tiket.nama_tempat(a)} "
+                                      "tidak diteruskan pemilik; hitungannya tidak dipakai")
+                ditutup.append(a)
+    return diteruskan, ditutup
 
 
 def t_toko(t):

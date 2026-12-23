@@ -15,7 +15,7 @@ Alur (target Opname Desember 2026, toko tutup):
 5. ACC: stok per lokasi disesuaikan, rak barang diisi dari tempat hitungan (rak utama + rak tambahan),
    barang yang ditandai dinonaktifkan, hasil disimpan untuk nilai stok.
 """
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import timedelta
 
 from django.db import transaction
@@ -230,10 +230,10 @@ def kemajuan_rak(sesi):
     from master.layanan.opname import lokasi_tugas
     from master.layanan.rak import kode_pendek, urut
     selesai = {x.rak_id: x for x in RakSelesai.objects.filter(sesi=sesi)}
-    lokasi = {}
-    for t in Tiket.objects.filter(sesi=sesi).exclude(status__in=["batal", "ditolak"]):
+    lokasi, lewat = {}, lokasi_dilewati(sesi)
+    for t in Tiket.objects.filter(sesi=sesi).exclude(status__in=["batal", "ditolak", "dilewati"]):
         lok = lokasi_tugas(t)
-        if lok is not None:
+        if lok is not None and lok.pk not in lewat:
             lokasi[lok.pk] = lok
     hasil = []
     for lok in sorted(lokasi.values(), key=lambda x: x.nama):
@@ -252,8 +252,13 @@ def kembalikan(pengguna, t, *, hak, jam=4):
         raise Tolak("Akun ini tidak boleh memutuskan opname.")
     if t.sesi is None or t.sesi.status != "buka":
         raise Tolak("Sesi opname tugas ini sudah ditutup.")
-    if t.status not in ("terbuka", "dikirim"):
+    if t.status not in ("terbuka", "dikirim", "dilewati"):
         raise Tolak("Tugas ini sudah dibatalkan atau ditolak.")
+    if t.status == "dilewati":       # tempat yang tadinya dilewati: lokasinya ikut sesi lagi (23 Des 2026)
+        from master.layanan.tiket import nama_tempat
+        ikutkan_lagi(pengguna, t.sesi, (t.saring or {}).get("lokasi"))
+        layanan.catat(pengguna, objek="tiket", kolom="status", lama="Tidak dihitung", baru="Terbuka",
+                      catatan=f"Tugas hitung #{t.grup or t.id}: {nama_tempat(t)} dibuka lagi")
     t.status, t.batas = "terbuka", timezone.now() + timedelta(hours=jam)
     t.save()
 
@@ -263,9 +268,81 @@ def kembalikan(pengguna, t, *, hak, jam=4):
 # ---------------------------------------------------------------------------
 
 
-def _hitungan_sah(sesi):
-    return HitungTempat.objects.filter(sesi=sesi).filter(
+def _hitungan_sah(sesi, semua=False):
+    """Hitungan yang dipakai: dari pemilik (tanpa tugas) atau dari tugas yang masih berlaku. Lokasi yang dilewati
+    sesi tidak ikut, kecuali semua=True."""
+    qs = HitungTempat.objects.filter(sesi=sesi).filter(
         Q(tiket__isnull=True) | Q(tiket__status__in=["terbuka", "dikirim", "selesai"]))
+    lewat = lokasi_dilewati(sesi)
+    return qs if semua or not lewat else qs.exclude(lokasi_id__in=lewat)
+
+
+# ---------------------------------------------------------------------------
+# Lokasi yang dilewati (23 Des 2026): tidak masuk "belum dihitung", hitungannya diabaikan, stoknya tidak diubah
+# ---------------------------------------------------------------------------
+
+
+def lokasi_dilewati(sesi):
+    return {int(x) for x in (sesi.lokasi_lewati or []) if str(x).isdigit()}
+
+
+def _atur_lewati(sesi, lokasi_id, ya):
+    with transaction.atomic():
+        s = SesiOpname.objects.select_for_update().get(pk=sesi.pk)
+        lama = lokasi_dilewati(s)
+        baru = (lama | {int(lokasi_id)}) if ya else (lama - {int(lokasi_id)})
+        if baru != lama:
+            s.lokasi_lewati = sorted(baru)
+            s.save(update_fields=["lokasi_lewati"])
+        sesi.lokasi_lewati = s.lokasi_lewati
+    return baru != lama
+
+
+def lewati_lokasi(pengguna, sesi, lokasi_id, ya=True, *, hak):
+    """Pemilik sebelum ACC: lokasi ini tidak ikut sesi (stoknya tidak diubah, hitungannya diabaikan), atau ikut lagi."""
+    if "opname" not in hak:
+        raise Tolak("Akun ini tidak boleh memutuskan opname.")
+    if sesi.status != "buka":
+        raise Tolak("Sesi ini sudah ditutup.")
+    l = Lokasi.objects.filter(pk=lokasi_id if str(lokasi_id or "").isdigit() else 0).first()
+    if l is None:
+        raise Tolak("Lokasi tidak ditemukan.")
+    if _atur_lewati(sesi, l.pk, ya):
+        layanan.catat(pengguna, objek="opname", kolom="sesi", lama="Ikut" if ya else "Dilewati",
+                      baru="Dilewati" if ya else "Ikut",
+                      catatan=f"Sesi #{sesi.id} {sesi.nama}: {l.nama} "
+                              + ("dilewati, stoknya tidak diubah saat ACC" if ya else "ikut lagi"))
+    return l
+
+
+def lewati_otomatis(pengguna, t):
+    """Tempat sesi yang ditutup tanpa hitungan (dilewati karyawan di tugas tidak wajib, atau dilepas pemilik):
+    lokasinya tidak ikut ACC, asal belum ada hitungan di lokasi itu dan tidak ada tugas lain yang menghitungnya."""
+    sesi, lid = t.sesi, (t.saring or {}).get("lokasi")
+    if sesi is None or sesi.status != "buka" or not str(lid or "").isdigit():
+        return False
+    if _hitungan_sah(sesi, semua=True).filter(lokasi_id=lid).exists():
+        return False
+    if Tiket.objects.filter(sesi=sesi, status__in=["terbuka", "dikirim"], saring__lokasi=int(lid)).exclude(pk=t.pk).exists():
+        return False
+    if not _atur_lewati(sesi, lid, True):
+        return False
+    l = Lokasi.objects.filter(pk=lid).first()
+    layanan.catat(pengguna, objek="opname", kolom="sesi", lama="Ikut", baru="Dilewati",
+                  catatan=f"Sesi #{sesi.id} {sesi.nama}: {l.nama if l else lid} dilewati "
+                          f"(tidak dihitung di tugas #{t.grup or t.id}); stoknya tidak diubah saat ACC")
+    return True
+
+
+def ikutkan_lagi(pengguna, sesi, lokasi_id):
+    """Ada tugas hitung baru / dibuka lagi di lokasi yang sedang dilewati: lokasinya ikut sesi lagi."""
+    if sesi is None or not str(lokasi_id or "").isdigit() or int(lokasi_id) not in lokasi_dilewati(sesi):
+        return False
+    _atur_lewati(sesi, lokasi_id, False)
+    l = Lokasi.objects.filter(pk=lokasi_id).first()
+    layanan.catat(pengguna, objek="opname", kolom="sesi", lama="Dilewati", baru="Ikut",
+                  catatan=f"Sesi #{sesi.id} {sesi.nama}: {l.nama if l else lokasi_id} ikut lagi (ada tugas hitung di sana)")
+    return True
 
 
 def rekap(sesi):
@@ -278,8 +355,9 @@ def rekap(sesi):
     from master.layanan.lokasi import gudang_aktif, jumlah_gudang, lokasi_toko
     toko = lokasi_toko()
     gudang = gudang_aktif()
-    semua_lokasi = [toko] + gudang
-    nama_lokasi = {l.id: l for l in semua_lokasi}
+    lewat = lokasi_dilewati(sesi)
+    semua_lokasi = [l for l in [toko] + gudang if l.id not in lewat]      # lokasi yang dilewati tidak ikut
+    nama_lokasi = {l.id: l for l in [toko] + gudang}
     hit = list(_hitungan_sah(sesi).select_related("rak", "tiket__untuk"))
     jumlah = defaultdict(int)
     tempat = defaultdict(list)
@@ -339,7 +417,16 @@ def rekap(sesi):
                for k in sorted(konflik_kunci, key=lambda k: (k[0], k[1], k[2] or ""))]
     from pos.models import Transactions
     beda = [b for b in baris if b["selisih"]]
+    # Ringkasan per lokasi untuk memilih lokasi yang dilewati saat ACC (23 Des 2026).
+    n_dihitung, n_belum = Counter(b["lokasi"].id for b in baris), Counter(b["lokasi"].id for b in belum)
+    abai = defaultdict(set)
+    if lewat:
+        for vid, lid in _hitungan_sah(sesi, semua=True).filter(lokasi_id__in=lewat).values_list("varian_id", "lokasi_id"):
+            abai[lid].add(vid)
+    per_lokasi = [{"lokasi": l, "dihitung": n_dihitung[l.id], "belum": n_belum[l.id], "lewati": l.id in lewat,
+                   "diabaikan": len(abai[l.id])} for l in [toko] + gudang]
     return {
+        "per_lokasi": per_lokasi, "lewati": [x["lokasi"] for x in per_lokasi if x["lewati"]],
         "baris": baris, "beda": beda, "konflik": konflik, "belum": belum,
         "tak_ditemukan": tak_ditemukan,
         "nilai": sum(b["nilai"] or 0 for b in baris),
@@ -447,7 +534,10 @@ def acc(pengguna, sesi, *, hak):
         sesi = SesiOpname.objects.select_for_update().get(pk=sesi.pk)
         if sesi.status != "buka":
             raise Tolak("Sesi ini sudah ditutup.")
+        lewat = lokasi_dilewati(sesi)
         jalan = Tiket.objects.filter(sesi=sesi, status="terbuka", batas__gt=timezone.now())
+        if lewat:      # tugas di lokasi yang dilewati tidak menahan ACC (23 Des 2026)
+            jalan = jalan.filter(pk__in=[t.pk for t in jalan if (t.saring or {}).get("lokasi") not in lewat])
         if jalan.exists():
             from master.layanan.tiket import jumlah_tugas
             raise Tolak(f"Masih ada {jumlah_tugas(jalan)} tugas yang sedang dihitung. Tunggu dikirim, atau batalkan.")
@@ -485,6 +575,14 @@ def acc(pengguna, sesi, *, hak):
             b["hitung"] for b in r["baris"] if b["v"].id == x)]
         if nonaktif:
             atur_barang.ubah_aktif(pengguna, nonaktif, False, hak=hak | {"ubah_info"})
+        lewat = lokasi_dilewati(sesi)
+        if lewat:
+            # Tugas di lokasi yang dilewati tidak ikut ACC: tanpa hitungan = tidak dihitung, ada hitungan = batal.
+            for t in Tiket.objects.filter(sesi=sesi, status__in=["terbuka", "dikirim"]):
+                if (t.saring or {}).get("lokasi") in lewat:
+                    t.status = "batal" if HitungTempat.objects.filter(tiket=t).exists() else "dilewati"
+                    t.diputus_oleh, t.diputus_waktu = pengguna.username, timezone.now()
+                    t.save(update_fields=["status", "diputus_oleh", "diputus_waktu"])
         Tiket.objects.filter(sesi=sesi, status__in=["terbuka", "dikirim"]).update(
             status="selesai", diputus_oleh=pengguna.username, diputus_waktu=timezone.now())
         sesi.status, sesi.diputus_oleh, sesi.diputus_waktu = "disetujui", pengguna.username, timezone.now()
@@ -494,7 +592,8 @@ def acc(pengguna, sesi, *, hak):
         layanan.catat(pengguna, objek="opname", kolom="sesi", lama="Sedang dihitung", baru="Disetujui",
                       catatan=f"Sesi #{sesi.id} {sesi.nama}: {r['jumlah_barang']} barang, {len(r['beda'])} selisih, "
                               f"{len(nonaktif)} dinonaktifkan, {len(r['diperiksa'])} dihitung ulang, "
-                              f"{len(harga)} harga/modal baru")
+                              f"{len(harga)} harga/modal baru"
+                              + (f", lokasi dilewati: {', '.join(l.nama for l in r['lewati'])}" if r["lewati"] else ""))
     return r
 
 
@@ -820,8 +919,10 @@ def _terapkan_harga(pengguna, sesi, daftar, *, hak):
 
 def jumlah_menunggu(sesi):
     """Jumlah baris menunggu hitung ulang tanpa menghitung rekap penuh (untuk kartu beranda HP)."""
-    terisi = set(PeriksaUlang.objects.filter(sesi=sesi).values_list("varian_id", "lokasi_id"))
-    menunggu = set(PeriksaUlang.objects.filter(sesi=sesi, ulang__isnull=True).values_list("varian_id", "lokasi_id"))
+    lewat = lokasi_dilewati(sesi)
+    terisi = set(PeriksaUlang.objects.filter(sesi=sesi).exclude(lokasi_id__in=lewat).values_list("varian_id", "lokasi_id"))
+    menunggu = set(PeriksaUlang.objects.filter(sesi=sesi, ulang__isnull=True).exclude(lokasi_id__in=lewat)
+                   .values_list("varian_id", "lokasi_id"))
     rawan = set(kategori_rawan())
     if rawan:
         nama = set(Item.objects.filter(category__in=rawan).values_list("item_name", "variant"))

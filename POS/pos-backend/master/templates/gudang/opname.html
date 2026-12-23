@@ -439,15 +439,19 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     $('serahkan').classList.toggle('tunggu', n > 0 || !nb);
   }
   // Tugas banyak tempat: satu tombol kirim untuk semuanya. Jumlah per tempat sudah ada di kartu atas, jadi di sini
-  // hanya yang menahan kiriman.
+  // hanya yang menahan kiriman. Tidak wajib (23 Des 2026): tempat yang belum dihitung tidak ikut, stoknya tidak diubah.
+  function wajibGrup(grup){ return grup.some(x => x.d.wajib !== false); }     // data lama tanpa tanda = wajib
+  function namaDari(xs){ return xs.map(x => namaTugas(x.d)).join(', '); }
   function gambarAkhirGrup(grup){
-    const n = grup.reduce((j, x) => j + jumlahAntri(x), 0), belum = grup.filter(x => !jumlahBarang(x));
+    const n = grup.reduce((j, x) => j + jumlahAntri(x), 0), belum = grup.filter(x => !jumlahBarang(x)), wajib = wajibGrup(grup);
     $('akhir-judul').textContent = `Selesai menghitung ${grup.length} tempat?`;
     $('akhir-ket').textContent = n ? `Masih ada ${n} hitungan menunggu terkirim. Cari sinyal dulu.`
-      : belum.length ? `Belum ada hitungan di ${belum.map(x => namaTugas(x.d)).join(', ')}. Semua tempat dikirim sekaligus.`
+      : belum.length === grup.length ? 'Belum ada barang yang dihitung.'
+      : belum.length && wajib ? `Belum ada hitungan di ${namaDari(belum)}. Semua tempat wajib dihitung; kalau memang tidak dihitung, minta pemilik melepasnya.`
+      : belum.length ? `${namaDari(belum)} belum dihitung: tidak ikut dikirim, stoknya tidak diubah.`
       : 'Semua tempat dikirim sekaligus; setelah dikirim tidak bisa diubah lagi.';
-    $('serahkan').textContent = 'Kirim semua tempat';
-    $('serahkan').classList.toggle('tunggu', n > 0 || belum.length > 0);
+    $('serahkan').textContent = belum.length && !wajib && belum.length < grup.length ? `Kirim ${grup.length - belum.length} tempat` : 'Kirim semua tempat';
+    $('serahkan').classList.toggle('tunggu', n > 0 || belum.length === grup.length || (wajib && belum.length > 0));
   }
   function kosong(judul, teks, tombol){
     aktif = null;
@@ -1117,16 +1121,20 @@ dibuka ulang tanpa sinyal. Stok sistem, harga, dan modal tidak pernah dikirim ke
     const grup = anggotaGrup(s.d).map(d => T.get(d.id)).filter(Boolean), banyak = grup.length > 1;
     const buka = x => x && x !== s ? {teks: 'Buka ' + namaTugas(x.d), jalan: () => pilihTugas(x.d.id)} : null;
     if (grup.some(x => jumlahAntri(x))) { toast('Masih ada hitungan yang belum terkirim. Cari sinyal dulu.', true); return; }
-    const belum = grup.filter(x => !jumlahBarang(x));
-    if (belum.length) {
-      toast('Belum ada barang yang dihitung di ' + belum.map(x => namaTugas(x.d)).join(', ') + '.', true, buka(belum[0])); return;
+    const belum = grup.filter(x => !jumlahBarang(x)), wajib = wajibGrup(grup);
+    if (belum.length && (wajib || belum.length === grup.length)) {
+      toast('Belum ada barang yang dihitung di ' + namaDari(belum) + '.'
+        + (banyak && belum.length < grup.length ? ' Semua tempat wajib dihitung; kalau memang tidak dihitung, minta pemilik melepasnya.' : ''),
+        true, buka(belum[0])); return;
     }
     const tutup = grup.filter(x => !bisaDiisi(x.d));
     if (tutup.length) {
       toast(tutup.map(x => namaTugas(x.d)).join(', ') + ' sudah lewat batas waktu. Minta pemilik membuka lagi, lalu kirim.', true); return;
     }
-    const nama = banyak ? `${grup.length} tempat (${grup.map(x => namaTugas(x.d)).join(', ')})` : namaTugas(s.d);
-    const oleh = await window.tanya(`Kirim hitungan ${nama} ke pemilik?${banyak ? '\nSemua tempat dikirim sekaligus.' : ''}\nSetelah dikirim tidak bisa diubah lagi.`,
+    const ikut = grup.filter(x => !belum.includes(x));
+    const nama = ikut.length > 1 ? `${ikut.length} tempat (${namaDari(ikut)})` : namaTugas(ikut[0].d);
+    const ket = belum.length ? `\n${namaDari(belum)} belum dihitung: tidak ikut dikirim, stoknya tidak diubah.` : banyak ? '\nSemua tempat dikirim sekaligus.' : '';
+    const oleh = await window.tanya(`Kirim hitungan ${nama} ke pemilik?${ket}\nSetelah dikirim tidak bisa diubah lagi.`,
       {ya: 'Kirim', isian: 'Dihitung oleh (mis. Andi, Budi)', nilai: NAMA});
     if (oleh === false) return;
     if (!String(oleh).trim()) { toast('Isi siapa yang menghitung.', true); return; }

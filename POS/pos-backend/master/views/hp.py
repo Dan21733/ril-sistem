@@ -665,6 +665,19 @@ def tugas_detail(request, tiket_id):
                 from master.layanan import opname as svc_opname
                 svc_opname.teruskan_tugas(request.user, t, hak=hak)
                 pesan = "Hitungan diteruskan ke Stok opname."
+            elif aksi == "lepas" and t.jenis == "hitung":
+                # Tugas banyak tempat (23 Des 2026): tempat yang belum dihitung dilepas supaya tempat lain bisa dikirim.
+                a = Tiket.objects.filter(pk=request.POST.get("tempat") or 0, grup=t.grup).first() if t.grup else None
+                if a is None:
+                    raise Tolak("Tempat itu bukan bagian tugas ini.")
+                svc_tiket.lewati(request.user, a, oleh_pemilik=True, hak=hak)
+                pesan = f"{svc_tiket.nama_tempat(a)} dilepas dari tugas; stoknya tidak berubah."
+            elif aksi == "teruskan_grup" and t.jenis == "hitung":
+                from master.layanan import opname as svc_opname
+                ambil = [x for v in request.POST.getlist("ambil") for x in str(v).split(",")]
+                diteruskan, ditutup = svc_opname.putuskan_grup(request.user, t, ambil, hak=hak)
+                pesan = (f"{len(diteruskan)} tempat diteruskan ke Stok opname." if diteruskan else "Tidak ada yang diteruskan.") + (
+                    f" {', '.join(svc_tiket.nama_tempat(a) for a in ditutup)} ditutup." if ditutup else "")
             elif aksi == "tolak":
                 svc_tiket.tolak(request.user, t, request.POST.get("alasan") or "Ditolak dari HP", hak=hak)
                 pesan = "Tugas ditolak."
@@ -680,6 +693,8 @@ def tugas_detail(request, tiket_id):
     isi = {"tab": "tugas", "t": t, "ringkas": _ringkasan_tugas(t), "lihat_modal": "lihat_modal" in hak, "baris": [],
            "saudara": svc_tiket.saudara(t),
            "batas_awal": (timezone.localtime() + timedelta(hours=4)).strftime("%Y-%m-%dT%H:00")}
+    if isi["saudara"] and t.jenis == "hitung":
+        isi["grup"] = svc_tiket.keadaan_grup(isi["saudara"])
     if t.jenis == "barang":
         isi["baris"] = svc_barang.rincian(t, lihat_modal="lihat_modal" in hak)
     elif t.jenis == "lokasi":

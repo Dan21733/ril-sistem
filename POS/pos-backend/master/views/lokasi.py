@@ -298,6 +298,8 @@ def tiket_daftar(request, baru=False):
             tempat = dict(Rak.objects.filter(kode__in=kode_rak).values_list("kode", "tempat_id"))
             nama_lokasi = dict(Lokasi.objects.filter(pk__in=[x for x in daftar_lokasi if x.isdigit()]).values_list("pk", "nama"))
             tujuan = request.POST.get("tujuan")
+            # Banyak tempat: "Semua tempat wajib dihitung" (bawaan tercentang, 23 Des 2026).
+            wajib = not (len(daftar_lokasi) > 1 and request.POST.get("wajib", "1") == "0")
             dibuat = []
             with transaction.atomic():
                 for lid in daftar_lokasi or [None]:
@@ -311,14 +313,15 @@ def tiket_daftar(request, baru=False):
                         lingkup=request.POST.get("lingkup"), batas=request.POST.get("batas"), hak=hak,
                         mulai=request.POST.get("mulai") or None, jenis=jenis, izin=request.POST.getlist("izin"),
                         kategori=request.POST.getlist("kategori"), brand=request.POST.getlist("brand"),
-                        lokasi=lid, rak=rak_sini, sesi=_sesi_dari(request.POST.get("sesi"), jenis)))
+                        lokasi=lid, rak=rak_sini, sesi=_sesi_dari(request.POST.get("sesi"), jenis), wajib=wajib))
                 # Satu tugas untuk banyak tempat (22 Des 2026): tiap tempat tetap satu tiket, ditandai satu grup.
                 svc_tiket.jadikan_grup(dibuat)
             t = dibuat[0]
             nama = t.untuk.first_name or t.untuk.username
             if len(dibuat) > 1:
                 messages.success(request, f"Tugas hitung #{t.id} dibuka untuk {nama}: {len(dibuat)} tempat ("
-                                          + ", ".join(nama_lokasi.get(int(x) if x.isdigit() else 0, x) for x in daftar_lokasi) + ").")
+                                          + ", ".join(nama_lokasi.get(int(x) if x.isdigit() else 0, x) for x in daftar_lokasi) + ")."
+                                          + ("" if wajib else " Tempat yang tidak sempat dihitung boleh dilewati."))
             else:
                 messages.success(request, f"Tugas #{t.id} dibuka untuk {nama}.")
             for x in dibuat:
@@ -443,10 +446,11 @@ def _ringkasan_tugas(t):
 
 
 def _tiket_hitung_detail(request, t, hak):
-    """Tugas hitung: hasilnya diperiksa di Stok opname. Di sini hanya status, teruskan, tolak, batal."""
+    """Tugas hitung: hasilnya diperiksa di Stok opname. Di sini hanya status, teruskan, tolak, batal; tugas banyak
+    tempat: lepas tempat yang belum dihitung, atau pilih tempat yang diteruskan setelah lewat batas."""
     from master.layanan import opname as svc_opname
     from master.layanan import tiket as svc_tiket
-    from master.models import Opname
+    from master.models import Opname, Tiket
     if t.sesi_id:
         return redirect("master:opname_sesi", sesi_id=t.sesi_id)
     op = Opname.objects.filter(tiket=t).first()
@@ -456,6 +460,25 @@ def _tiket_hitung_detail(request, t, hak):
             if aksi == "teruskan":
                 op = svc_opname.teruskan_tugas(request.user, t, hak=hak)
                 return redirect("master:opname_detail", opname_id=op.id)
+            elif aksi == "lepas":
+                # Tugas banyak tempat (23 Des 2026): tempat yang belum dihitung dilepas supaya tempat lain bisa dikirim.
+                a = Tiket.objects.filter(pk=request.POST.get("tempat") or 0, grup=t.grup).first() if t.grup else None
+                if a is None:
+                    raise Tolak("Tempat itu bukan bagian tugas ini.")
+                svc_tiket.lewati(request.user, a, oleh_pemilik=True, hak=hak)
+                messages.success(request, f"{svc_tiket.nama_tempat(a)} dilepas dari tugas #{t.grup}: tidak dihitung, "
+                                          "stoknya tidak berubah. Tempat lain bisa dikirim tanpa menunggunya.")
+            elif aksi == "teruskan_grup":
+                diteruskan, ditutup = svc_opname.putuskan_grup(request.user, t, request.POST.getlist("ambil"), hak=hak)
+                tutup = f" {', '.join(svc_tiket.nama_tempat(a) for a in ditutup)} ditutup." if ditutup else ""
+                if len(diteruskan) == 1:
+                    messages.success(request, f"Hitungan {diteruskan[0].lokasi.nama if diteruskan[0].lokasi_id else ''} "
+                                              f"diteruskan ke Stok opname.{tutup}")
+                    return redirect("master:opname_detail", opname_id=diteruskan[0].id)
+                if diteruskan:
+                    messages.success(request, f"{len(diteruskan)} tempat diteruskan ke Stok opname.{tutup}")
+                    return redirect("master:opname")
+                messages.info(request, f"Tidak ada yang diteruskan.{tutup}")
             elif aksi == "terima":
                 svc_tiket.terima_pengajuan(request.user, t, batas=request.POST.get("batas"), hak=hak)
                 messages.success(request, "Pengajuan diterima. Tugasnya sudah terbuka untuk karyawan.")
@@ -470,8 +493,9 @@ def _tiket_hitung_detail(request, t, hak):
         return redirect("master:tiket_detail", t.id)
     if op is not None and op.status != "draf":
         return redirect("master:opname_detail", opname_id=op.id)
+    saudara = svc_tiket.saudara(t)
     return render(request, "master/tiket_hitung.html", {
-        "saudara": svc_tiket.saudara(t),
+        "saudara": saudara, "grup": svc_tiket.keadaan_grup(saudara) if saudara else None,
         "batas_awal": (timezone.localtime() + timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M"),
         "menu": "tiket", "t": t, "op": op, "jumlah": op.baris.count() if op else 0,
         "lingkup_teks": svc_opname.lingkup_teks(t), "ringkas": _ringkasan_tugas(t),

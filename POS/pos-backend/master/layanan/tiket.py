@@ -70,7 +70,7 @@ def _waktu(teks, label):
 
 
 def buka(pengguna, *, untuk, tujuan, batas, lingkup="", hak, jenis="lokasi", izin=None, kategori=(), brand=(),
-         lokasi=None, rak=(), sesi=None, varian=(), mulai=None, posisi=True):
+         lokasi=None, rak=(), sesi=None, varian=(), mulai=None, posisi=True, wajib=True):
     """Buka tiket. Jenis "lokasi" (pindah stok/rak) atau "barang" (usul harga, alias, aktif)."""
     from master.akun.akses import hak_pengguna
     from master.layanan import tiket_barang
@@ -124,7 +124,11 @@ def buka(pengguna, *, untuk, tujuan, batas, lingkup="", hak, jenis="lokasi", izi
         raise Tolak("Batas waktu harus setelah tugas dimulai." if mulai else "Batas waktu harus di masa depan.")
     t = Tiket.objects.create(untuk=untuk, tujuan=tujuan, lingkup=rapikan_teks(lingkup)[:300],
                              dibuka_oleh=pengguna.username, batas=batas, jenis=jenis, izin=izin_bersih, saring=saring,
-                             sesi=sesi, mulai=mulai)
+                             sesi=sesi, mulai=mulai, wajib=bool(wajib))
+    if sesi is not None:
+        # Lokasi yang tadinya dilewati sesi ikut lagi karena sekarang ada tugas hitung di sana (23 Des 2026).
+        from master.layanan import sesi_opname as svc_sesi
+        svc_sesi.ikutkan_lagi(pengguna, sesi, saring.get("lokasi"))
     waktu = (f"mulai {timezone.localtime(mulai):%d-%m %H:%M} " if mulai else "") + f"sampai {timezone.localtime(batas):%d-%m %H:%M}"
     layanan.catat(pengguna, aksi="tambah", objek="tiket", kolom="tiket",
                   baru=f"Tiket #{t.id} untuk {untuk.username} {waktu}: {tujuan}")
@@ -616,6 +620,64 @@ def keadaan(t):
     if t.status == "terbuka":
         return 2 if t.lewat_batas else 1
     return 3
+
+
+def ada_hitungan(t):
+    """Tempat ini sudah punya hitungan: tugas sesi = HitungTempat, tugas biasa = baris di draf opnamenya."""
+    from master.models import HitungTempat, OpnameBaris
+    if t.sesi_id:
+        return HitungTempat.objects.filter(tiket=t).exists()
+    return OpnameBaris.objects.filter(opname__tiket=t, opname__status="draf").exists()
+
+
+def jumlah_hitungan(daftar):
+    """{tiket id: jumlah hitungan} untuk tempat-tempat satu tugas. Tugas sesi = hitungan per rak, tugas biasa =
+    barang di draf opnamenya (yang sudah dikirim tidak dihitung di sini)."""
+    from django.db.models import Count
+    from master.models import HitungTempat, OpnameBaris
+    sesi = [t.pk for t in daftar if t.sesi_id]
+    biasa = [t.pk for t in daftar if not t.sesi_id]
+    hasil = dict(HitungTempat.objects.filter(tiket_id__in=sesi).values("tiket_id").annotate(n=Count("id"))
+                 .values_list("tiket_id", "n")) if sesi else {}
+    if biasa:
+        hasil.update(OpnameBaris.objects.filter(opname__tiket_id__in=biasa, opname__status="draf")
+                     .values("opname__tiket_id").annotate(n=Count("id")).values_list("opname__tiket_id", "n"))
+    return hasil
+
+
+def lewati(pengguna, t, *, oleh_pemilik=False, hak=()):
+    """Tempat tugas banyak tempat yang ditutup tanpa hitungan (23 Des 2026): tidak ada yang dicatat untuk tempat itu
+    dan stoknya tidak berubah. Karyawan: saat kirim tugas yang tidak wajib. Pemilik: melepas tempat yang belum
+    dihitung supaya karyawan bisa kirim tempat lain, wajib atau tidak. Di sesi opname lokasinya ikut dilewati saat
+    ACC, asal tidak ada hitungan atau tugas lain di lokasi itu."""
+    if oleh_pemilik and HAK_BUKA not in hak and "opname" not in hak:
+        raise Tolak("Akun ini tidak boleh melepas tempat dari tugas.")
+    if t.jenis != "hitung" or t.status != "terbuka":
+        raise Tolak(f"{nama_tempat(t)} sudah tidak terbuka.")
+    if ada_hitungan(t):
+        raise Tolak(f"{nama_tempat(t)} sudah ada hitungannya.")
+    t.status = "dilewati"
+    t.diputus_oleh, t.diputus_waktu = pengguna.username, timezone.now()
+    t.save(update_fields=["status", "diputus_oleh", "diputus_waktu"])
+    layanan.catat(pengguna, objek="tiket", kolom="status", lama="Terbuka", baru="Tidak dihitung",
+                  catatan=f"Tugas hitung #{kunci_grup(t)}: {nama_tempat(t)} "
+                          + ("dilepas pemilik" if oleh_pemilik else "tidak dihitung saat dikirim (tidak wajib)"))
+    if t.sesi_id:
+        from master.layanan import sesi_opname as svc_sesi
+        svc_sesi.lewati_otomatis(pengguna, t)
+
+
+def keadaan_grup(anggota):
+    """Panel pemilik untuk tugas banyak tempat (23 Des 2026). Mengisi a.n (hitungan yang belum dikirim) di tiap
+    tempat. -> {"putus": semua tempat yang masih terbuka sudah lewat batas (pilih yang diteruskan; tugas biasa saja),
+    "lepas": masih dalam batas waktu dan ada tempat terbuka tanpa hitungan (bisa dilepas supaya bisa dikirim)}."""
+    n = jumlah_hitungan(anggota)
+    for a in anggota:
+        a.n = n.get(a.pk, 0)
+    terbuka = [a for a in anggota if a.status == "terbuka"]
+    putus = bool(terbuka) and all(a.lewat_batas for a in terbuka) and not any(a.sesi_id for a in terbuka)
+    lepas = any(not a.n and not a.lewat_batas for a in terbuka)
+    return {"putus": putus, "lepas": lepas, "terbuka": len(terbuka)}
 
 
 def satukan_baris(daftar, jumlah="jumlah_usulan"):

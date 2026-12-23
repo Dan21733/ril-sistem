@@ -3,18 +3,21 @@
 {% block isi %}
 <p class="kecil"><a href="{% url 'master:tiket' %}">Tugas karyawan</a> /</p>
 <h2>Tugas #{{ t.id }} · hitung stok</h2>
-{% include "master/_saudara_tugas.html" %}
+{% if not saudara %}{% include "master/_saudara_tugas.html" %}{% endif %}
 {% include "master/_tiket_pengajuan.html" %}
 {% include "master/_ringkasan_tugas.html" %}
-{% if t.status == 'terbuka' %}
+{% if saudara %}{% include "master/_tempat_tugas.html" %}{% endif %}
+{% if t.status == 'terbuka' and not saudara %}
 <div class="pesan info">{% if t.lewat_batas %}Batas waktu lewat. {{ jumlah }} barang sempat dihitung tapi belum dikirim.{% else %}Kepala gudang masih menghitung ({{ jumlah }} barang sejauh ini). Hasilnya muncul di Stok opname setelah dikirim.{% endif %}</div>
 {% if t.lewat_batas and jumlah %}
 <form method="post" data-tanya="Teruskan {{ jumlah }} hitungan ke Stok opname untuk diperiksa?">{% csrf_token %}<input type="hidden" name="aksi" value="teruskan"><button class="tombol utama" type="submit">Teruskan hitungan yang ada ke Stok opname</button></form>
 {% endif %}
-<form method="post" class="kartu baris" style="margin-top:18px">{% csrf_token %}<input type="hidden" name="aksi" value="tolak">
+{% endif %}
+{% if t.status == 'terbuka' %}
+{% if not saudara %}<form method="post" class="kartu baris" style="margin-top:18px">{% csrf_token %}<input type="hidden" name="aksi" value="tolak">
   <div style="flex:1;min-width:240px"><label>Tolak tugas, alasan</label><input type="text" name="alasan" required></div>
   <div><button class="tombol bahaya" type="submit">Tolak</button></div>
-</form>
-<form method="post" style="margin-top:10px" data-tanya="Batalkan tugas #{{ t.id }}?">{% csrf_token %}<input type="hidden" name="aksi" value="batal"><button class="tombol kecil" type="submit">Batalkan tugas</button></form>
+</form>{% endif %}
+<form method="post" style="margin-top:10px" data-tanya="{% if saudara %}Batalkan tempat ini di tugas #{{ t.grup }}? Hitungannya tidak dipakai.{% else %}Batalkan tugas #{{ t.id }}?{% endif %}">{% csrf_token %}<input type="hidden" name="aksi" value="batal"><button class="tombol kecil" type="submit">{% if saudara %}Batalkan tempat ini{% else %}Batalkan tugas{% endif %}</button></form>
 {% endif %}
 {% endblock %}

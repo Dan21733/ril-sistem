@@ -8,6 +8,7 @@
 .tab-hal a.aktif{color:var(--aksen);border-bottom-color:var(--aksen)}
 .tab-hal .n{display:inline-block;min-width:20px;padding:0 6px;border-radius:999px;background:#ece9e2;font-size:12px;margin-left:4px;text-align:center}
 .tab-hal .n.awas{background:var(--bahaya);color:#fff}
+.ss-lokasi{display:flex;flex-direction:column;gap:6px;margin:0 0 12px}.ss-lokasi>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .tempat{font-size:12px;color:var(--redup)}
 input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;font-size:15px}
 .status-simpan{font-size:12px;margin-left:6px}
@@ -59,13 +60,21 @@ input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;
   {% empty %}<tr><td colspan="6" class="redup" style="padding:24px;text-align:center">Belum ada tugas. Buka satu tugas untuk tiap orang yang menghitung.</td></tr>{% endfor %}
 </table></div>
 
-<h3 style="margin-top:22px">Selesaikan</h3>
+<h3 style="margin-top:22px" id="selesaikan">Selesaikan</h3>
 <div class="kartu">
-  <p style="margin:0 0 8px">ACC bisa setelah: tidak ada tugas yang masih dihitung, tab <b>Dihitung dua kali</b>, <b>Belum dihitung</b>, dan <b>Hitung ulang</b> kosong{% if sesi.alasan_wajib %}, dan semua selisih punya alasan{% endif %}.</p>
+  <p style="margin:0 0 8px">ACC bisa setelah: tidak ada tugas yang masih dihitung, tab <b>Dihitung dua kali</b>, <b>Belum dihitung</b>, dan <b>Hitung ulang</b> kosong{% if sesi.alasan_wajib %}, dan semua selisih punya alasan{% endif %}. Lokasi yang memang tidak dihitung bisa dilewati; stoknya tidak diubah.</p>
+  {% comment %}Pilih lokasi saat ACC (23 Des 2026): yang dilewati tidak masuk Belum dihitung dan stoknya tidak diubah.{% endcomment %}
+  <div class="ss-lokasi">{% for x in r.per_lokasi %}{% if x.lewati or x.dihitung or x.belum %}<div>
+    <b>{{ x.lokasi.nama }}</b>
+    {% if x.lewati %}<span class="label">dilewati</span> <span class="kecil redup">stok tidak diubah{% if x.diabaikan %}; {{ x.diabaikan }} barang yang sempat dihitung diabaikan{% endif %}</span>
+    <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="aksi" value="ikutkan_lokasi"><input type="hidden" name="lokasi" value="{{ x.lokasi.id }}"><button class="tombol kecil" type="submit">Ikutkan lagi</button></form>
+    {% else %}<span class="kecil">{{ x.dihitung }} barang dihitung{% if x.belum %} · <span style="color:var(--bahaya)">{{ x.belum }} belum dihitung</span>{% endif %}</span>
+    {% if x.belum %}<form method="post" style="display:inline" data-tanya="Lewati {{ x.lokasi.nama }} di sesi ini? Stoknya tidak diubah saat ACC{% if x.dihitung %}, dan {{ x.dihitung }} barang yang sudah dihitung di sana diabaikan{% endif %}.">{% csrf_token %}<input type="hidden" name="aksi" value="lewati_lokasi"><input type="hidden" name="lokasi" value="{{ x.lokasi.id }}"><button class="tombol kecil" type="submit">Lewati lokasi ini</button></form>{% endif %}
+    {% endif %}</div>{% endif %}{% endfor %}</div>
   {% if r.menunggu_ulang %}<p class="kecil" style="margin:0 0 8px;color:var(--bahaya)">{{ r.menunggu_ulang|length }} baris menunggu hitung ulang.</p>{% endif %}
   {% if r.alasan_kurang %}<p class="kecil" style="margin:0 0 8px;color:var(--bahaya)">{{ r.alasan_kurang|length }} baris selisih belum punya alasan (tab Selisih).</p>{% endif %}
   <p class="kecil redup" style="margin:0 0 10px">Saat ACC: hitungan dijumlah per barang per lokasi (hasil hitung ulang menggantikan hitungan karyawan), stok tiap lokasi disesuaikan sekali, rak barang diisi dari tempat hitungan (rak utama + rak tambahan), barang yang ditandai dinonaktifkan ({{ r.nonaktifkan|length }}), dan draf harga &amp; modal diterapkan ({{ jumlah_draf }}).</p>
-  <form method="post" style="display:inline" data-tanya="ACC {{ sesi.nama }}? Stok semua barang yang dihitung langsung disesuaikan.">{% csrf_token %}<input type="hidden" name="aksi" value="acc"><button class="tombol utama" type="submit" {% if jalan or r.konflik or r.belum or r.menunggu_ulang or r.alasan_kurang %}disabled{% endif %}>ACC sesi ini</button></form>
+  <form method="post" style="display:inline" data-tanya="ACC {{ sesi.nama }}? Stok semua barang yang dihitung langsung disesuaikan.{% if r.lewati %} Dilewati, stoknya tidak diubah: {% for l in r.lewati %}{{ l.nama }}{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}">{% csrf_token %}<input type="hidden" name="aksi" value="acc"><button class="tombol utama" type="submit" {% if jalan or r.konflik or r.belum or r.menunggu_ulang or r.alasan_kurang %}disabled{% endif %}>ACC sesi ini</button></form>
   <form method="post" style="display:inline" data-tanya="Batalkan seluruh sesi? Semua tugas ditutup dan stok tidak berubah.">{% csrf_token %}<input type="hidden" name="aksi" value="batal"><button class="tombol bahaya" type="submit">Batalkan sesi</button></form>
   <form method="post" style="margin-top:12px">{% csrf_token %}<input type="hidden" name="aksi" value="alasan_wajib"><input type="hidden" name="nyala" value="{% if sesi.alasan_wajib %}0{% else %}1{% endif %}">
     <span class="kecil">Alasan selisih: <b>{% if sesi.alasan_wajib %}wajib{% else %}tidak wajib{% endif %}</b>.</span>
@@ -97,7 +106,7 @@ input.isian-baris{width:120px;max-width:120px;text-align:right;padding:7px 10px;
 </table></div>
 
 {% elif tab == 'belum' %}
-<p class="sub">Stok sistem barang ini ada di lokasi tersebut, tapi belum ada yang menghitungnya di sana. Bisa kelewat, bisa memang sudah habis. Hitung ulang dulu; yang benar-benar tidak ada baru dianggap 0.</p>
+<p class="sub">Stok sistem barang ini ada di lokasi tersebut, tapi belum ada yang menghitungnya di sana. Bisa kelewat, bisa memang sudah habis. Hitung ulang dulu; yang benar-benar tidak ada baru dianggap 0. Lokasi yang memang tidak dihitung: <a href="?#selesaikan">lewati di bagian Selesaikan</a>.</p>
 <form method="post" id="f-belum">{% csrf_token %}<input type="hidden" name="tab" value="belum">
 <div class="gulir"><table>
   <tr><th><input type="checkbox" data-semua="f-belum" title="Centang semua"></th><th>Barang</th><th>Lokasi</th><th>Rak utama</th><th class="angka">Stok sistem</th><th>Catatan</th></tr>

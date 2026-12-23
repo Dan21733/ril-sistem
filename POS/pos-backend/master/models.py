@@ -1177,7 +1177,7 @@ class Tiket(models.Model):
     """
     # "diajukan" (21 Nov 2026): tugas yang diajukan karyawan sendiri; belum bisa dikerjakan sampai pemilik menerima.
     STATUS = [("diajukan", "Diajukan karyawan"), ("terbuka", "Terbuka"), ("dikirim", "Menunggu ACC"), ("selesai", "Selesai"),
-              ("ditolak", "Ditolak"), ("batal", "Dibatalkan")]
+              ("ditolak", "Ditolak"), ("batal", "Dibatalkan"), ("dilewati", "Tidak dihitung")]
     JENIS = [("lokasi", "Pindah lokasi dan rak"), ("barang", "Data barang"), ("hitung", "Hitung stok")]
     IZIN_BARANG = [("harga", "Harga jual dan floor"), ("alias", "Alias"), ("aktif", "Aktif / nonaktif")]
 
@@ -1205,6 +1205,10 @@ class Tiket(models.Model):
     # Satu tugas untuk banyak tempat (22 Des 2026): tiap tempat tetap satu Tiket (laporan per lokasi tetap ada),
     # semuanya bertanda grup = id Tiket pertama. Karyawan dan pemilik melihatnya sebagai satu tugas; dikirim sekaligus.
     grup = models.PositiveIntegerField(null=True, blank=True, db_index=True)
+    # Tugas banyak tempat (23 Des 2026): wajib = semua tempat harus ada hitungan sebelum dikirim. Tidak wajib =
+    # tempat yang tidak dihitung ditutup saat kirim (status "dilewati"), tidak ada yang dicatat untuk tempat itu.
+    # Pemilik tetap bisa melepas tempat / memilih tempat saat memutuskan, wajib atau tidak.
+    wajib = models.BooleanField(default=True)
 
     class Meta:
         db_table = "master_tiket"
@@ -1784,6 +1788,9 @@ class SesiOpname(models.Model):
     nonaktifkan = models.JSONField(default=list, blank=True)
     # Setiap baris selisih wajib diberi alasan sebelum ACC. Mati untuk opname pemutihan (Des 2026).
     alasan_wajib = models.BooleanField(default=False)
+    # Lokasi yang tidak ikut sesi ini (23 Des 2026): tidak masuk "belum dihitung", hitungannya diabaikan, dan
+    # stoknya tidak diubah saat ACC. Dipilih pemilik, atau otomatis dari tempat tidak wajib yang dilewati karyawan.
+    lokasi_lewati = models.JSONField(default=list, blank=True)
 
     class Meta:
         db_table = "master_sesi_opname"

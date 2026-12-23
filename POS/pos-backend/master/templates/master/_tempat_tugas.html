@@ -1,0 +1,16 @@
+{% comment %}Tugas banyak tempat (23 Des 2026): semua tempatnya di satu panel. Masih dalam batas: lepas tempat yang
+belum dihitung supaya tempat lain bisa dikirim. Lewat batas: centang tempat yang hitungannya diteruskan, sisanya ditutup.
+Berlaku untuk tugas wajib maupun tidak.{% endcomment %}
+<div class="kartu" style="margin:12px 0">
+  <h3 style="margin:0 0 4px">Tugas #{{ saudara.0.grup }} · {{ saudara|length }} tempat</h3>
+  <p class="kecil redup" style="margin:0 0 10px">{% if grup.putus %}Batas waktu lewat. Centang tempat yang hitungannya diteruskan ke Stok opname; yang lain ditutup tanpa mengubah stok.{% elif grup.terbuka %}{{ t.untuk.first_name|default:t.untuk.username }} masih menghitung sampai {{ t.batas|date:"d M H:i" }}. {% if t.wajib %}Semua tempat wajib dihitung; lepas tempat yang memang tidak dihitung supaya yang lain bisa dikirim.{% else %}Tempat yang tidak dihitung boleh dilewati saat kirim.{% endif %}{% endif %}</p>
+  {% if grup.putus %}<form method="post" data-tanya="Teruskan tempat yang dicentang ke Stok opname? Tempat lain ditutup dan stoknya tidak diubah.">{% csrf_token %}<input type="hidden" name="aksi" value="teruskan_grup">{% endif %}
+  <div class="tt-daftar">{% for a in saudara %}<div>
+    {% if grup.putus and a.status == 'terbuka' and a.n %}<label class="tt-cek"><input type="checkbox" name="ambil" value="{{ a.id }}" checked><b>{{ a.tempat }}</b></label>
+    {% elif a.ini %}<b>{{ a.tempat }}</b>{% elif a.op %}<a href="{% url 'master:opname_detail' a.op.id %}">{{ a.tempat }}</a>{% else %}<a href="{% url 'master:tiket_detail' a.id %}">{{ a.tempat }}</a>{% endif %}
+    <span class="kecil {% if a.status == 'terbuka' and not a.n %}redup{% endif %}">{% if a.status == 'terbuka' %}{% if a.n %}{{ a.n }} barang dihitung{% elif grup.putus %}belum ada hitungan, ikut ditutup{% else %}belum ada hitungan{% endif %}{% else %}{{ a.status_singkat }}{% endif %}</span>
+    {% if grup.lepas and a.status == 'terbuka' and not a.n and not a.lewat_batas %}<form method="post" style="display:inline" data-tanya="Lepas {{ a.tempat }} dari tugas #{{ a.grup }}? Tempat itu tidak dihitung dan stoknya tidak diubah; tempat lain bisa dikirim tanpa menunggunya.">{% csrf_token %}<input type="hidden" name="aksi" value="lepas"><input type="hidden" name="tempat" value="{{ a.id }}"><button class="tombol kecil" type="submit">Lepas dari tugas</button></form>{% endif %}
+  </div>{% endfor %}</div>
+  {% if grup.putus %}<button class="tombol utama" type="submit" style="margin-top:10px">Teruskan yang dicentang ke Stok opname</button></form>{% endif %}
+</div>
+<style>.tt-daftar{display:flex;flex-direction:column;gap:8px}.tt-daftar>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.tt-cek{display:inline-flex;align-items:center;gap:6px;cursor:pointer}</style>

@@ -324,7 +324,7 @@ def opname_data(request):
         lingkup = (list(opname.lingkup_tugas(t).values_list("pk", flat=True))
                    if (s.get("rak") or s.get("kategori") or s.get("varian")) else None)   # None = semua barang
         daftar.append({
-            "id": t.id, "grup": t.grup or t.id, "judul": t.tujuan, "sesi": t.sesi_id, "sesi_nama": t.sesi.nama if t.sesi_id else "",
+            "id": t.id, "grup": t.grup or t.id, "wajib": t.wajib, "judul": t.tujuan, "sesi": t.sesi_id, "sesi_nama": t.sesi.nama if t.sesi_id else "",
             "lokasi": {"id": lokasi.pk, "nama": lokasi.nama} if lokasi else None,
             "lingkup_teks": opname.lingkup_teks(t), "lingkup": lingkup,
             "mulai": t.mulai.isoformat() if t.mulai else None, "batas": t.batas.isoformat(),
@@ -468,6 +468,21 @@ def opname_serahkan(request):
             return JsonResponse({"pesan": "Tugas ini tidak ditemukan."}, status=404)
         anggota = [t]
     oleh = str(isi.get("dihitung_oleh") or "")
+    satu, lewat = not grup, []
+    if grup:
+        # Tempat tanpa hitungan (23 Des 2026): tugas tidak wajib = ditutup tanpa dicatat (stoknya tidak berubah);
+        # wajib = semua ditahan sampai dihitung atau dilepas pemilik.
+        kosong = [t for t in anggota if not svc_tiket.ada_hitungan(t)]
+        if len(kosong) == len(anggota):
+            return JsonResponse({"pesan": "Belum ada barang yang dihitung di tugas ini.", "tempat": [kosong[0].pk]}, status=409)
+        wajib = [t for t in kosong if t.wajib]
+        if wajib:
+            teks = ", ".join(svc_tiket.nama_tempat(t) for t in wajib)
+            return JsonResponse({"pesan": f"Belum ada yang terkirim. {teks} wajib dihitung. Kalau memang tidak "
+                                          "dihitung, minta pemilik melepas tempat itu dari tugas.",
+                                 "tempat": [t.pk for t in wajib]}, status=409)
+        lewat = kosong
+        anggota = [t for t in anggota if t not in kosong]
     hasil, masalah = [], []
     with transaction.atomic():
         for t in anggota:
@@ -479,9 +494,15 @@ def opname_serahkan(request):
                         hasil.append((t, opname.kirim_tugas(request.user, t, dihitung_oleh=oleh).baris.count()))
             except Tolak as tolak:
                 masalah.append((t, str(tolak)))
+        for t in lewat:
+            try:
+                with transaction.atomic():
+                    svc_tiket.lewati(request.user, t)
+            except Tolak as tolak:
+                masalah.append((t, str(tolak)))
         if masalah:
             transaction.set_rollback(True)
-    if masalah and len(anggota) == 1:
+    if masalah and satu:
         return JsonResponse({"pesan": masalah[0][1]}, status=409)
     if masalah:
         teks = "; ".join(f"{svc_tiket.nama_tempat(t)}: {p[:1].lower() + p[1:]}" for t, p in masalah)
@@ -490,14 +511,16 @@ def opname_serahkan(request):
     from master.layanan import rak as svc_rak
     masih = {(x.saring or {}).get("lokasi") for x in Tiket.objects.filter(
         untuk=request.user, jenis="hitung", status="terbuka").exclude(sesi=None)}
-    for lid in {(x.saring or {}).get("lokasi") for x, _ in hasil} - masih - {None}:
+    for lid in {(x.saring or {}).get("lokasi") for x in [h for h, _ in hasil] + lewat} - masih - {None}:
         svc_rak.lepas_cadangan(pengguna=request.user, lokasi_id=lid)
     t = anggota[0]
     nomor, satuan, total = svc_tiket.kunci_grup(t), ("hitungan" if t.sesi_id else "barang"), sum(n for _, n in hasil)
     pesan = (f"Tugas #{nomor} dikirim: {len(hasil)} tempat, {total} {satuan}." if len(hasil) > 1
              else f"Tugas #{nomor} dikirim ({total} {satuan}).")
+    if lewat:
+        pesan += f" {', '.join(svc_tiket.nama_tempat(x) for x in lewat)} tidak dihitung."
     pesan += " Terima kasih." if t.sesi_id else " Stok dan rak berubah setelah pemilik ACC."
-    return JsonResponse({"ok": True, "pesan": pesan, "terkirim": [x.pk for x, _ in hasil]})
+    return JsonResponse({"ok": True, "pesan": pesan, "terkirim": [x.pk for x, _ in hasil], "dilewati": [x.pk for x in lewat]})
 
 
 def sw(request):

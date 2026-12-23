@@ -26,9 +26,21 @@
 {% comment %}Satu tugas banyak tempat (22 Des 2026): tiap tempat punya laporan sendiri.{% endcomment %}
 <div class="kepala-grup"><h2>Tugas #{{ saudara.0.grup }} · {{ saudara|length }} tempat</h2></div>
 <div class="grup">
-  {% for a in saudara %}{% if a.ini %}<div class="sel"><div class="utama"><div class="nama"><b>{{ a.tempat }}</b></div><div class="sub">yang sedang dibuka</div></div><span class="nilai">{{ a.status_singkat }}</span></div>
-  {% else %}<a class="sel panah" href="{% url 'hp:tugas_detail' a.id %}"><div class="utama"><div class="nama">{{ a.tempat }}</div><div class="sub">#{{ a.id }}</div></div><span class="nilai">{{ a.status_singkat }}</span></a>{% endif %}{% endfor %}
+  {% for a in saudara %}{% if a.ini %}<div class="sel"><div class="utama"><div class="nama"><b>{{ a.tempat }}</b></div><div class="sub">{% if grup and a.status == 'terbuka' %}{% if a.n %}{{ a.n }} barang dihitung{% else %}belum ada hitungan{% endif %} · {% endif %}yang sedang dibuka</div></div><span class="nilai">{{ a.status_singkat }}</span></div>
+  {% else %}<a class="sel panah" href="{% url 'hp:tugas_detail' a.id %}"><div class="utama"><div class="nama">{{ a.tempat }}</div><div class="sub">{% if grup and a.status == 'terbuka' %}{% if a.n %}{{ a.n }} barang dihitung{% else %}belum ada hitungan{% endif %}{% else %}#{{ a.id }}{% endif %}</div></div><span class="nilai">{{ a.status_singkat }}</span></a>{% endif %}{% endfor %}
 </div>
+{% if grup.lepas %}
+{% comment %}Tugas banyak tempat (23 Des 2026): lepas tempat yang belum dihitung supaya tempat lain bisa dikirim, wajib atau tidak.{% endcomment %}
+<p class="ket-grup" style="margin:8px 4px">{% if t.wajib %}Semua tempat wajib dihitung. Lepas tempat yang memang tidak dihitung supaya yang lain bisa dikirim.{% else %}Tempat yang tidak dihitung boleh dilewati saat kirim.{% endif %}</p>
+{% for a in saudara %}{% if a.status == 'terbuka' and not a.n and not a.lewat_batas %}<button type="button" class="tombol abu penuh" style="margin-top:6px" data-lepas="{{ a.id }}" data-nama="{{ a.tempat }}">Lepas {{ a.tempat }} dari tugas</button>{% endif %}{% endfor %}
+{% endif %}
+{% if grup.putus %}
+<div class="kepala-grup"><h2>Batas waktu lewat</h2></div>
+<div class="grup">{% for a in saudara %}{% if a.status == 'terbuka' %}{% if a.n %}<label class="sel"><input type="checkbox" name="ambil" value="{{ a.id }}" checked style="width:20px;height:20px;margin:0 10px 0 0;flex:none"><div class="utama"><div class="nama">{{ a.tempat }}</div><div class="sub">{{ a.n }} barang dihitung</div></div></label>
+  {% else %}<div class="sel"><div class="utama"><div class="nama">{{ a.tempat }}</div><div class="sub">belum ada hitungan, ikut ditutup</div></div></div>{% endif %}{% endif %}{% endfor %}</div>
+<p class="ket-grup" style="margin:8px 4px">Yang dicentang diteruskan ke Stok opname. Yang lain ditutup; stoknya tidak diubah.</p>
+<button type="button" class="tombol penuh" id="teruskan-grup">Teruskan yang dicentang</button>
+{% endif %}
 {% endif %}
 
 {% if t.status == 'diajukan' %}
@@ -50,7 +62,7 @@
   {% if op.dihitung_oleh %}<div class="sel"><div class="utama">Dihitung oleh</div><span class="nilai">{{ op.dihitung_oleh }}</span></div>{% endif %}{% endif %}
 </div>
 {% if op and op.status != 'draf' %}<a class="tombol penuh" style="margin-top:12px" href="{% url 'hp:opname' op.id %}">Periksa hasil hitung</a>
-{% elif t.status == 'terbuka' %}
+{% elif t.status == 'terbuka' and not grup %}
 <p class="ket-grup" style="margin:8px 4px">{% if t.lewat_batas %}Batas waktu lewat. Hitungan yang ada bisa diteruskan ke Stok opname.{% else %}Karyawan masih menghitung. Hasilnya masuk Stok opname setelah dikirim.{% endif %}</p>
 {% if t.lewat_batas and jumlah_hitung %}<button type="button" class="tombol penuh" data-aksi="teruskan">Teruskan {{ jumlah_hitung }} hitungan</button>{% endif %}
 {% if not t.lewat_batas %}<button type="button" class="tombol merah penuh" style="margin-top:8px" data-aksi="tolak">Tolak tugas</button>{% endif %}
@@ -113,7 +125,7 @@
 {% endif %}
 </form>
 {% endif %}
-{% if t.status == 'terbuka' %}<button type="button" class="tombol abu penuh" id="batal" style="margin:16px 0">Batalkan tugas</button>{% endif %}
+{% if t.status == 'terbuka' %}<button type="button" class="tombol abu penuh" id="batal" style="margin:16px 0">{% if saudara %}Batalkan tempat ini{% else %}Batalkan tugas{% endif %}</button>{% endif %}
 {% endif %}
 <div style="height:16px"></div>
 {% endblock %}
@@ -137,6 +149,15 @@ document.getElementById('terapkan')?.addEventListener('click', () => {
 });
 document.querySelectorAll('[data-aksi=tolak]').forEach(b => b.addEventListener('click', async () => { const a = await tanya('Tolak tugas ini?', {ya: 'Tolak', bahaya: true, isian: 'Alasan'}); if (a !== false) kirimAksi('tolak', {alasan: a || 'Ditolak'}); }));
 document.querySelector('[data-aksi=teruskan]')?.addEventListener('click', async () => { if (await tanya('Teruskan hitungan ke Stok opname untuk diperiksa?', {ya: 'Teruskan'})) kirimAksi('teruskan'); });
+document.querySelectorAll('[data-lepas]').forEach(b => b.addEventListener('click', async () => {
+  if (await tanya('Lepas ' + b.dataset.nama + ' dari tugas? Tempat itu tidak dihitung dan stoknya tidak diubah; tempat lain bisa dikirim tanpa menunggunya.', {ya: 'Lepas'})) kirimAksi('lepas', {tempat: b.dataset.lepas});
+}));
+document.getElementById('teruskan-grup')?.addEventListener('click', async () => {
+  const ambil = [...document.querySelectorAll('[name=ambil]:checked')].map(c => c.value);
+  const teks = ambil.length ? 'Teruskan ' + ambil.length + ' tempat ke Stok opname? Tempat lain ditutup, stoknya tidak diubah.'
+    : 'Tidak ada yang dicentang. Tutup semua tempat tanpa meneruskan hitungannya?';
+  if (await tanya(teks, {ya: ambil.length ? 'Teruskan' : 'Tutup semua', bahaya: !ambil.length})) kirimAksi('teruskan_grup', {ambil: ambil.join(',')});
+});
 (() => {
   const b = document.getElementById('batas-terima'); if (!b) return;
   document.getElementById('terima').addEventListener('click', async () => {

@@ -41,6 +41,11 @@
       <p class="kecil redup" style="margin:0 0 8px">Dalam sesi: karyawan memilih rak saat menghitung, bisa tanpa sinyal, dan hasilnya dijumlah dengan tugas lain lalu di-ACC sekali di halaman sesi.</p>{% endif %}
       <div class="tb-sub">Di mana? <span class="redup" style="font-weight:400">boleh lebih dari satu; satu tugas per tempat</span></div>
       <div class="tb-lokasi">{% for g in pilihan_lokasi|per_kelompok %}<div class="tb-kel"><button type="button" class="tb-kel-judul" title="Pilih / lepas semua di {{ g.0 }}">{{ g.0 }}</button><div class="tb-pilihan">{% for l in g.1 %}<label class="tb-chip"><input type="checkbox" name="lokasi" value="{{ l.id }}" {% if forloop.parentloop.first and forloop.first %}checked{% endif %}>{{ l.nama }}</label>{% endfor %}</div></div>{% endfor %}</div>
+      <div data-wajib hidden>
+        <input type="hidden" name="wajib" value="0">
+        <label class="tb-chip tb-cek" style="margin-top:10px"><input type="checkbox" name="wajib" value="1" checked>Semua tempat wajib dihitung</label>
+        <p class="kecil redup" style="margin:6px 0 0">Tidak dicentang: tempat yang tidak sempat dihitung dilewati saat dikirim, stoknya tidak diubah.</p>
+      </div>
       <input type="hidden" name="tujuan_auto" id="tb-tujuan-auto" value="0">
       <div class="tb-sub">Rak</div>
       {% if daftar_rak %}<div class="pemilih" data-nama="rak" data-satuan="rak">{% for r in pilihan_rak %}<button type="button" class="pm-kartu" data-nilai="{{ r.nilai }}" data-tempat="{{ r.tempat_id|default:'' }}">{% if r.n > 1 %}Rak {% endif %}{{ r.kode }}{% if r.nama %} <span class="redup">· {{ r.nama }}</span>{% endif %}{% if r.n > 1 %} <span class="redup">· {{ r.n }} kotak</span>{% endif %}</button>{% endfor %}</div>
@@ -230,6 +235,7 @@
   const lokasiDipilih = () => $$('input[name=lokasi]:checked');
   const namaLokasi = () => lokasiDipilih().map(c => c.closest('.tb-chip').textContent.trim());
   function aturRak(){    // rak yang tampil: yang ada di lokasi-lokasi terpilih, atau belum punya lokasi
+    const w = form.querySelector('[data-wajib]'); if (w) w.hidden = lokasiDipilih().length < 2;   // wajib: banyak tempat saja
     const ada = new Set(lokasiDipilih().map(c => c.value));
     const p = form.querySelector('[data-bagian=hitung] .pemilih[data-nama=rak]'); if (!p) return;
     p.querySelectorAll('.pm-kartu').forEach(k => { k.dataset.sembunyi = (ada.size && k.dataset.tempat && !ada.has(k.dataset.tempat)) ? '1' : '0'; });
@@ -366,7 +372,7 @@
       document.getElementById('tb-tujuan-auto').value = '1';     // banyak tempat: judul tiap tugas = tempatnya sendiri
     }
   });
-  aturJenis();
+  aturJenis(); aturRak();
   $$('#tb-waktu .tb-chip')[2].click();   // bawaan: 4 jam dari sekarang (jam perangkat ini)
 })();
 (() => {
