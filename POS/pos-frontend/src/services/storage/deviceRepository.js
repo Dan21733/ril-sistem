@@ -10,6 +10,8 @@ export async function saveDevice(device) {
   return db.device.put({
     ...device,
     id: ACTIVE_DEVICE_ID,
+    /* Kapan token ini diterima: dasar perpanjangan berkala (services/api/izinTablet.js). */
+    token_at: device.token_at ?? new Date().toISOString(),
   })
 }
 

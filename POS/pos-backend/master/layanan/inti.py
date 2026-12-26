@@ -797,7 +797,8 @@ def kunci_alami(teks):
 def _kunci_alami(teks):
     # Disimpan: daftar barang/harga/stok mengurutkan seluruh katalog di setiap halaman.
     rapat = _SPASI.sub("", teks.casefold())
-    return tuple(int(b) if b.isdigit() else b for b in _ANGKA.split(rapat))
+    # isdecimal = persis yang ditangkap \d; isdigit juga benar untuk "²", dan int("²") gagal.
+    return tuple(int(b) if b.isdecimal() else b for b in _ANGKA.split(rapat))
 
 
 _SPASI, _ANGKA = re.compile(r"\s+"), re.compile(r"(\d+)")

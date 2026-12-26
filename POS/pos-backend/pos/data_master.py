@@ -67,9 +67,12 @@ def saring(queryset):
 
 def kunci_alami(teks):
     """Urutan enak dibaca: huruf besar-kecil sama, angka sebagai angka
-    (CW 53 sebelum CW 415), spasi diabaikan. Sama dengan master."""
+    (CW 53 sebelum CW 415), spasi diabaikan. Sama dengan master.
+
+    isdecimal, bukan isdigit: "10²" pernah bisa membuat int("²") gagal, dan satu nama
+    seperti itu menjatuhkan seluruh daftar barang semua tablet (26 Des 2026)."""
     rapat = re.sub(r"\s+", "", str(teks or "").casefold())
-    return [int(b) if b.isdigit() else b for b in re.split(r"(\d+)", rapat)]
+    return [int(b) if b.isdecimal() else b for b in re.split(r"(\d+)", rapat)]
 
 
 def urut_alami(items):

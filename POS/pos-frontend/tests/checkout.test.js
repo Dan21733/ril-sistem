@@ -33,15 +33,20 @@ async function harness({ records = [], savedCart = null, storageFailure = false,
   let failStatus = null
   // Katalog uji (GET /api/items/) terpisah dari `respond`: permintaan nota
   // memakai body JSON, permintaan item tidak.
-  const itemPage = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      results: structuredClone(catalog ?? []),
-      count: (catalog ?? []).length,
-      next: null,
-    }),
-  })
+  const itemPage = async (url) => {
+    itemRequests.push(String(url))
+    await itemGate()
+    const status = itemStatus(itemRequests.length)
+    return {
+      ok: status === 200,
+      status,
+      json: async () => ({
+        results: structuredClone(catalog ?? []),
+        count: (catalog ?? []).length,
+        next: null,
+      }),
+    }
+  }
   const table = (getRows, key) => ({
     async toArray() { return structuredClone(getRows()) },
     where(index) {
@@ -108,6 +113,13 @@ async function harness({ records = [], savedCart = null, storageFailure = false,
   const pinFailures = []
   const catalogSyncCalls = []
   let pinResets = 0
+  /* Jalur daftar barang (26 Des 2026): kode jawaban `/api/items/`, permintaan yang keluar, sentuhan layar. */
+  let itemStatus = () => 200
+  let itemGate = async () => {}
+  const itemRequests = []
+  const renewals = []
+  let renewal = () => null
+  const silences = []
   const context = vm.createContext({
     console,
     setTimeout: (...args) => { const timer = setTimeout(...args); timer.unref(); return timer },
@@ -137,7 +149,7 @@ async function harness({ records = [], savedCart = null, storageFailure = false,
     fetch: async (url, options) => {
       /* Tanpa server, penyelidikan dan pengiriman nota sama-sama tidak punya jawaban. */
       if (!serverUp) { throw new Error('network down') }
-      if (String(url).includes('/api/items/')) { return itemPage() }
+      if (String(url).includes('/api/items/')) { return itemPage(url) }
       requests.push(JSON.parse(options.body))
       return response(requests.at(-1))
     },
@@ -205,6 +217,8 @@ async function harness({ records = [], savedCart = null, storageFailure = false,
    * bagian dari alur cetak, bukan detail tampilan yang boleh berbeda.
    */
   modules.set('./utils/printDelay', await loadRealModule('../src/utils/printDelay.js', context))
+  /* Jeda kembali ke server dan kalimat asal daftar (26 Des 2026) diuji sungguhan. */
+  modules.set('./utils/salinanKatalog', await loadRealModule('../src/utils/salinanKatalog.js', context))
   /*
    * Kolom uang (uang diterima, ongkir) memakai util yang sama; CartList ada di
    * `src/components/` jadi specifier-nya `../utils/...`.
@@ -277,9 +291,15 @@ async function harness({ records = [], savedCart = null, storageFailure = false,
       },
     },
     './services/api/serverReachability': {
-      noteServerAnswer: () => {}, noteServerSilence: () => {},
+      noteServerAnswer: () => {}, noteServerSilence: (opsi) => silences.push(opsi?.dijawab === true),
       serverReachability: () => serverUp, probeServerReachability: async () => serverUp,
+      serverDiam: () => !serverUp,
       clockSkewMs: () => null,
+    },
+    /* Perpanjangan izin tablet (26 Des 2026): dihitung, dan hasilnya disetel tes. */
+    './services/api/izinTablet': {
+      jagaIzin: async () => null,
+      perpanjangIzin: async () => { renewals.push(1); return renewal() },
     },
     './services/workers/pinSeal': { sealApproverPin: async () => null },
     './services/catalog/catalogCache': {
@@ -343,7 +363,7 @@ async function harness({ records = [], savedCart = null, storageFailure = false,
     return module.namespace
   }
   const app = await loadComponent('../src/App.vue',
-    'completeTransaction, restorePendingCheckout, finishCheckout, handleSharedCartChange, resendQueuedTransaction, resendQueuedBatch, batchSyncState, batchSyncMessage, queuedNotices, cart, checkoutStatus, checkoutMessage, retryAfterSeconds, isCartLocked, loadItems, items, searchQuery, catalogSource, catalogNotice, catalogUnavailable, catalogStale, totalItems, hasMoreItems, outstandingPrintCount, outstandingPrintJobId, outstandingPrintKey, historyNotice, refreshOutstandingPrintJob, retryPrint')
+    'completeTransaction, restorePendingCheckout, finishCheckout, handleSharedCartChange, resendQueuedTransaction, resendQueuedBatch, batchSyncState, batchSyncMessage, queuedNotices, cart, checkoutStatus, checkoutMessage, retryAfterSeconds, isCartLocked, loadItems, cobaKembali, catatSentuhan, addToCart, items, searchQuery, catalogSource, catalogNotice, catalogUnavailable, catalogStale, totalItems, hasMoreItems, outstandingPrintCount, outstandingPrintJobId, outstandingPrintKey, historyNotice, refreshOutstandingPrintJob, retryPrint')
   /* Batas watcher milik CartList: watcher App tidak ikut dipicu tes. */
   const watchersBeforeCart = watchers.length
   const cartUi = await loadComponent('../src/components/CartList.vue',
@@ -386,6 +406,10 @@ async function harness({ records = [], savedCart = null, storageFailure = false,
     setSequenceRange: (patch) => { rangeState = { ...rangeState, ...patch } },
     pinFailures: () => pinFailures.length,
     pinResets: () => pinResets,
+    itemRequests, renewals, silences,
+    setItemStatus: (callback) => { itemStatus = callback },
+    setItemGate: (callback) => { itemGate = callback },
+    setRenewal: (callback) => { renewal = callback },
     catalogSyncs: () => catalogSyncCalls.length,
     catalogChecks: () => catalogSyncCalls.filter((entry) => entry === 'check').length,
     catalogForcedSyncs: () => catalogSyncCalls.filter((entry) => entry === 1).length,
@@ -2340,6 +2364,159 @@ test('a copy that vanishes mid-session stops being announced as available', asyn
   assert.equal(h.app.catalogUnavailable.value, true)
   assert.match(h.app.catalogNotice.value, /katalog perangkat belum tersimpan/)
   assert.doesNotMatch(h.app.catalogNotice.value, /daftar dari katalog tersimpan/)
+})
+
+/*
+ * Kembali ke server sendiri (26 Des 2026). Setelah server dinyalakan ulang, tablet dulu tertahan di
+ * salinan pagi hari sampai kasir mengetik ulang, padahal pil sudah "Online".
+ */
+const enamJam = { ageMs: 6 * 60 * 60 * 1000 }
+
+test('daftar yang memakai salinan kembali ke server tanpa disentuh', async () => {
+  const h = await harness({ catalog: [cachedRows[0]] })
+  h.setServerUp(false)
+  h.setCachedCatalog(cachedRows, enamJam)
+  await h.app.loadItems(1)
+  assert.match(h.app.catalogNotice.value, /disinkronkan 6 jam lalu/)
+
+  /* Server masih mati: salinan tetap tampil apa adanya. */
+  await h.app.cobaKembali()
+  assert.equal(h.app.catalogSource.value, 'cache')
+  assert.equal(h.app.items.value.length, 2)
+
+  h.setServerUp(true)
+  await h.app.cobaKembali()
+  assert.equal(h.app.catalogSource.value, 'server')
+  assert.equal(h.app.catalogNotice.value, '')
+  assert.equal(h.app.items.value.length, 1)
+  assert.deepEqual(
+    h.catatan.filter((c) => c.jenis.startsWith('daftar_')).map((c) => [c.jenis, c.data.sebab, c.data.umur_menit]),
+    [['daftar_salinan', 'putus', 360], ['daftar_server', undefined, undefined]],
+  )
+
+  /* Sudah dari server: tidak ada lagi yang ditanyakan. */
+  const permintaan = h.itemRequests.length
+  await h.app.cobaKembali()
+  assert.equal(h.itemRequests.length, permintaan)
+})
+
+test('baris tidak ditukar selagi daftar disentuh kasir', async () => {
+  const h = await harness({ catalog: [cachedRows[0]] })
+  h.setServerUp(false)
+  h.setCachedCatalog(cachedRows)
+  await h.app.loadItems(1)
+  h.setServerUp(true)
+
+  /* Disentuh saat server sedang ditanya: jawabannya dibuang. */
+  h.setItemGate(async () => {
+    await new Promise((selesai) => setTimeout(selesai, 5))
+    h.app.catatSentuhan()
+  })
+  await h.app.cobaKembali()
+  assert.equal(h.itemRequests.length, 1)
+  assert.equal(h.app.catalogSource.value, 'cache')
+  assert.equal(h.app.items.value.length, 2)
+
+  /* Baru saja disentuh: server tidak ditanya dulu. */
+  await h.app.cobaKembali()
+  assert.equal(h.itemRequests.length, 1)
+
+  /* Daftar kosong tidak punya baris yang bisa salah ketuk. */
+  h.app.items.value = []
+  await h.app.cobaKembali()
+  assert.equal(h.app.catalogSource.value, 'server')
+})
+
+test('ketukan yang jatuh tepat setelah daftar ditukar tidak menambah barang', async () => {
+  const h = await harness({ catalog: [cachedRows[1]] })
+  h.app.cart.value = []
+  h.setServerUp(false)
+  h.setCachedCatalog(cachedRows)
+  await h.app.loadItems(1)
+  h.setServerUp(true)
+  await h.app.cobaKembali()
+
+  h.app.addToCart(h.app.items.value[0])
+  assert.equal(h.app.cart.value.length, 0)
+  await new Promise((selesai) => setTimeout(selesai, 520))
+  h.app.addToCart(h.app.items.value[0])
+  assert.equal(h.app.cart.value.length, 1)
+})
+
+test('halaman berikutnya mengikuti asal halaman pertama', async () => {
+  const banyak = Array.from({ length: 40 }, (_, i) => ({ ...cachedRows[0], variant: `Ukuran ${i + 1}` }))
+  const h = await harness({ catalog: [cachedRows[1]] })
+  h.setServerUp(false)
+  h.setCachedCatalog(banyak)
+  await h.app.loadItems(1)
+  assert.equal(h.app.items.value.length, 30)
+
+  /* Server sudah hidup, tetapi baris server tidak disambung di bawah baris salinan. */
+  h.setServerUp(true)
+  await h.app.loadItems(2)
+  assert.equal(h.app.items.value.length, 40)
+  assert.equal(h.app.catalogSource.value, 'cache')
+  assert.equal(h.itemRequests.length, 0)
+})
+
+test('izin tablet habis: diperpanjang diam-diam lalu daftar diminta lagi', async () => {
+  const h = await harness({ catalog: [cachedRows[0]] })
+  h.setCachedCatalog(cachedRows)
+  h.setItemStatus((ke) => (ke === 1 ? 401 : 200))
+  h.setRenewal(() => ({ device_id: 'test', device_code: 'T01', device_token: 'baru' }))
+  await h.app.loadItems(1)
+  assert.equal(h.renewals.length, 1)
+  assert.equal(h.itemRequests.length, 2)
+  assert.equal(h.app.catalogSource.value, 'server')
+  assert.equal(h.app.catalogNotice.value, '')
+})
+
+test('server menolak atau bermasalah tidak disebut mode offline', async () => {
+  const kasus = [
+    [401, /^Server menolak tablet ini \(kode 401\)\. Daftar dari salinan 6 jam lalu;.*Kabari pemilik\.$/],
+    [500, /^Server sedang bermasalah \(kode 500\)\. Daftar dari salinan 6 jam lalu;.*Kabari pemilik\.$/],
+    [502, /^Mode offline: daftar dari katalog tersimpan \(disinkronkan 6 jam lalu\)/],
+  ]
+  for (const [kode, kalimat] of kasus) {
+    const h = await harness()
+    h.setCachedCatalog(cachedRows, enamJam)
+    h.setItemStatus(() => kode)
+    await h.app.loadItems(1)
+    assert.equal(h.app.catalogSource.value, 'cache')
+    assert.match(h.app.catalogNotice.value, kalimat)
+    /* Perpanjangan yang ditolak tidak mengulang permintaan barang. */
+    assert.equal(h.itemRequests.length, 1)
+    assert.equal(h.renewals.length, kode === 401 ? 1 : 0)
+  }
+})
+
+test('PIN salah dicatat sebagai jawaban server, bukan server mati', async () => {
+  const h = await harness()
+  h.respond(() => ({ ok: false, status: 400, headers: { get: () => null }, json: async () => ({ pin: ['PIN kasir tidak cocok.'] }) }))
+  await h.app.completeTransaction({ ...checkout, pinVerifiedLocally: false })
+  assert.deepEqual(h.silences, [true])
+  assert.match(h.app.checkoutMessage.value, /PIN kasir tidak cocok/)
+
+  const mati = await harness()
+  mati.respond(() => ({ ok: false, status: 502, headers: { get: () => null }, json: async () => ({}) }))
+  await mati.app.completeTransaction({ ...checkout, pinVerifiedLocally: false })
+  assert.deepEqual(mati.silences, [false])
+})
+
+test('alasan nota ditolak tidak muncul lagi berhari-hari kemudian', async () => {
+  const ditolak = (menitLalu) => ({
+    sync_id: 'lama', sync_status: 'rejected', checkout_version: 1, local_final: false, outcome_unknown: false,
+    rejection_detail: 'PIN kasir tidak cocok.', created_at: new Date(Date.now() - menitLalu * 60_000).toISOString(),
+  })
+  const baruSaja = await harness({ records: [ditolak(2)] })
+  assert.equal(baruSaja.app.checkoutStatus.value, 'error')
+  assert.equal(baruSaja.app.checkoutMessage.value, 'PIN kasir tidak cocok.')
+
+  const lama = await harness({ records: [ditolak(2 * 24 * 60)] })
+  assert.equal(lama.app.checkoutStatus.value, 'idle')
+  assert.equal(lama.app.checkoutMessage.value, '')
+  /* Catatannya sendiri tetap tersimpan. */
+  assert.equal(lama.rows().length, 1)
 })
 
 /*

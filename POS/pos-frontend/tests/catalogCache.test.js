@@ -195,3 +195,20 @@ test('a failed background sync is swallowed, not reported as a sale failure', as
   assert.ok(result.error)
   assert.equal(h.writes.length, 0)
 })
+
+/* 26 Des 2026: salinan 6 jam membuat barang yang diinput pagi hari tidak ketemu begitu server putus sebentar. */
+test('salinan lebih tua dari satu jam diunduh ulang di latar', async () => {
+  const h = await harness({ pages: twoPages })
+  const now = Date.UTC(2026, 11, 26, 2, 0, 0)
+
+  await h.cache.syncCatalog({ now })
+  assert.equal((await h.cache.ensureCatalogFresh({ now: now + 59 * 60_000 })).synced, false)
+  assert.deepEqual(h.fetched, [1, 2])
+
+  const result = await h.cache.ensureCatalogFresh({ now: now + 61 * 60_000 })
+  assert.equal(result.synced, true)
+  assert.deepEqual(h.fetched, [1, 2, 1, 2])
+
+  /* Peringatan "salinan tua" tetap memakai ambang satu hari. */
+  assert.equal((await h.cache.getCatalogState({ now: now + 20 * HOUR })).stale, false)
+})

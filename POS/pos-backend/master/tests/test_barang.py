@@ -318,6 +318,11 @@ class DaftarPerBarangTest(Dasar):
             ["cw 9", "CW 53 + 01R", "CW 415 + 505", "Cw420 + 505", "CW 427 + 505", "Cw633 + 505"],
         )
 
+    def test_urutan_alami_angka_pangkat(self):
+        from master.views.utama import kunci_alami
+        acak = ["3x10²", "3x2,5²", "①", "½ inch", "3x2,5 mm²"]
+        self.assertEqual(sorted(sorted(acak, key=kunci_alami)), sorted(acak))
+
     def test_satu_baris_per_barang(self):
         self.client.force_login(self.admin)
         respons = self.client.get(reverse("master:barang"))

@@ -519,3 +519,17 @@ class SatuanItemSerializerTests(TestCase):
         self.assertEqual((data["satuan"], data["kelipatan"]), ("m", 10))
         data = ItemSerializer(SimpleNamespace(**dasar)).data
         self.assertEqual((data["satuan"], data["kelipatan"]), ("", 1))
+
+
+class UrutanKatalogTests(TestCase):
+    """Satu nama barang yang aneh tidak boleh menjatuhkan daftar barang semua tablet (26 Des 2026)."""
+
+    def test_angka_pangkat_tidak_menggagalkan_urutan(self):
+        from types import SimpleNamespace
+
+        from .data_master import urut_alami
+
+        acak = [SimpleNamespace(item_name="Kabel NYM", variant=v) for v in ("3x10²", "3x2,5²", "①", "3x1,5 mm²")]
+        self.assertEqual(len(urut_alami(acak)), 4)
+        biasa = [SimpleNamespace(item_name="Paku", variant=v) for v in ("10 cm", "2 cm", "5 cm")]
+        self.assertEqual([i.variant for i in urut_alami(biasa)], ["2 cm", "5 cm", "10 cm"])

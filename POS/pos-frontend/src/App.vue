@@ -8,11 +8,13 @@ import {
   deviceAuthHeader,
   registerOrRenewDevice,
 } from './services/api/deviceApi'
+import { jagaIzin, perpanjangIzin } from './services/api/izinTablet'
 import {
   clockSkewMs,
   noteServerAnswer,
   noteServerSilence,
   probeServerReachability,
+  serverDiam,
   serverReachability,
 } from './services/api/serverReachability'
 import { sealApproverPin } from './services/workers/pinSeal'
@@ -76,6 +78,7 @@ import { mapApiItem } from './utils/catalogItem'
 import { historyButtonNotice } from './utils/historyButtonNotice'
 import { describeCatalogAge } from './utils/localCatalogSearch'
 import { countUnprintedNotasToday, unprintedPrintKey } from './utils/printDelay'
+import { jedaKembali, pesanSalinan, sebabSalinan } from './utils/salinanKatalog'
 import { PRICE_RANGE_PROBLEM, findCartPriceProblem, itemLabel } from './utils/priceRange'
 
 import ProductList from './components/ProductList.vue'
@@ -170,6 +173,9 @@ const catalogStale = ref(false)
 /* Server tidak menjawab dan perangkat belum punya salinan sama sekali. */
 const catalogUnavailable = ref(false)
 
+/* Kenapa daftar dari server gagal (26 Des 2026): putus / ditolak / galat, dengan kode jawabannya. */
+const catalogMasalah = ref({ sebab: 'putus', kode: null })
+
 const catalogNotice = computed(() => {
   /*
    * "Tidak ada salinan" diperiksa **sebelum** "dari salinan": keadaan itu bisa
@@ -179,13 +185,11 @@ const catalogNotice = computed(() => {
    * dipercaya. Ditemukan lewat uji browser 2026-10-08.
    */
   if (catalogUnavailable.value) {
-    return 'Server tidak terjangkau dan katalog perangkat belum tersimpan. Sambungkan ke server agar salinan pertama dibuat.'
+    return pesanSalinan(catalogMasalah.value)
   }
 
   if (catalogSource.value === 'cache') {
-    const age = describeCatalogAge(catalogAgeMs.value)
-
-    return `Mode offline: daftar dari katalog tersimpan (disinkronkan ${age}). Harga dan stok adalah salinan terakhir, bukan angka saat ini.`
+    return pesanSalinan({ ...catalogMasalah.value, umur: describeCatalogAge(catalogAgeMs.value) })
   }
 
   if (catalogStale.value && catalogSyncedAt.value) {
@@ -369,6 +373,7 @@ const historyNotice = computed(() => historyButtonNotice({
 let retryTimer = null
 let recoveryTimer = null
 const SUBMISSION_RECOVERY_GRACE_MS = 45_000
+const PESAN_DITOLAK_MS = 15 * 60_000
 let searchDebounceTimer = null
 const SEARCH_DEBOUNCE_MS = 500
 let queueFlushTimer = null
@@ -378,6 +383,7 @@ const QUEUE_FLUSH_INTERVAL_MS = 30_000
  * Salinan katalog offline disegarkan berkala, bukan setiap kali dibuka:
  * mengunduh seluruh katalog (~2900 varian) bukan pekerjaan yang perlu diulang
  * tiap tablet bangun. `ensureCatalogFresh()` yang memutuskan perlu-tidaknya.
+ * Izin tablet ikut dijaga di siklus yang sama (`jagaIzin()`, seminggu sekali).
  */
 let catalogRefreshTimer = null
 const CATALOG_REFRESH_INTERVAL_MS = 15 * 60_000
@@ -411,7 +417,104 @@ async function storedDeviceHeader() {
 /* Batas tunggu pencarian online sebelum pindah ke salinan katalog di perangkat. */
 const CARI_BATAS_MS = 4000
 
-async function loadItems(page = 1) {
+/* Salinan sudah tampil, tidak ada yang menunggu: server boleh menjawab lebih lama. */
+const CARI_BATAS_LATAR_MS = 15000
+
+/*
+ * Kembali ke server sendiri (26 Des 2026). Selama daftar memakai salinan, server dicoba lagi berkala dan
+ * daftarnya ditukar begitu terjawab, tanpa menunggu kasir mengetik ulang.
+ *
+ * Baris tidak pernah ditukar di bawah jari kasir: percobaan menunggu daftar tidak disentuh beberapa
+ * detik, hasil yang datang setelah layar disentuh dibuang, dan ketukan yang jatuh tepat setelah
+ * penukaran diabaikan (kalau tidak, barang yang salah masuk keranjang).
+ */
+const SENTUHAN = ['pointerdown', 'touchmove', 'wheel', 'keydown', 'input']
+const JEDA_SENTUH_MS = 3000
+const TAHAN_KETUK_MS = 500
+let terakhirDisentuh = 0
+let tahanKetukSampai = 0
+let kembaliTimer = null
+let kembaliPercobaan = 0
+let salinanSejak = 0
+let masalahTercatat = ''
+
+function catatSentuhan() {
+  terakhirDisentuh = Date.now()
+}
+
+/* Daftar kosong tidak punya baris yang bisa salah ketuk, jadi selalu boleh ditukar. */
+function sedangDisentuh() {
+  return items.value.length > 0 && Date.now() - terakhirDisentuh < JEDA_SENTUH_MS
+}
+
+function pakaiSalinan() {
+  return catalogSource.value === 'cache' || catalogUnavailable.value
+}
+
+function jadwalkanKembali() {
+  if (kembaliTimer || !pakaiSalinan()) {
+    return
+  }
+
+  kembaliTimer = setTimeout(() => {
+    kembaliTimer = null
+    void cobaKembali()
+  }, sedangDisentuh() ? JEDA_SENTUH_MS : jedaKembali(kembaliPercobaan, catalogMasalah.value.sebab))
+}
+
+async function cobaKembali() {
+  /* Dikunci pemilik: daftar dimuat lagi saat kuncinya dibuka. */
+  if (!pakaiSalinan() || kunci.value.dikunci) {
+    return
+  }
+
+  if (!sedangDisentuh() && !loadingItems.value && globalThis.document?.visibilityState !== 'hidden') {
+    kembaliPercobaan += 1
+    await loadItems(1, { otomatis: true })
+  }
+
+  jadwalkanKembali()
+}
+
+/* Pindah server <-> salinan dicatat sekali per sebab (master > Karyawan > Catatan tablet), bukan per pencarian. */
+function catatAsalDaftar(salinan) {
+  const { sebab, kode } = catalogMasalah.value
+  let masalah = ''
+
+  if (salinan) {
+    masalah = sebab === 'putus' ? sebab : `${sebab} ${kode}`
+  } else {
+    kembaliPercobaan = 0
+  }
+
+  if (masalah === masalahTercatat) {
+    return
+  }
+
+  masalahTercatat = masalah
+
+  if (salinan) {
+    salinanSejak ||= Date.now()
+    catat('daftar_salinan', {
+      sebab,
+      kode,
+      umur_menit: catalogAgeMs.value === null ? null : Math.floor(catalogAgeMs.value / 60000),
+    })
+  } else {
+    catat('daftar_server', { detik_memakai_salinan: Math.round((Date.now() - salinanSejak) / 1000) })
+    salinanSejak = 0
+  }
+}
+
+/* Ketuk pil status: periksa sambungan, lalu langsung ambil daftar terbaru kalau masih memakai salinan. */
+async function ketukPilServer() {
+  if (await periksaServer() === 0 && pakaiSalinan() && !loadingItems.value) {
+    void loadItems(1, { otomatis: true })
+  }
+}
+
+/* `otomatis` = percobaan latar saat salinan sudah tampil: tanpa tanda memuat, gagal berarti salinan tetap. */
+async function loadItems(page = 1, { otomatis = false } = {}) {
   const isFirstPage = page === 1
 
   /* Dikunci pemilik: barang, stok, dan harga tidak ditampilkan, termasuk dari salinan offline. */
@@ -426,29 +529,54 @@ async function loadItems(page = 1) {
     abortController.abort()
   }
 
-  abortController = new AbortController()
+  const controller = new AbortController()
 
-  loadingItems.value = true
+  abortController = controller
 
-  /*
-   * 7 Des 2026: tablet yang "setengah offline" (Wi-Fi tersambung tapi server tak terjangkau) dulu
-   * menunggu fetch menggantung sampai batas waktu browser (bisa menit), dan tiap ketikan memulai
-   * penantian baru, jadi kasir melihat "barang tidak ketemu". Sekarang:
-   * - server diketahui sunyi -> langsung cari di salinan perangkat, sambil periksa server di latar;
-   * - selain itu, server diberi waktu CARI_BATAS_MS; lewat itu dianggap sunyi -> salinan perangkat.
-   */
-  if (serverReachability() === false && (await loadItemsFromCache(page))) {
-    loadingItems.value = false
-    refreshServerStatus?.()
-    return
+  const mulai = Date.now()
+
+  /* Salinan sudah ada di layar; server hanya menukarnya kalau menjawab. */
+  let salinanTampil = otomatis
+
+  if (!otomatis) {
+    loadingItems.value = true
+
+    /*
+     * 7 Des 2026: tablet yang "setengah offline" (Wi-Fi tersambung tapi server tak terjangkau) dulu
+     * menunggu fetch menggantung sampai batas waktu browser (bisa menit), dan tiap ketikan memulai
+     * penantian baru, jadi kasir melihat "barang tidak ketemu". Sekarang:
+     * - server diketahui sunyi -> salinan perangkat tampil dulu, server tetap ditanya di latar (26 Des:
+     *   dulu berhenti di salinan, jadi server yang baru dinyalakan ulang tidak ketahuan sudah hidup);
+     * - selain itu, server diberi waktu CARI_BATAS_MS; lewat itu dianggap sunyi -> salinan perangkat.
+     *
+     * Halaman berikutnya mengikuti asal halaman pertama: baris salinan tidak disambung dengan baris server.
+     */
+    const lanjutanSalinan = !isFirstPage && catalogSource.value === 'cache'
+
+    if ((lanjutanSalinan || serverDiam()) && (await loadItemsFromCache(page))) {
+      if (abortController !== controller) {
+        return
+      }
+
+      loadingItems.value = false
+
+      if (!isFirstPage) {
+        catatAsalDaftar(true)
+        jadwalkanKembali()
+        return
+      }
+
+      salinanTampil = true
+    }
   }
 
-  const controller = abortController
   let kehabisanWaktu = false
-  const timer = setTimeout(() => {
+  let kode = null
+  const batasi = () => setTimeout(() => {
     kehabisanWaktu = true
     controller.abort()
-  }, CARI_BATAS_MS)
+  }, salinanTampil ? CARI_BATAS_LATAR_MS : CARI_BATAS_MS)
+  let timer = batasi()
 
   try {
     const params = new URLSearchParams()
@@ -461,13 +589,32 @@ async function loadItems(page = 1) {
       params.set('search', query)
     }
 
-    const response = await fetch(
+    const minta = async () => fetch(
       `/api/items/?${params.toString()}`,
       {
-        signal: abortController.signal,
+        signal: controller.signal,
         headers: await storedDeviceHeader(),
       },
     )
+
+    let response = await minta()
+
+    /* Izin tablet habis (26 Des 2026): perpanjang diam-diam, lalu minta sekali lagi. */
+    if (response.status === 401 && await perpanjangIzin()) {
+      clearTimeout(timer)
+      timer = batasi()
+      response = await minta()
+
+      if (response.ok) {
+        if (!deviceRegistered.value) {
+          void handleDeviceRegistered()
+        }
+
+        /* Yang tadi ikut ditolak diam-diam: daftar kasir, aturan, kas, dan salinan katalog. */
+        void refreshWorkerDirectoryQuietly()
+        void refreshCatalogQuietly()
+      }
+    }
 
     if (response.status === 423) {
       let body = {}
@@ -481,6 +628,7 @@ async function loadItems(page = 1) {
     }
 
     if (!response.ok) {
+      kode = response.status
       throw new Error(`HTTP error: ${response.status}`)
     }
 
@@ -498,6 +646,15 @@ async function loadItems(page = 1) {
      */
     const newItems = (data.results || []).map(mapApiItem)
 
+    if (salinanTampil) {
+      /* Kasir menyentuh daftar selagi server ditanya: jangan ditukar sekarang, dicoba lagi sebentar lagi. */
+      if (items.value.length > 0 && terakhirDisentuh > mulai) {
+        return
+      }
+
+      tahanKetukSampai = Date.now() + TAHAN_KETUK_MS
+    }
+
     if (isFirstPage) {
       items.value = newItems
     } else {
@@ -513,6 +670,12 @@ async function loadItems(page = 1) {
     /* Daftar ini dari server; peringatan salinan offline tidak berlaku. */
     catalogSource.value = 'server'
     catalogUnavailable.value = false
+    catatAsalDaftar(false)
+
+    /* Pil ikut berubah sekarang, tidak menunggu pemeriksaan berkalanya. Bukti segar dipakai, tanpa permintaan baru. */
+    if (salinanTampil) {
+      void refreshServerStatus?.({ force: true })
+    }
 
     /* Umur salinan offline dibaca ulang untuk keterangan di bawah jumlah item. */
     await refreshCatalogStatus()
@@ -529,15 +692,22 @@ async function loadItems(page = 1) {
      * (OFFLINE_SYNC_DESIGN.md §3.3).
      */
     noteServerSilence()
-    const servedFromCache = await loadItemsFromCache(page)
+    catalogMasalah.value = { sebab: sebabSalinan(kode), kode }
 
-    if (!servedFromCache) {
+    if (catalogMasalah.value.sebab === 'putus') {
+      void refreshServerStatus?.({ force: true })
+    }
+
+    if (!salinanTampil && !await loadItemsFromCache(page)) {
       console.error('Failed to load items from API:', error)
     }
+
+    catatAsalDaftar(pakaiSalinan())
   } finally {
     clearTimeout(timer)
     if (abortController === controller) {
       loadingItems.value = false
+      jadwalkanKembali()
     }
   }
 }
@@ -682,9 +852,12 @@ async function restorePendingCheckout({ lockHeld = false } = {}) {
   try {
     const unresolved = await getUnresolvedTransactions()
     if (unresolved.length === 0) {
+      /* Alasan penolakan hanya untuk aplikasi yang tertutup sesaat setelah ditolak. Dulu pesan lama
+       * ("PIN kasir tidak cocok.") muncul lagi tiap aplikasi dibuka, berhari-hari kemudian (26 Des 2026). */
       const definiteRejection = (await getRejectedTransactions())
         .filter((record) => record.checkout_version === 1
-          && !record.local_final && !record.outcome_unknown)
+          && !record.local_final && !record.outcome_unknown
+          && !(Date.now() - Date.parse(record.created_at) > PESAN_DITOLAK_MS))
         .sort((left, right) => String(right.created_at).localeCompare(String(left.created_at)))[0]
       if (definiteRejection) {
         checkoutStatus.value = 'error'
@@ -1080,6 +1253,7 @@ function handleOnline() {
    * sebelum internet putus lagi.
    */
   void refreshCatalogQuietly()
+  void jagaIzin()
 
   /* Kembali online: bukti tertunda ikut dicoba tanpa menunggu kasir. */
   void flushProofs({ quiet: true })
@@ -1096,6 +1270,7 @@ function handleOnline() {
 ======================================== */
 
 onMounted(() => {
+  SENTUHAN.forEach((nama) => window.addEventListener(nama, catatSentuhan, { capture: true, passive: true }))
   catat('aplikasi_buka', {
     online: typeof navigator !== 'undefined' ? navigator.onLine : null,
     barang_keranjang: (() => {
@@ -1151,7 +1326,7 @@ onMounted(() => {
       void loadItems(1)
     }
   })
-  void ensureDeviceRegistered()
+  void ensureDeviceRegistered().then(() => jagaIzin())
 
   /*
    * Pemicu 1 dari KEPUTUSAN-9 (POS dibuka selagi terhubung): daftar kasir
@@ -1198,6 +1373,7 @@ onMounted(() => {
   clearInterval(catalogRefreshTimer)
   catalogRefreshTimer = setInterval(() => {
     void refreshCatalogQuietly()
+    void jagaIzin()
   }, CATALOG_REFRESH_INTERVAL_MS)
 
   window.addEventListener('online', handleOnline)
@@ -1211,6 +1387,8 @@ onBeforeUnmount(() => {
   clearInterval(queueFlushTimer)
   clearInterval(catalogRefreshTimer)
   clearTimeout(searchDebounceTimer)
+  clearTimeout(kembaliTimer)
+  SENTUHAN.forEach((nama) => window.removeEventListener(nama, catatSentuhan, { capture: true }))
 })
 
 /* ========================================
@@ -1273,6 +1451,11 @@ function isCartLocked() {
 
 function addToCart(item) {
   if (isCartLocked() || item.price == null || !Number.isFinite(Number(item.price))) {
+    return
+  }
+
+  /* Daftar baru saja ditukar otomatis: ketukan ini diniatkan untuk baris yang lama. */
+  if (Date.now() < tahanKetukSampai) {
     return
   }
 
@@ -2217,7 +2400,7 @@ async function submitSealedTransaction(data) {
     if (response.ok) {
       noteServerAnswer()
     } else {
-      noteServerSilence()
+      noteServerSilence({ dijawab: response.status < 500 })
     }
     const body = await response.json()
     clearTimeout(timer)
@@ -2482,7 +2665,7 @@ async function resendQueuedBatch() {
       )
       noteServerAnswer()
     } catch (error) {
-      noteServerSilence()
+      noteServerSilence({ dijawab: error?.status >= 400 && error?.status < 500 })
       await handleBatchRequestError(error, attempts)
       return
     }
@@ -2706,7 +2889,7 @@ onBeforeUnmount(() => {
               :title="serverTitle"
               :checking="serverChecking"
               :pesan="serverPesan"
-              @refresh="periksaServer()"
+              @refresh="ketukPilServer()"
             />
 
             <PrinterStatusPanel

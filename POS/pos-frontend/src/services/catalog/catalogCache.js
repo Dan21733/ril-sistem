@@ -35,6 +35,13 @@ import { searchCatalog } from '../../utils/localCatalogSearch'
  */
 export const CATALOG_STALE_AFTER_MS = 24 * 60 * 60 * 1000
 
+/*
+ * Salinan diunduh ulang di latar kalau sudah lebih tua dari ini (26 Des 2026; dulu ikut ambang 1 hari di
+ * atas). Saat server putus sebentar, kasir memakai salinan ini: barang dan harga yang diinput pemilik
+ * pagi hari harus sudah ada di siang hari. Satu unduhan ±16 permintaan, ±1,5 detik kerja server.
+ */
+export const CATALOG_REFRESH_AFTER_MS = 60 * 60 * 1000
+
 /* Pagar pengaman loop: 200 halaman @ 200 baris, jauh di atas katalog (~2900 varian, ~15 halaman). */
 const MAX_PAGES = 200
 
@@ -131,14 +138,14 @@ export async function getCatalogState({ now = Date.now() } = {}) {
 }
 
 /*
- * Sinkron kalau salinannya belum ada atau sudah basi. Kegagalannya tidak
+ * Sinkron kalau salinannya belum ada atau lebih tua dari 1 jam. Kegagalannya tidak
  * pernah dilaporkan sebagai kegagalan penjualan: jalur online tetap jalan, dan
  * salinan lama tetap dipakai.
  */
 export async function ensureCatalogFresh(options = {}) {
   const state = await getCatalogState(options)
 
-  if (state.fresh) {
+  if (state.ageMs !== null && state.ageMs <= CATALOG_REFRESH_AFTER_MS) {
     return { synced: false, ...state }
   }
 

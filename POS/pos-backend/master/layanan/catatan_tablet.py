@@ -21,6 +21,8 @@ LABEL = {
     "foto_lama_dibuang": "Foto nota sebelumnya dibuang dari layar",
     "bukti_gagal_kirim": "Bukti transfer gagal dikirim ke server",
     "cetak_galat": "Cetak gagal",
+    "daftar_salinan": "Daftar barang memakai salinan tablet",
+    "daftar_server": "Daftar barang kembali dari server",
 }
 
 GALAT = {"bayar_galat", "bayar_ditolak", "foto_galat", "bukti_gagal_kirim", "cetak_galat"}

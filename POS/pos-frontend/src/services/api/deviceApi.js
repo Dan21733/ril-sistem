@@ -24,9 +24,10 @@ export function deviceAuthHeader(deviceToken) {
  * mengalokasikan device dan kode baru (201). Token lama tidak pernah dicetak
  * atau dicatat ke history/log; ia hanya hidup di body request ini.
  */
-export async function registerDevice(renewal) {
+export async function registerDevice(renewal, { signal } = {}) {
   const response = await fetch(`${API_BASE_URL}/api/devices/register/`, {
     method: 'POST',
+    ...(signal ? { signal } : {}),
     ...(renewal
       ? {
           headers: { 'Content-Type': 'application/json' },

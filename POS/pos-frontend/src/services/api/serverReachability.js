@@ -43,11 +43,16 @@ let lastAnswerAt = 0
 
 let lastSilenceAt = 0
 
+/* Kesunyian terakhir sebenarnya jawaban 4xx (mis. PIN salah): servernya hidup, hanya menolak. */
+let silenceAnswered = false
+
 let cachedProbe = null
 
 let inFlightProbe = null
 
 function recordAnswer(reachable, at) {
+  silenceAnswered = false
+
   if (reachable) {
     lastAnswerAt = at
   } else {
@@ -85,8 +90,20 @@ export function noteServerAnswer({ now = Date.now() } = {}) {
   return recordAnswer(true, now)
 }
 
-export function noteServerSilence({ now = Date.now() } = {}) {
-  return recordAnswer(false, now)
+export function noteServerSilence({ now = Date.now(), dijawab = false } = {}) {
+  recordAnswer(false, now)
+  silenceAnswered = dijawab
+
+  return false
+}
+
+/*
+ * Untuk daftar barang (26 Des 2026): server benar-benar tidak menjawab. Beda dengan `serverReachability()`,
+ * yang juga `false` setelah jawaban 4xx demi gerbang PIN (KEPUTUSAN-14, tidak berubah). Tanpa pembedaan
+ * ini, satu PIN salah membuat pencarian berikutnya memakai salinan lama padahal servernya hidup.
+ */
+export function serverDiam() {
+  return lastSilenceAt > lastAnswerAt && !silenceAnswered
 }
 
 async function attemptProbe(timeoutMs) {
@@ -184,6 +201,7 @@ export async function probeServerReachability({
 export function resetServerReachability() {
   lastAnswerAt = 0
   lastSilenceAt = 0
+  silenceAnswered = false
   cachedProbe = null
   inFlightProbe = null
   clockSkew = null
@@ -195,5 +213,6 @@ export default {
   noteServerSilence,
   probeServerReachability,
   resetServerReachability,
+  serverDiam,
   serverReachability,
 }

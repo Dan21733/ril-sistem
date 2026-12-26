@@ -272,6 +272,23 @@ Dua cacat yang ditemukan lewat verifikasi browser dan sudah diperbaiki:
    (penyimpanan dibersihkan) masih diumumkan sebagai "daftar dari katalog
    tersimpan", sehingga kasir mengira harganya masih bisa dipercaya.
 
+**2026-12-26 — kembali ke server sendiri, izin tablet, dan salinan yang lebih segar.**
+Setelah server dinyalakan ulang, tablet tertahan di salinan berumur 6 jam walau pil sudah "Online",
+sampai kasir mengetik ulang. Layar yang sama juga muncul saat token tablet lewat 30 hari: daftar ditolak
+401 sementara `/api/health/` tetap menjawab. Sejak itu:
+
+- Selama memakai salinan, `/api/items/` dicoba lagi (3, 5, 10, lalu tiap 15 detik; 60 detik kalau server
+  menjawab tetapi menolak/galat) dan daftarnya ditukar begitu terjawab. Tidak ditukar di bawah jari kasir:
+  menunggu 3 detik tanpa sentuhan, jawaban yang datang setelah layar disentuh dibuang, dan ketukan dalam
+  0,5 detik setelah penukaran diabaikan. Halaman berikutnya selalu dari asal yang sama dengan halaman pertama.
+- Pencarian memakai `serverDiam()`: hanya "tidak ada jawaban" yang dianggap mati. Jawaban 4xx (PIN salah)
+  tetap menutup gerbang PIN (KEPUTUSAN-14) tetapi tidak lagi memindahkan daftar ke salinan.
+- Token tablet diperpanjang seminggu sekali dan saat ditolak 401 (`services/api/izinTablet.js`). Hanya
+  memperpanjang tablet yang sama; pendaftaran tablet baru tetap lewat layar pendaftaran.
+- Salinan diunduh ulang kalau lebih tua dari 1 jam (`CATALOG_REFRESH_AFTER_MS`); ambang peringatan tetap 1 hari.
+- Keterangan membedakan server mati ("Mode offline") dari server yang menolak atau galat (dengan kodenya),
+  dan perpindahan asal daftar masuk Catatan tablet (`daftar_salinan`, `daftar_server`).
+
 Batas yang jujur dan belum diuji:
 
 - Pengujian dilakukan dengan **menggagalkan permintaan API dari halaman**, bukan

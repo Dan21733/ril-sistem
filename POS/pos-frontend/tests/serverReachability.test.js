@@ -7,6 +7,7 @@ import {
   noteServerSilence,
   probeServerReachability,
   resetServerReachability,
+  serverDiam,
   serverReachability,
 } from '../src/services/api/serverReachability.js'
 
@@ -139,4 +140,24 @@ test('navigator.onLine false does not skip the probe (WebView over VPN, 12 Des 2
       delete globalThis.navigator
     }
   }
+})
+
+/*
+ * PIN salah menjawab 400. Untuk gerbang PIN itu tetap bukan bukti server hidup (KEPUTUSAN-14), tetapi
+ * daftar barang tidak boleh ikut pindah ke salinan lama karenanya (26 Des 2026).
+ */
+test('jawaban 4xx menutup gerbang PIN tanpa menganggap servernya diam', () => {
+  resetServerReachability()
+  assert.equal(serverDiam(), false)
+
+  noteServerSilence({ now: 1000, dijawab: true })
+  assert.equal(serverReachability({ now: 1000 }), false)
+  assert.equal(serverDiam(), false)
+
+  noteServerSilence({ now: 2000 })
+  assert.equal(serverReachability({ now: 2000 }), false)
+  assert.equal(serverDiam(), true)
+
+  noteServerAnswer({ now: 3000 })
+  assert.equal(serverDiam(), false)
 })
