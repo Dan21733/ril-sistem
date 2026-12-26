@@ -552,6 +552,9 @@ def detail(request, po_id):
         "pengirim_pilihan": Pembelian.PENGIRIM,
         "boleh_harga": "ubah_harga" in hak_pengguna(request.user),
         "tarif_sekarang": svc.tarif_pada(tanggal),
+        # 26 Des 2026: koreksi barang sesudah ACC (hanya pemilik) + riwayatnya.
+        "boleh_koreksi": po.status == "diterima" and _boleh_catat_acc(request),
+        "daftar_koreksi": list(po.koreksi.order_by("-id")) if po.status == "diterima" else [],
         "terlambat": bool(po.status == "diterima" and po.sisa > 0 and po.tempo and po.tempo < timezone.localdate()),
         "jenis_tagihan": Pembelian.JENIS_TAGIHAN,
         "pilihan_lokasi": svc_lokasi.pilihan() if svc.stok_ikut(po) else [],
@@ -574,6 +577,73 @@ def detail(request, po_id):
         "calon_ongkir": svc.calon_ongkir_bersama(po) if po.status in ("dibuat", "menunggu") else [],
         **(_konteks_editor(request, po, kirim) if po.status == "dibuat" else {}),
     })
+
+
+@perlu("pembelian")
+def koreksi(request, po_id):
+    """Koreksi barang PO yang sudah di-ACC (26 Des 2026), hanya pemilik. Halamannya mengirim isian lewat fetch:
+    aksi=pratinjau dibalas potongan "Yang akan berubah", aksi=simpan dibalas JSON."""
+    from collections import Counter
+    from django.core.exceptions import PermissionDenied
+    from master.layanan import koreksi_beli as svc_koreksi
+    po = get_object_or_404(Pembelian.objects.select_related("supplier", "toko", "tt"), pk=po_id)
+    hak = hak_pengguna(request.user)
+    if not svc_koreksi.boleh(request.user, hak):
+        raise PermissionDenied("Koreksi barang hanya untuk pemilik.")
+    if request.method == "POST":
+        if request.POST.get("aksi") == "pratinjau":
+            try:
+                r, salah = svc_koreksi.rencana(po, request.POST), ""
+            except Tolak as tolak:
+                r, salah = None, str(tolak)
+            return render(request, "master/_koreksi_pratinjau.html", {"r": r, "salah": salah, "po": po})
+        try:
+            k = svc_koreksi.simpan(request.user, po, request.POST, hak=hak)
+        except Tolak as tolak:
+            return JsonResponse({"ok": False, "pesan": str(tolak)}, status=400)
+        messages.success(request, "Koreksi tersimpan" + (f": {k.ringkas}" if k.ringkas else "") + ". Total nota "
+                         + ("tetap " if k.total_lama == k.total_baru else "jadi ")
+                         + f"Rp{k.total_baru:,}".replace(",", ".") + ".")
+        return JsonResponse({"ok": True, "ke": reverse("master:pembelian_detail", args=[po.id])})
+    if po.status != "diterima":
+        messages.info(request, "PO ini belum di-ACC, jadi barangnya masih bisa diubah langsung"
+                      + (": klik \"Kembalikan untuk diperbaiki\"." if po.status == "menunggu" else "."))
+        return redirect("master:pembelian_detail", po_id=po.id)
+    baris = list(po.baris.select_related("varian", "lokasi", "lokasi2", "toko_lain").order_by("id"))
+    tempat = {"pilihan": [], "bawaan": ""}
+    if svc.stok_ikut(po):
+        pilihan = svc_lokasi.pilihan()
+        biasa = Counter(b.lokasi_id for b in baris).most_common(1)[0][0] if baris else None
+        ada = {l.id for l in pilihan}
+        tempat = {"pilihan": [[l.id, l.nama] for l in pilihan],
+                  "bawaan": biasa if biasa in ada else next(l.id for l in pilihan if l.jenis == "toko")}
+    return render(request, "master/pembelian_koreksi.html", {
+        "menu": "pembelian", "po": po, "foto": list(po.foto.all()), "versi": svc_koreksi.versi(po), "tempat": tempat,
+        "baris_awal": _baris_koreksi(baris, svc_koreksi.terkunci(po, baris), bool(tempat["pilihan"])),
+    })
+
+
+def _baris_koreksi(baris, kunci, tempat):
+    """Baris PO dalam teks isian untuk halaman koreksi (angka seperti di nota)."""
+    from master.layanan.satuan import satuan_dari
+    from master.templatetags.master_tags import harga_isi, qty, qty_isi, ribuan
+    hasil = []
+    for b in baris:
+        s, k = satuan_dari(b)
+        berat = b.berat if b.berat is not None else b.varian.berat
+        di = f"di {b.lokasi.nama if b.lokasi else 'Toko'}"
+        if b.jumlah_lokasi2:
+            di += f" · {qty(b.jumlah_lokasi2, b)} di {b.lokasi2.nama if b.lokasi2 else 'Toko'}"
+        if b.jumlah_toko_lain and b.toko_lain:
+            di += f" · {qty(b.jumlah_toko_lain, b)} untuk {b.toko_lain.nama}"
+        hasil.append({
+            "id": b.id, "varian_id": b.varian_id, "nama": b.item_name, "varian": "" if b.variant == "N/A" else b.variant,
+            "satuan": s if k > 1 else "", "qty": str(qty_isi(b.jumlah_terima or 0, b)), "harga": harga_isi(b),
+            "diskon": b.diskon, "berat": "" if berat is None else f"{berat.normalize():f}".replace(".", ","),
+            "ongkir": ribuan(b.ongkir_isi) if b.ongkir_isi else "", "tempat": di if tempat else "",
+            "kunci": kunci.get(b.id, ""),
+        })
+    return hasil
 
 
 @perlu("pengaturan")

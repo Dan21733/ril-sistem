@@ -712,7 +712,7 @@ def tambah_barang(pengguna, *, item_name, category, brand="", alias="", varian, 
 # ---------------------------------------------------------------------------
 
 # 'beli' dan 'buka_dus' hanya dibuat oleh alurnya sendiri, tidak bisa dipilih untuk penyesuaian manual.
-JENIS_MUTASI = {k: v for k, v in MutasiStok.JENIS if k not in ("beli", "buka_dus", "retur_beli", "transfer_keluar", "transfer_masuk", "jual_manual", "impor", "retur_jual")}
+JENIS_MUTASI = {k: v for k, v in MutasiStok.JENIS if k not in ("beli", "buka_dus", "retur_beli", "koreksi_beli", "transfer_keluar", "transfer_masuk", "jual_manual", "impor", "retur_jual")}
 
 
 def sesuaikan_stok(pengguna, info, *, cara, angka, jenis, catatan="", hak, lokasi=None):

@@ -1,0 +1,29 @@
+{% load master_tags %}{# "Yang akan berubah" di halaman Koreksi barang (26 Des 2026). Dimuat ulang tiap isian berubah; angkanya dihitung fungsi yang sama dengan yang menyimpan. #}
+{% if salah %}<div class="pesan error" style="margin:0" data-salah>{{ salah }}</div>
+{% elif not r.ada %}<p class="redup" style="margin:0">Belum ada yang diubah.</p>
+{% else %}<div data-siap>
+{% if r.baris %}<div class="gulir"><table class="kb-akibat">
+  <tr><th>Barang</th>{% if r.ikut %}<th class="angka">Stok</th><th class="angka">Modal terakhir</th><th class="angka">Modal rata</th>{% endif %}</tr>
+  {% for b in r.baris %}<tr>
+    <td><b>{{ b.nama }}</b>{% if b.jenis == "tambah" %} <span class="label baik">ditambah</span>{% elif b.jenis == "hapus" %} <span class="label bahaya">dihapus</span>{% endif %}
+      {% if b.isi %}<div class="ket-po">{{ b.isi }}</div>{% endif %}
+      {% for u in b.ubah %}<div class="ket-po">{{ u.0 }} {{ u.1 }} → <b>{{ u.2 }}</b></div>{% endfor %}
+      {% for c in b.catatan %}<div class="ket-po">{{ c }}</div>{% endfor %}
+      {% for c in b.peringatan %}<div class="ket-po" style="color:var(--bahaya)">{{ c }}</div>{% endfor %}
+      {% if b.tahan %}<div class="kb-tahan">{% if b.paksa %}Stok tetap diubah walau{% else %}<b>Stok tidak diubah</b> karena{% endif %} barang ini sudah dihitung atau dibetulkan sesudah PO di-ACC: {{ b.tahan }}.
+        <label><input type="checkbox" data-paksa="{{ b.vid }}"{% if b.paksa %} checked{% endif %}> Waktu itu belum ikut terhitung, {% if b.tambah %}tambah{% else %}kurangi{% endif %} stok {{ b.delta }}</label></div>{% endif %}</td>
+    {% if r.ikut %}{% include "master/_koreksi_sel.html" with p=b.stok %}{% include "master/_koreksi_sel.html" with p=b.terakhir %}{% include "master/_koreksi_sel.html" with p=b.rata %}{% endif %}</tr>{% endfor %}
+</table></div>{% endif %}
+{% if r.geser %}<details class="kb-geser"><summary>{{ r.geser|length }} barang lain ikut bergeser karena ongkir / pembulatan dibagi ulang</summary>
+  <div class="gulir"><table class="kb-akibat"><tr><th>Barang</th><th class="angka">Stok</th><th class="angka">Modal terakhir</th><th class="angka">Modal rata</th></tr>
+  {% for b in r.geser %}<tr><td>{{ b.nama }}{% for c in b.catatan %}<div class="ket-po">{{ c }}</div>{% endfor %}</td>{% include "master/_koreksi_sel.html" with p=b.stok %}{% include "master/_koreksi_sel.html" with p=b.terakhir %}{% include "master/_koreksi_sel.html" with p=b.rata %}</tr>{% endfor %}
+  </table></div></details>{% endif %}
+<div class="kb-hutang{% if r.total.0 == r.total.1 %} sama{% endif %}">
+  {% if r.total.0 == r.total.1 %}Total nota tetap <b>{{ r.total.1|rupiah }}</b>{% else %}Total nota {{ r.total.0|rupiah }} → <b>{{ r.total.1|rupiah }}</b>{% endif %}
+  {% if r.hasil.ongkir_hutang or po.mode_ppn == "terpisah" %}<span class="kecil">termasuk{% if po.mode_ppn == "terpisah" %} PPN {{ r.hasil.total_ppn|ribuan }}{% endif %}{% if r.hasil.ongkir_hutang %}{% if po.mode_ppn == "terpisah" %} dan{% endif %} ongkir {{ r.hasil.ongkir_hutang|ribuan }}{% endif %}</span>{% endif %}
+  {% if po.terbayar or po.diretur %}<span class="redup">· sisa hutang {% if r.sisa.0 == r.sisa.1 %}tetap {{ r.sisa.1|rupiah }}{% else %}{{ r.sisa.0|rupiah }} → <b>{{ r.sisa.1|rupiah }}</b>{% endif %}</span>{% endif %}
+  {% if r.ongkir.0 != r.ongkir.1 %}<div class="ket-po">Ongkir {{ r.ongkir.0|ribuan }} → {{ r.ongkir.1|ribuan }}</div>{% endif %}
+  {% if not r.ikut %}<div class="ket-po">{{ po.toko.nama }} belum punya kasir: hanya hutang yang berubah, stok dan modal tidak.</div>{% endif %}
+</div>
+{% for p in r.peringatan %}<div class="pesan warning" style="margin:10px 0 0">{{ p }}</div>{% endfor %}
+</div>{% endif %}

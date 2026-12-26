@@ -97,6 +97,7 @@ urlpatterns = [
     path("pembelian/cari/", views_pembelian.cari_barang, name="pembelian_cari"),
     path("pembelian/foto/<int:foto_id>/", views_pembelian.foto, name="pembelian_foto"),
     path("pembelian/<int:po_id>/", views_pembelian.detail, name="pembelian_detail"),
+    path("pembelian/<int:po_id>/koreksi/", views_pembelian.koreksi, name="pembelian_koreksi"),
     path("nota/", views_laporan.nota, name="nota"),
     path("nota/retur/", views_laporan.retur, name="retur"),
     path("nota/<uuid:sync_id>/panel/", views_laporan.nota_panel, name="nota_panel"),

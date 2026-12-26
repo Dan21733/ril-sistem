@@ -368,6 +368,7 @@ class MutasiStok(models.Model):
         ("beli", "Barang masuk (pembelian)"),
         ("buka_dus", "Buka dus"),
         ("retur_beli", "Retur ke supplier"),
+        ("koreksi_beli", "Koreksi pembelian"),
         ("transfer_keluar", "Transfer ke toko lain"),
         ("transfer_masuk", "Transfer dari toko lain"),
         ("jual_manual", "Penjualan nota manual"),
@@ -787,6 +788,23 @@ class FotoTT(models.Model):
 
     class Meta:
         db_table = "master_tt_foto"
+        ordering = ["id"]
+
+
+class KoreksiPembelian(models.Model):
+    """Koreksi barang di pembelian yang sudah di-ACC (26 Des 2026): harga/jumlah dibetulkan, barang ditambah atau
+    dihapus. Yang diterapkan hanya selisihnya (lihat layanan/koreksi_beli.py). `rincian` = isi sebelum dan sesudah
+    dalam teks jadi, untuk riwayat di halaman PO: [{"nama", "jenis", "ubah": [[label, lama, baru]], "catatan": []}]."""
+    pembelian = models.ForeignKey(Pembelian, on_delete=models.CASCADE, related_name="koreksi")
+    alasan = models.CharField(max_length=300)
+    oleh = models.CharField(max_length=150, blank=True, default="")
+    waktu = models.DateTimeField(auto_now_add=True)
+    total_lama = models.BigIntegerField()
+    total_baru = models.BigIntegerField()
+    rincian = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        db_table = "master_koreksi_pembelian"
         ordering = ["id"]
 
 

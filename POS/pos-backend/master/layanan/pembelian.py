@@ -188,15 +188,20 @@ def harga_bersih(teks, x, nama):
 
 
 def _isi_harga_faktur(b, data):
-    """Harga satuan di faktur (boleh koma) + diskon bertingkat -> harga bersih tanpa pembulatan."""
+    return isi_harga(b, data.get(f"harga_{b.id}"), data.get(f"diskon_{b.id}"))
+
+
+def isi_harga(b, harga, diskon):
+    """Harga satuan di faktur (boleh koma) + diskon bertingkat -> harga bersih tanpa pembulatan, diisi ke baris `b`
+    (belum disimpan). Mengembalikan nama kolom yang diisi."""
     from decimal import ROUND_HALF_UP
     nama = f"{b.item_name} {'' if b.variant == 'N/A' else b.variant}".strip()
-    h = baca_desimal(data.get(f"harga_{b.id}"), f"{nama}: harga")
+    h = baca_desimal(harga, f"{nama}: harga")
     if h is None:
         raise Tolak(f"{nama}: harga wajib diisi.")
     if h < 0:
         raise Tolak(f"{nama}: harga tidak boleh minus.")
-    diskon = rapikan_teks(data.get(f"diskon_{b.id}"))[:40]
+    diskon = rapikan_teks(diskon)[:40]
     bersih = h
     for d in baca_diskon(diskon):
         bersih = bersih * (1 - d / 100)
@@ -209,8 +214,9 @@ def _isi_harga_faktur(b, data):
     return ["harga", "harga_faktur", "diskon", "harga_tepat"]
 
 
-def hitung(po, *, tarif=None, toko_pkp=None):
-    """Hitung baris dan total PO tanpa menyimpan. Dipakai untuk pratinjau dan ACC."""
+def hitung(po, *, tarif=None, toko_pkp=None, daftar=None):
+    """Hitung baris dan total PO tanpa menyimpan. Dipakai untuk pratinjau dan ACC.
+    `daftar`: baris pengganti yang belum disimpan (koreksi sesudah ACC); bawaan = baris PO di database."""
     tanggal = po.tanggal_faktur or po.tanggal_terima or po.tanggal_pesan
     if tarif is None:
         tarif = po.tarif_ppn if po.status == "diterima" else (tarif_pada(tanggal) or Decimal(0))
@@ -220,7 +226,7 @@ def hitung(po, *, tarif=None, toko_pkp=None):
     total_dpp = total_ppn = 0
     # 3 Des 2026: harga boleh berkoma (diskon %), jadi nilai baris tidak dibulatkan. Faktur dibulatkan sekali
     # di total (DPP & PPN), lalu dibagi kembali ke baris sebanding nilainya supaya jumlah baris = total faktur.
-    for b in po.baris.select_related("varian"):
+    for b in (po.baris.select_related("varian") if daftar is None else daftar):
         qty = b.jumlah_terima if b.jumlah_terima is not None else b.jumlah_pesan
         harga = b.harga_tepat if b.harga_tepat is not None else Decimal(b.harga)
         baris.append({"objek": b, "qty": qty, "kotor": harga * qty, "dpp": 0, "ppn": 0, "pembulatan": 0,

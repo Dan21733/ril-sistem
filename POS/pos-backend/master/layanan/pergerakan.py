@@ -16,7 +16,7 @@ from master.models import MutasiStok, VarianInfo
 KELOMPOK = {
     "masuk": ("Barang masuk", ["beli", "transfer_masuk", "retur_jual", "awal"]),
     "keluar": ("Barang keluar", ["jual_kasir", "jual_manual", "transfer_keluar", "retur_beli"]),
-    "sesuai": ("Penyesuaian", ["hitung", "rusak", "hilang", "koreksi", "lain", "impor", "buka_dus"]),
+    "sesuai": ("Penyesuaian", ["hitung", "rusak", "hilang", "koreksi", "koreksi_beli", "lain", "impor", "buka_dus"]),
 }
 LABEL = dict(MutasiStok.JENIS) | {"jual_kasir": "Penjualan kasir"}
 
@@ -26,6 +26,7 @@ BARIS_LAPORAN = [
     ("retur_jual", "Retur dari pembeli", "barang kembali ke toko", ["retur_jual"]),
     ("beli", "Pembelian", "barang datang dari supplier (setelah ACC)", ["beli"]),
     ("retur_beli", "Retur ke supplier", "", ["retur_beli"]),
+    ("koreksi_beli", "Koreksi pembelian", "isi PO dibetulkan sesudah ACC", ["koreksi_beli"]),
     ("transfer_keluar", "Dipindahkan ke toko lain", "", ["transfer_keluar"]),
     ("transfer_masuk", "Diterima dari toko lain", "", ["transfer_masuk"]),
     ("hitung", "Stock opname / hitung ulang", "selisih hitungan dengan sistem", ["hitung"]),

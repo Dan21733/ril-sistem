@@ -156,10 +156,17 @@ tr.tidak-datang td{background:#efede8;color:var(--redup)}tr.tidak-datang td:firs
   {% if hasil.pembulatan %}<tr><td colspan="8">Pembulatan sesuai total di faktur <span class="redup kecil">· hitungan kita {{ hasil.total_hitung|ribuan }}, faktur {{ po.total_faktur|ribuan }}; selisih masuk modal</span></td><td class="angka">{{ hasil.pembulatan|ribuan }}</td><td></td></tr>{% endif %}
   <tr><td colspan="6"><b>Total{% if hasil.ongkir and not po.ongkir_ke_supplier %} hutang ke supplier{% endif %}</b></td><td class="angka">{{ hasil.total_dpp|ribuan }}</td><td class="angka">{{ hasil.total_ppn|ribuan }}</td><td class="angka"><b>{{ hasil.total|ribuan }}</b></td><td></td></tr>
 </table></div>{% endif %}
+{% if boleh_koreksi %}<p style="margin:14px 0"><a class="tombol" href="{% url 'master:pembelian_koreksi' po.id %}">Koreksi barang</a> <span class="redup kecil">kalau barang, jumlah, atau harganya salah input</span></p>{% endif %}
 {% if hasil.ongkir or hasil.bongkar or hasil.ongkir_kiriman or hasil.bongkar_kiriman %}<p class="redup kecil">Ongkir{% if hasil.bongkar %} dan bongkar{% endif %} dibagi ke tiap barang {{ po.get_cara_bagi_display|lower }} dan sudah termasuk di kolom modal per satuan (angka kecil: harga barang + bagian kirim).</p>
 {% if hasil.kurang_berat %}<div class="pesan warning">Dibagi menurut berat, tapi berat belum diisi untuk {% for b in hasil.kurang_berat %}{{ b.item_name }} {{ b.variant|varian }}{% if not forloop.last %}, {% endif %}{% endfor %}. Barang itu belum kebagian ongkir; ACC ditolak sampai beratnya diisi.</div>{% endif %}{% endif %}
 <p class="redup kecil">{% if hasil.toko_pkp %}Toko berstatus PKP pada tanggal ini: PPN tidak dihitung sebagai modal.{% else %}Toko belum PKP: PPN yang dibayar ikut menjadi modal.{% endif %}</p>
 {% endif %}
+
+{% if daftar_koreksi %}<details class="lipat"{% if daftar_koreksi|length < 3 %} open{% endif %}><summary>Riwayat koreksi</summary>
+{% for k in daftar_koreksi %}<div class="kartu" style="margin-bottom:12px;padding:14px 18px"><b>{{ k.waktu|date:"d M Y H:i" }}</b> · {{ k.oleh }} · {{ k.alasan }}
+  {% for b in k.rincian %}<div class="kecil" style="margin-top:6px">{{ b.nama }}{% if b.jenis == "tambah" %} <span class="label baik">ditambah</span> {{ b.isi }}{% elif b.jenis == "hapus" %} <span class="label bahaya">dihapus</span> {{ b.isi }}{% endif %}<span class="redup">{% for u in b.ubah %} · {{ u.0 }} {{ u.1 }} → {{ u.2 }}{% endfor %}{% for c in b.catatan %} · {{ c }}{% endfor %}</span></div>{% endfor %}
+  <div class="kecil redup" style="margin-top:6px">Total nota {% if k.total_lama == k.total_baru %}tetap {{ k.total_baru|rupiah }}{% else %}{{ k.total_lama|rupiah }} → {{ k.total_baru|rupiah }}{% endif %}</div></div>{% endfor %}
+</details>{% endif %}
 
 {% if po.status == "menunggu" %}
 <details class="lipat" open><summary>Harga dan data faktur</summary>
@@ -246,7 +253,7 @@ tr.tidak-datang td{background:#efede8;color:var(--redup)}tr.tidak-datang td:firs
 {% endif %}
 {% if po.lebih_bayar %}
 <form method="post" class="kartu baris">{% csrf_token %}<input type="hidden" name="aksi" value="uang_kembali">
-  <p style="flex-basis:100%;margin:0">Karena ada retur setelah dibayar, supplier masih memegang uang toko <b>{{ po.lebih_bayar|rupiah }}</b>. Catat di sini saat uangnya kembali.</p>
+  <p style="flex-basis:100%;margin:0">Karena ada retur atau koreksi setelah dibayar, supplier masih memegang uang toko <b>{{ po.lebih_bayar|rupiah }}</b>. Catat di sini saat uangnya kembali.</p>
   <div style="width:190px"><label>Tanggal</label><input type="date" name="tanggal" value="{{ hari_ini|date:'Y-m-d' }}" required></div>
   <div style="width:200px"><label>Jumlah</label><input type="text" name="jumlah" value="{{ po.lebih_bayar|ribuan }}" inputmode="numeric" required></div>
   <div style="width:160px"><label>Cara</label><select name="cara">{% for k, l in cara_bayar %}<option value="{{ k }}" {% if k == "transfer" %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
